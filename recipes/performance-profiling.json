@@ -1,0 +1,18 @@
+{
+  "id": "performance-profiling",
+  "title": "Performance & Bottleneck Profiling",
+  "description": "Evaluate asynchronous loops, large array allocations, and file I/O overhead to optimize throughput.",
+  "category": "Performance",
+  "steps": [
+    {
+      "name": "Analyze Disk & Memory Hotspots",
+      "action": "ai_prompt",
+      "prompt": "Inspect the project's hot paths (loops, network calls, file reads). Identify potential memory leaks, redundant computations, and un-memoized operations."
+    },
+    {
+      "name": "Benchmark & Optimization Plan",
+      "action": "ai_prompt",
+      "prompt": "Propose high-impact optimizations with benchmarks and concrete code modifications."
+    }
+  ]
+}

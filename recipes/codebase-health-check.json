@@ -1,0 +1,22 @@
+{
+  "id": "codebase-health-check",
+  "title": "🔍 Codebase Health & Security Audit",
+  "description": "Inspects git status, audits npm packages, and recommends architectural refactorings.",
+  "steps": [
+    {
+      "name": "Audit Package Dependencies",
+      "action": "run_command",
+      "command": "npm audit --json || true"
+    },
+    {
+      "name": "Check Git Workspace Cleanliness",
+      "action": "run_command",
+      "command": "git status -s"
+    },
+    {
+      "name": "Health Analysis Report",
+      "action": "ai_prompt",
+      "prompt": "Summarize the audit and git results into a 1-page health report highlighting vulnerabilities, uncommitted files, and optimization areas."
+    }
+  ]
+}

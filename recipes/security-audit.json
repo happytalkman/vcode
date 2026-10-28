@@ -1,0 +1,18 @@
+{
+  "id": "security-audit",
+  "title": "Comprehensive Security & Secret Audit",
+  "description": "Scan codebase for accidental API key leaks, hardcoded credentials, and unsafe shell/network operations.",
+  "category": "Security",
+  "steps": [
+    {
+      "name": "Audit Dependencies",
+      "action": "run_command",
+      "command": "npm audit --json || echo No npm audit available"
+    },
+    {
+      "name": "Scan Hardcoded Secrets",
+      "action": "ai_prompt",
+      "prompt": "Scan files for potential hardcoded secret keys, unescaped shell inputs, and insecure file permissions. Provide remediation diffs for any vulnerabilities identified."
+    }
+  ]
+}

@@ -1,0 +1,641 @@
+const vscode = require('vscode');
+const path = require('path');
+const fs = require('fs');
+const { HyperAgentCore, OPENROUTER_MODELS } = require('./agentCore');
+const shadowGit = require('./shadowGit');
+const recipeEngine = require('./recipeEngine');
+const multiBufferEngine = require('./multiBufferEngine');
+const HyperAgentInlineCompletionProvider = require('./inlineCompletionProvider');
+const mcpHub = require('./mcpHub');
+
+let statusBarItem;
+let agentInstance = new HyperAgentCore();
+let inlineProviderInstance = null;
+
+class HyperAgentChatViewProvider {
+	constructor(extensionUri, context) {
+		this._extensionUri = extensionUri;
+		this._context = context;
+		this._view = null;
+	}
+
+	resolveWebviewView(webviewView, context, token) {
+		this._view = webviewView;
+
+		webviewView.webview.options = {
+			enableScripts: true,
+			localResourceRoots: [this._extensionUri]
+		};
+
+		const workspaceFolders = vscode.workspace.workspaceFolders;
+		const rootPath = workspaceFolders && workspaceFolders.length > 0 ? workspaceFolders[0].uri.fsPath : process.cwd();
+		agentInstance.setWorkspace(rootPath);
+
+		// Hook active VS Code editor into AgentCore for @editor context & direct coding
+		agentInstance.activeEditorProvider = () => {
+			const editor = vscode.window.activeTextEditor;
+			if (!editor || !editor.document) return null;
+			const relPath = path.relative(rootPath, editor.document.uri.fsPath).replace(/\\/g, '/');
+			const selection = editor.selection && !editor.selection.isEmpty
+				? editor.document.getText(editor.selection)
+				: '';
+			return {
+				filePath: relPath,
+				content: editor.document.getText(),
+				selection
+			};
+		};
+
+		// Load saved API key and model (defaults to Zero-Key Cloud Coder so LLM works immediately)
+		const savedApiKey = this._context.globalState.get('hyperagent_openrouter_api_key', '');
+		const savedModel = this._context.globalState.get('hyperagent_model', 'zero-key/openai');
+		const savedEndpoint = this._context.globalState.get('hyperagent_custom_endpoint', '');
+		agentInstance.setApiKey(savedApiKey);
+		agentInstance.setModel(savedModel);
+		agentInstance.setCustomEndpoint(savedEndpoint);
+
+		// Security sandbox modal hook
+		agentInstance.onSecurityApprovalRequired = async (command, reason) => {
+			const res = await vscode.window.showWarningMessage(
+				`🚨 [HyperAgent Sandbox] Destructive Command Detected:\n${command}\nReason: ${reason}`,
+				{ modal: true },
+				'Allow Execution',
+				'Abort'
+			);
+			return res === 'Allow Execution';
+		};
+
+		webviewView.webview.html = this._getHtmlForWebview(webviewView.webview);
+
+		// Send initial state to webview
+		const initialRecipes = recipeEngine.loadRecipes(path.join(rootPath, 'recipes'));
+		const initialMcpServers = mcpHub.getServersList(rootPath);
+		const getActiveEditorSummary = () => {
+			const ed = vscode.window.activeTextEditor;
+			if (!ed || !ed.document) return null;
+			const rel = path.relative(rootPath, ed.document.uri.fsPath).replace(/\\/g, '/');
+			const selLines = ed.selection && !ed.selection.isEmpty
+				? (ed.selection.end.line - ed.selection.start.line + 1)
+				: 0;
+			return {
+				fileName: path.basename(ed.document.uri.fsPath),
+				relativePath: rel,
+				selectedLines: selLines,
+				languageId: ed.document.languageId
+			};
+		};
+
+		webviewView.webview.postMessage({
+			type: 'init',
+			apiKey: savedApiKey,
+			model: savedModel,
+			customEndpoint: savedEndpoint,
+			mode: agentInstance.mode,
+			modelsList: OPENROUTER_MODELS,
+			checkpoints: shadowGit.getHistory(rootPath),
+			recipes: initialRecipes,
+			mcpServers: initialMcpServers,
+			activeEditor: getActiveEditorSummary()
+		});
+
+		this._context.subscriptions.push(
+			vscode.window.onDidChangeActiveTextEditor(() => {
+				webviewView.webview.postMessage({
+					type: 'activeEditorUpdated',
+					activeEditor: getActiveEditorSummary()
+				});
+			}),
+			vscode.window.onDidChangeTextEditorSelection(() => {
+				webviewView.webview.postMessage({
+					type: 'activeEditorUpdated',
+					activeEditor: getActiveEditorSummary()
+				});
+			})
+		);
+
+		// Handle messages from the webview
+		webviewView.webview.onDidReceiveMessage(async (data) => {
+			switch (data.type) {
+				case 'saveApiKey': {
+					const key = data.apiKey;
+					await this._context.globalState.update('hyperagent_openrouter_api_key', key);
+					agentInstance.setApiKey(key);
+					if (data.customEndpoint !== undefined) {
+						await this._context.globalState.update('hyperagent_custom_endpoint', data.customEndpoint);
+						agentInstance.setCustomEndpoint(data.customEndpoint);
+					}
+					vscode.window.showInformationMessage('🔑 LLM API Key & Endpoint saved successfully!');
+					break;
+				}
+
+				case 'testLlmConnection': {
+					const res = await agentInstance.testLlmConnection();
+					webviewView.webview.postMessage({ type: 'llmConnectionTested', result: res });
+					if (res.success) {
+						vscode.window.showInformationMessage(`✅ LLM Connected! [${res.model}] (${res.latencyMs}ms): ${res.reply}`);
+					} else {
+						vscode.window.showErrorMessage(`❌ LLM Connection Failed (${res.provider}): ${res.error}`);
+					}
+					break;
+				}
+
+				case 'inlineEditorCoding': {
+					vscode.commands.executeCommand('hyperagent.inlineAiCode');
+					break;
+				}
+
+				case 'applyCodeToEditor': {
+					const codeToApply = data.code || '';
+					if (!codeToApply) break;
+					let editor = vscode.window.activeTextEditor;
+					if (!editor) {
+						const doc = await vscode.workspace.openTextDocument({ content: codeToApply, language: data.language || 'javascript' });
+						await vscode.window.showTextDocument(doc);
+						vscode.window.showInformationMessage('✨ 새 에디터 탭에 AI 코드가 생성되었습니다!');
+					} else {
+						await editor.edit(editBuilder => {
+							if (!editor.selection.isEmpty) {
+								editBuilder.replace(editor.selection, codeToApply);
+							} else {
+								editBuilder.insert(editor.selection.active, codeToApply);
+							}
+						});
+						vscode.window.showInformationMessage('📥 현재 열린 에디터에 AI 코드가 즉시 반영되었습니다!');
+					}
+					break;
+				}
+
+				case 'openWorkspaceFile': {
+					if (!data.filePath) break;
+					const targetAbs = path.resolve(rootPath, data.filePath);
+					if (fs.existsSync(targetAbs)) {
+						const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(targetAbs));
+						await vscode.window.showTextDocument(doc, { preview: false });
+					}
+					break;
+				}
+
+				case 'createManualCheckpoint': {
+					const res = await shadowGit.createCheckpoint(rootPath, data.description || '사용자 수동 스냅샷');
+					if (res.success) {
+						vscode.window.showInformationMessage(`📸 스냅샷 저장 완료: [${res.checkpoint.id}]`);
+						webviewView.webview.postMessage({ type: 'checkpointsLoaded', checkpoints: shadowGit.getHistory(rootPath) });
+					}
+					break;
+				}
+
+				case 'openKeyLink': {
+					vscode.env.openExternal(vscode.Uri.parse('https://openrouter.ai/keys'));
+					break;
+				}
+
+				case 'setModel': {
+					agentInstance.setModel(data.model);
+					await this._context.globalState.update('hyperagent_model', data.model);
+					vscode.window.showInformationMessage(`🤖 Switched development model to: [${data.model}]`);
+					break;
+				}
+
+				case 'setMode': {
+					agentInstance.setMode(data.mode);
+					updateStatusBar(data.mode);
+					break;
+				}
+
+				case 'abortPrompt': {
+					agentInstance.stop();
+					webviewView.webview.postMessage({ type: 'aborted', text: '⏹ 사용자 요청으로 에이전트 실행이 중단되었습니다.' });
+					break;
+				}
+
+				case 'rollback': {
+					const confirm = await vscode.window.showWarningMessage(
+						`Revert workspace changes to Shadow Git Checkpoint (${data.checkpointId || 'latest'})?`,
+						{ modal: true },
+						'Revert Workspace'
+					);
+					if (confirm === 'Revert Workspace') {
+						const res = await shadowGit.rollback(rootPath, data.checkpointId);
+						if (res.success) {
+							vscode.window.showInformationMessage(`⏪ ${res.message}`);
+							webviewView.webview.postMessage({ type: 'finish', text: `⏪ 1-Click Rollback executed: ${res.message}` });
+							webviewView.webview.postMessage({ type: 'checkpointsLoaded', checkpoints: shadowGit.getHistory(rootPath) });
+						} else {
+							vscode.window.showErrorMessage(`Rollback failed: ${res.error}`);
+						}
+					}
+					break;
+				}
+
+				case 'viewCheckpointDiff': {
+					const diffRes = shadowGit.getCheckpointDiff(rootPath, data.checkpointId);
+					webviewView.webview.postMessage({
+						type: 'checkpointDiffLoaded',
+						checkpointId: data.checkpointId,
+						diffs: diffRes.diffs || []
+					});
+					break;
+				}
+
+				case 'clearHistory': {
+					agentInstance.history = [];
+					vscode.window.showInformationMessage('🧹 Conversation history reset.');
+					break;
+				}
+
+				case 'runRecipeDirect': {
+					const recipes = recipeEngine.loadRecipes(path.join(rootPath, 'recipes'));
+					const target = recipes.find(r => r.id === data.recipeId);
+					if (target) {
+						vscode.window.withProgress({
+							location: vscode.ProgressLocation.Notification,
+							title: `Executing [${target.title}]...`,
+							cancellable: true
+						}, async (progress) => {
+							await recipeEngine.executeRecipe(target, agentInstance, rootPath, (step) => {
+								progress.report({ message: `Step ${step.index + 1}/${step.total}: ${step.stepName}` });
+								webviewView.webview.postMessage({ type: 'thought', text: `Executing Recipe Step: ${step.stepName}` });
+							});
+							webviewView.webview.postMessage({ type: 'finish', text: `✅ Recipe [${target.title}] completed successfully!` });
+						});
+					}
+					break;
+				}
+
+				case 'loadRecipes': {
+					const recipes = recipeEngine.loadRecipes(path.join(rootPath, 'recipes'));
+					webviewView.webview.postMessage({ type: 'recipesLoaded', recipes });
+					break;
+				}
+
+				case 'saveRecipe': {
+					const res = recipeEngine.saveRecipe(path.join(rootPath, 'recipes'), data.recipe);
+					if (res.success) {
+						vscode.window.showInformationMessage(`✅ Recipe [${data.recipe.title}] saved!`);
+						const recipes = recipeEngine.loadRecipes(path.join(rootPath, 'recipes'));
+						webviewView.webview.postMessage({ type: 'recipesLoaded', recipes });
+					}
+					break;
+				}
+
+				case 'deleteRecipe': {
+					recipeEngine.deleteRecipe(path.join(rootPath, 'recipes'), data.recipeId);
+					vscode.window.showInformationMessage(`🗑️ Recipe deleted.`);
+					const recipes = recipeEngine.loadRecipes(path.join(rootPath, 'recipes'));
+					webviewView.webview.postMessage({ type: 'recipesLoaded', recipes });
+					break;
+				}
+
+				case 'loadMcp': {
+					const status = await mcpHub.getStatus(rootPath);
+					const servers = mcpHub.getServersList(rootPath);
+					webviewView.webview.postMessage({ type: 'mcpLoaded', status, servers });
+					break;
+				}
+
+				case 'addMcpServer': {
+					mcpHub.addServer(rootPath, data.name, data.config);
+					vscode.window.showInformationMessage(`🔌 MCP Server [${data.name}] added!`);
+					const status = await mcpHub.getStatus(rootPath);
+					const servers = mcpHub.getServersList(rootPath);
+					webviewView.webview.postMessage({ type: 'mcpLoaded', status, servers });
+					break;
+				}
+
+				case 'removeMcpServer': {
+					mcpHub.removeServer(rootPath, data.name);
+					vscode.window.showInformationMessage(`🔌 MCP Server [${data.name}] removed.`);
+					const status = await mcpHub.getStatus(rootPath);
+					const servers = mcpHub.getServersList(rootPath);
+					webviewView.webview.postMessage({ type: 'mcpLoaded', status, servers });
+					break;
+				}
+
+				case 'toggleMcpServer': {
+					mcpHub.toggleServer(rootPath, data.name, data.enabled);
+					const status = await mcpHub.getStatus(rootPath);
+					const servers = mcpHub.getServersList(rootPath);
+					webviewView.webview.postMessage({ type: 'mcpLoaded', status, servers });
+					break;
+				}
+
+				case 'openMultiBuffer': {
+					await multiBufferEngine.synthesizeMultiBuffer(rootPath, data.files || []);
+					const uri = vscode.Uri.parse('hyperagent-multibuffer://view/workspace-synthesis.ts');
+					const doc = await vscode.workspace.openTextDocument(uri);
+					await vscode.window.showTextDocument(doc, { preview: true, viewColumn: vscode.ViewColumn.Beside });
+					vscode.window.showInformationMessage('🔍 Zed-style Multi-Buffer opened! Edit and press Ctrl+S to save.');
+					break;
+				}
+
+				case 'loadCheckpoints': {
+					const checkpoints = shadowGit.getHistory(rootPath);
+					webviewView.webview.postMessage({ type: 'checkpointsLoaded', checkpoints });
+					break;
+				}
+
+				case 'runPrompt': {
+					try {
+						const finalResult = await agentInstance.runUserMessage(data.prompt, {
+							onProgress: (p) => {
+								webviewView.webview.postMessage({ type: 'progress', turn: p.turn, maxTurns: p.maxTurns, status: p.status });
+							},
+							onToken: (delta, full) => {
+								webviewView.webview.postMessage({ type: 'tokenStream', delta, full });
+							},
+							onThoughtStream: (delta, full) => {
+								webviewView.webview.postMessage({ type: 'thoughtStream', delta, full });
+							},
+							onThought: (thoughtText) => {
+								webviewView.webview.postMessage({ type: 'thought', text: thoughtText });
+							},
+							onToolStart: (toolInfo) => {
+								webviewView.webview.postMessage({ type: 'toolStart', id: toolInfo.id, name: toolInfo.name, args: toolInfo.args });
+							},
+							onToolResult: (toolInfo) => {
+								webviewView.webview.postMessage({ type: 'toolResult', id: toolInfo.id, name: toolInfo.name, result: toolInfo.result });
+							},
+							onCheckpoint: (chk) => {
+								webviewView.webview.postMessage({ type: 'checkpoint', id: chk.id, timestamp: chk.timestamp });
+							}
+						});
+
+						webviewView.webview.postMessage({ type: 'finish', text: finalResult });
+					} catch (err) {
+						webviewView.webview.postMessage({ type: 'error', error: err.message });
+						vscode.window.showErrorMessage(`HyperAgent Error: ${err.message}`);
+					}
+					break;
+				}
+			}
+		});
+	}
+
+	_getHtmlForWebview(webview) {
+		const htmlPath = path.join(this._extensionUri.fsPath, 'webview', 'index.html');
+		return fs.readFileSync(htmlPath, 'utf8');
+	}
+}
+
+function activate(context) {
+	const extensionUri = context.extensionUri;
+
+	// 1. Multi-Buffer Provider & Two-Way Sync (Zed-style, FR-UI-01)
+	context.subscriptions.push(
+		vscode.workspace.registerTextDocumentContentProvider('hyperagent-multibuffer', multiBufferEngine)
+	);
+	context.subscriptions.push(
+		vscode.workspace.onDidSaveTextDocument(async (doc) => {
+			if (doc.uri.scheme === 'hyperagent-multibuffer') {
+				await multiBufferEngine.saveBackToDisk(doc);
+			}
+		})
+	);
+
+	// 2. Zed-style Ghost Text Inline Completion Provider + Next-Edit Prediction (FR-UI-03)
+	inlineProviderInstance = new HyperAgentInlineCompletionProvider(agentInstance);
+	context.subscriptions.push(
+		vscode.languages.registerInlineCompletionItemProvider(
+			[{ scheme: 'file' }, { scheme: 'untitled' }],
+			inlineProviderInstance
+		)
+	);
+
+	// 3. Webview View Provider on Activity Bar
+	const provider = new HyperAgentChatViewProvider(extensionUri, context);
+	context.subscriptions.push(
+		vscode.window.registerWebviewViewProvider('hyperagent.chatView', provider)
+	);
+
+	// 4. Status Bar Item for Dual Mode (FR-UI-02)
+	statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
+	statusBarItem.command = 'hyperagent.toggleMode';
+	updateStatusBar(agentInstance.mode);
+	statusBarItem.show();
+	context.subscriptions.push(statusBarItem);
+
+	// 5. Toggle Mode Command
+	let toggleModeCmd = vscode.commands.registerCommand('hyperagent.toggleMode', () => {
+		const newMode = (agentInstance.mode === 'Plan Mode') ? 'Act Mode' : 'Plan Mode';
+		agentInstance.setMode(newMode);
+		updateStatusBar(newMode);
+		const icon = newMode === 'Act Mode' ? '⚡' : '📋';
+		vscode.window.showInformationMessage(`${icon} HyperAgent switched to [${newMode}].`);
+	});
+	context.subscriptions.push(toggleModeCmd);
+
+	// 6. Multi-Buffer Synthesizer (Zed-style, FR-UI-01)
+	let multiBufferCmd = vscode.commands.registerCommand('hyperagent.multiBufferView', async () => {
+		const workspaceFolders = vscode.workspace.workspaceFolders;
+		const root = workspaceFolders ? workspaceFolders[0].uri.fsPath : process.cwd();
+		await multiBufferEngine.synthesizeMultiBuffer(root);
+		const uri = vscode.Uri.parse('hyperagent-multibuffer://view/workspace-synthesis.ts');
+		const doc = await vscode.workspace.openTextDocument(uri);
+		await vscode.window.showTextDocument(doc, { preview: true, viewColumn: vscode.ViewColumn.Beside });
+		vscode.window.showInformationMessage('🔍 Zed-style Multi-Buffer active! Edit code directly and press Ctrl+S to save changes to disk.');
+	});
+	context.subscriptions.push(multiBufferCmd);
+
+	// 7. Automation Recipe Runner (Goose-style, FR-AG-02)
+	let runRecipeCmd = vscode.commands.registerCommand('hyperagent.runRecipe', async () => {
+		const workspaceFolders = vscode.workspace.workspaceFolders;
+		const root = workspaceFolders ? workspaceFolders[0].uri.fsPath : process.cwd();
+		const recipesDir = path.join(root, 'recipes');
+		const recipes = recipeEngine.loadRecipes(recipesDir);
+
+		if (recipes.length === 0) {
+			vscode.window.showWarningMessage('No recipes found in recipes/ directory.');
+			return;
+		}
+
+		const pickItems = recipes.map(r => ({ label: r.title, description: r.description, recipe: r }));
+		const selected = await vscode.window.showQuickPick(pickItems, {
+			placeHolder: 'Select a Goose-style Automation Recipe to execute via OpenRouter engine'
+		});
+
+		if (selected) {
+			vscode.window.withProgress({
+				location: vscode.ProgressLocation.Notification,
+				title: `Executing [${selected.label}]...`,
+				cancellable: true
+			}, async (progress) => {
+				await recipeEngine.executeRecipe(selected.recipe, agentInstance, root, (step) => {
+					progress.report({ message: `Step ${step.index + 1}/${step.total}: ${step.stepName}` });
+				});
+				vscode.window.showInformationMessage(`✅ Recipe finished: ${selected.label}`);
+			});
+		}
+	});
+	context.subscriptions.push(runRecipeCmd);
+
+	// 8. Shadow Git Checkpoint & Rollback (Cline-style, FR-SAFE-01)
+	let shadowCheckpointCmd = vscode.commands.registerCommand('hyperagent.shadowCheckpoint', async () => {
+		const workspaceFolders = vscode.workspace.workspaceFolders;
+		const root = workspaceFolders ? workspaceFolders[0].uri.fsPath : process.cwd();
+		const res = await shadowGit.createCheckpoint(root, 'Manual user checkpoint');
+		if (res.success) {
+			vscode.window.showInformationMessage(`📸 Shadow Git Checkpoint created: [${res.checkpoint.id}]`);
+		} else {
+			vscode.window.showErrorMessage(`Checkpoint failed: ${res.error}`);
+		}
+	});
+	context.subscriptions.push(shadowCheckpointCmd);
+
+	let rollbackCheckpointCmd = vscode.commands.registerCommand('hyperagent.rollbackCheckpoint', async () => {
+		const workspaceFolders = vscode.workspace.workspaceFolders;
+		const root = workspaceFolders ? workspaceFolders[0].uri.fsPath : process.cwd();
+		const confirm = await vscode.window.showWarningMessage(
+			'Revert all workspace changes to the last Shadow Git Checkpoint?',
+			{ modal: true },
+			'Revert Changes'
+		);
+		if (confirm === 'Revert Changes') {
+			const res = await shadowGit.rollback(root);
+			if (res.success) {
+				vscode.window.showInformationMessage(`⏪ ${res.message}`);
+			} else {
+				vscode.window.showErrorMessage(`Rollback failed: ${res.error}`);
+			}
+		}
+	});
+	context.subscriptions.push(rollbackCheckpointCmd);
+
+	// 9. OpenCode-style Terminal TUI Launcher (FR-AG-03)
+	let openTUICmd = vscode.commands.registerCommand('hyperagent.openTUI', () => {
+		const terminal = vscode.window.createTerminal('HyperAgent CLI');
+		terminal.show();
+		terminal.sendText('node bin/hyperagent-cli.js --interactive');
+	});
+	context.subscriptions.push(openTUICmd);
+
+	// 10. Next-Edit Prediction Jump (Cursor Tab / Zed NEP style)
+	let nextEditCmd = vscode.commands.registerCommand('hyperagent.nextEditJump', () => {
+		const editor = vscode.window.activeTextEditor;
+		if (!editor || !inlineProviderInstance) return;
+		const nextLoc = inlineProviderInstance.predictNextEditLocation(editor.document, editor.selection.active);
+		if (nextLoc) {
+			const pos = new vscode.Position(nextLoc.line, nextLoc.character);
+			editor.selection = new vscode.Selection(pos, pos);
+			editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
+			vscode.window.showInformationMessage(`⚡ Next-Edit Jump -> Line ${nextLoc.line + 1}: ${nextLoc.preview}`);
+		} else {
+			vscode.window.showInformationMessage('✅ No pending TODO/FIXME edit targets detected below cursor.');
+		}
+	});
+	context.subscriptions.push(nextEditCmd);
+
+	// 11. In-Editor Direct AI Coding / Refactoring (Cursor Ctrl+K style)
+	let inlineAiCodeCmd = vscode.commands.registerCommand('hyperagent.inlineAiCode', async () => {
+		const editor = vscode.window.activeTextEditor;
+		if (!editor) {
+			vscode.window.showWarningMessage('먼저 AI로 코딩하거나 수정할 파일 탭을 열어주세요.');
+			return;
+		}
+
+		const instruction = await vscode.window.showInputBox({
+			prompt: '✨ AI 코딩 명령 입력 (선택 영역 또는 현재 파일을 LLM이 직접 작성/수정합니다)',
+			placeHolder: '예: 에러 핸들링 추가해줘 / 비동기 함수로 리팩토링해줘 / JSDoc 주석 작성해줘'
+		});
+		if (!instruction) return;
+
+		const doc = editor.document;
+		const selection = editor.selection;
+		const hasSelection = !selection.isEmpty;
+		const targetText = hasSelection ? doc.getText(selection) : doc.getText();
+
+		await vscode.window.withProgress({
+			location: vscode.ProgressLocation.Notification,
+			title: `🤖 LLM AI 코딩 생성 중 (${agentInstance.selectedModel})...`,
+			cancellable: true
+		}, async () => {
+			const llmCfg = agentInstance.resolveLlmEndpointConfig();
+			const sysPrompt = 'You are an expert AI pair programmer integrated inside a code editor. Return ONLY the raw updated code without any markdown code fences (no ```) or explanations.';
+			const userMsg = hasSelection
+				? `File: ${path.basename(doc.uri.fsPath)}\nInstruction: ${instruction}\n\nModify and return ONLY the replacement code for this selected snippet:\n${targetText}`
+				: `File: ${path.basename(doc.uri.fsPath)}\nInstruction: ${instruction}\n\nModify and return ONLY the complete updated file content:\n${targetText}`;
+
+			let res = await fetch(llmCfg.endpoint, {
+				method: 'POST',
+				headers: llmCfg.headers,
+				body: JSON.stringify({
+					model: llmCfg.model,
+					messages: [
+						{ role: 'system', content: sysPrompt },
+						{ role: 'user', content: userMsg }
+					],
+					temperature: 0.15
+				})
+			});
+
+			if (!res.ok && (res.status === 429 || res.status === 402 || res.status >= 500) && llmCfg.endpoint.includes('openrouter.ai')) {
+				res = await fetch('https://text.pollinations.ai/openai', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						model: 'openai',
+						messages: [
+							{ role: 'system', content: sysPrompt },
+							{ role: 'user', content: userMsg }
+						],
+						temperature: 0.15
+					})
+				});
+			}
+
+			if (!res.ok) {
+				const err = await res.text();
+				vscode.window.showErrorMessage(`LLM 요청 실패: ${err}`);
+				return;
+			}
+
+			const data = await res.json();
+			let rawCode = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
+			rawCode = rawCode.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+			rawCode = rawCode.replace(/^```[a-zA-Z0-9_-]*\r?\n?/i, '').replace(/\r?\n?```$/i, '');
+
+			if (!rawCode) {
+				vscode.window.showWarningMessage('LLM으로부터 코드 응답이 비어 있습니다.');
+				return;
+			}
+
+			await editor.edit(editBuilder => {
+				if (hasSelection) {
+					editBuilder.replace(selection, rawCode);
+				} else {
+					const fullRange = new vscode.Range(
+						doc.positionAt(0),
+						doc.positionAt(doc.getText().length)
+					);
+					editBuilder.replace(fullRange, rawCode);
+				}
+			});
+
+			vscode.window.showInformationMessage(`✨ AI 코딩 반영 완료! (모델: ${llmCfg.model})`);
+		});
+	});
+	context.subscriptions.push(inlineAiCodeCmd);
+
+	console.log('HyperAgent Core Studio 2.0 with Next-Gen AI Feature Suite successfully activated!');
+	setTimeout(() => {
+		vscode.commands.executeCommand('workbench.view.extension.hyperagent-activitybar').then(() => {}, () => {});
+	}, 800);
+}
+
+function updateStatusBar(mode) {
+	if (!statusBarItem) return;
+	if (mode === 'Act Mode') {
+		statusBarItem.text = `$(zap) HyperAgent: Act Mode`;
+		statusBarItem.color = '#F59E0B';
+	} else {
+		statusBarItem.text = `$(list-unordered) HyperAgent: Plan Mode`;
+		statusBarItem.color = '#38BDF8';
+	}
+	statusBarItem.tooltip = `Current Agent Role: ${mode}. Click to toggle Plan and Act mode.`;
+}
+
+function deactivate() { }
+
+module.exports = {
+	activate,
+	deactivate
+};

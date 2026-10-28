@@ -1,0 +1,27 @@
+{
+  "id": "ci-test-fix",
+  "title": "🛠️ CI/Test Failure Auto-Fix",
+  "description": "Runs test suite, captures failing tests, and uses OpenRouter to synthesize fixes.",
+  "steps": [
+    {
+      "name": "Run Workspace Tests",
+      "action": "run_command",
+      "command": "npm test --if-present"
+    },
+    {
+      "name": "Analyze Failures (Plan Phase)",
+      "action": "ai_prompt",
+      "prompt": "Inspect any test failures from the command output. Identify the root cause, broken assertions, and target files that need fixes."
+    },
+    {
+      "name": "Apply Patches (Act Phase)",
+      "action": "ai_prompt",
+      "prompt": "Apply code edits to the broken source files to make all tests pass without breaking other features."
+    },
+    {
+      "name": "Verify Fixes",
+      "action": "run_command",
+      "command": "npm test --if-present"
+    }
+  ]
+}

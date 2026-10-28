@@ -1,0 +1,88 @@
+{
+  "name": "hyperagent-core",
+  "displayName": "HyperAgent Core Engine",
+  "description": "Hybrid AI Agent Studio integrating Void, Cline, OpenCode, Zed, and Goose",
+  "version": "1.0.0",
+  "publisher": "hyperagent",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI",
+    "Programming Languages",
+    "Other"
+  ],
+  "activationEvents": [
+    "*"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "hyperagent-activitybar",
+          "title": "HyperAgent AI",
+          "icon": "resources/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "hyperagent-activitybar": [
+        {
+          "type": "webview",
+          "id": "hyperagent.chatView",
+          "name": "HyperAgent Studio (OpenRouter Free)"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "hyperagent.toggleMode",
+        "title": "HyperAgent: Switch Plan / Act Mode",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "hyperagent.multiBufferView",
+        "title": "HyperAgent: Open Multi-Buffer Synthesizer (Zed-style)",
+        "icon": "$(split-horizontal)"
+      },
+      {
+        "command": "hyperagent.runRecipe",
+        "title": "HyperAgent: Run Automation Recipe (Goose-style)",
+        "icon": "$(play)"
+      },
+      {
+        "command": "hyperagent.shadowCheckpoint",
+        "title": "HyperAgent: Create Shadow Git Checkpoint (Cline-style)",
+        "icon": "$(history)"
+      },
+      {
+        "command": "hyperagent.rollbackCheckpoint",
+        "title": "HyperAgent: Time Machine 1-Click Rollback",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "hyperagent.openTUI",
+        "title": "HyperAgent: Launch Terminal TUI (OpenCode-style)",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "hyperagent.nextEditJump",
+        "title": "HyperAgent: Jump to Next Predicted Edit (Cursor/Zed-style)",
+        "icon": "$(arrow-right)"
+      },
+      {
+        "command": "hyperagent.inlineAiCode",
+        "title": "HyperAgent: AI Code / Refactor in Active Editor (Direct LLM Coding)",
+        "icon": "$(sparkle)"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "hyperagent.inlineAiCode",
+        "key": "ctrl+shift+i",
+        "when": "editorTextFocus"
+      }
+    ]
+  }
+}

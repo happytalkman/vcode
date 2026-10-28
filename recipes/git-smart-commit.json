@@ -1,0 +1,18 @@
+{
+  "id": "git-smart-commit",
+  "title": "Smart Conventional Commit Generator",
+  "description": "Inspect git status and staged diffs to generate standardized Conventional Commit messages.",
+  "category": "Git Automation",
+  "steps": [
+    {
+      "name": "Inspect Git Diffs",
+      "action": "run_command",
+      "command": "git diff --stat HEAD"
+    },
+    {
+      "name": "Synthesize Commit Message",
+      "action": "ai_prompt",
+      "prompt": "Analyze the git diff stats and generate a concise Conventional Commit message (e.g. feat(...): ..., fix(...): ...) adhering to project conventions."
+    }
+  ]
+}

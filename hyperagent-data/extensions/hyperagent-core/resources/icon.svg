@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" fill="url(#sparkGrad)" stroke="none"/>
+  <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+  <defs>
+    <linearGradient id="sparkGrad" x1="3" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#818cf8" stop-opacity="0.9"/>
+    </linearGradient>
+  </defs>
+</svg>

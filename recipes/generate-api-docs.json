@@ -1,0 +1,18 @@
+{
+  "id": "generate-api-docs",
+  "title": "Generate API & Architecture Documentation",
+  "description": "Inspect modules, export signatures, and produce complete Markdown API specifications.",
+  "category": "Documentation",
+  "steps": [
+    {
+      "name": "Discover Code Modules",
+      "action": "run_command",
+      "command": "dir /b *.js *.ts"
+    },
+    {
+      "name": "Synthesize API Specification",
+      "action": "ai_prompt",
+      "prompt": "Read the main exported functions and classes across the project, and generate a comprehensive markdown API reference including parameters, return types, and usage examples."
+    }
+  ]
+}

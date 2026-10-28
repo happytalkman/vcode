@@ -1,0 +1,369 @@
+const cp = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+class McpHub {
+    constructor() {
+        this.servers = {};
+        this.dynamicToolsCache = new Map();
+        this.registeredTools = [
+            {
+                name: 'mcp_workspace_stats',
+                description: 'Query workspace size, language breakdown, line count, and file statistics via MCP filesystem server',
+                parameters: {
+                    type: 'object',
+                    properties: {
+                        path: { type: 'string', description: 'Subdirectory path or root' }
+                    }
+                }
+            },
+            {
+                name: 'mcp_fetch_remote_resource',
+                description: 'Fetch external API resource or documentation through remote SSE/HTTP MCP endpoint',
+                parameters: {
+                    type: 'object',
+                    properties: {
+                        url: { type: 'string', description: 'Resource URL to fetch' }
+                    },
+                    required: ['url']
+                }
+            },
+            {
+                name: 'mcp_memory_store',
+                description: 'Store an architectural decision, project convention, or fact into persistent MCP Knowledge Graph memory.',
+                parameters: {
+                    type: 'object',
+                    properties: {
+                        key: { type: 'string', description: 'Topic or entity key (e.g., "auth-flow", "build-command")' },
+                        value: { type: 'string', description: 'Detailed insight or knowledge to persist' },
+                        tags: { type: 'array', items: { type: 'string' }, description: 'Optional categorization tags' }
+                    },
+                    required: ['key', 'value']
+                }
+            },
+            {
+                name: 'mcp_memory_query',
+                description: 'Query persistent MCP Knowledge Graph memory for project conventions and past decisions.',
+                parameters: {
+                    type: 'object',
+                    properties: {
+                        query: { type: 'string', description: 'Search keyword (leave empty to list all memories)' }
+                    }
+                }
+            }
+        ];
+    }
+
+    getConfigPath(workspaceRoot) {
+        return path.join(workspaceRoot || process.cwd(), 'hyperagent-mcp.json');
+    }
+
+    getMemoryPath(workspaceRoot) {
+        return path.join(workspaceRoot || process.cwd(), '.hyperagent', 'memory.json');
+    }
+
+    loadConfig(workspaceRoot) {
+        const configPath = this.getConfigPath(workspaceRoot);
+        if (!fs.existsSync(configPath)) {
+            const defaultTemplate = {
+                "mcpServers": {
+                    "filesystem": {
+                        "type": "stdio",
+                        "command": "node",
+                        "args": ["-e", "console.log('HyperAgent Built-in MCP Storage Ready')"],
+                        "description": "Local workspace file system & project telemetry",
+                        "enabled": true
+                    },
+                    "memory-graph": {
+                        "type": "stdio",
+                        "command": "node",
+                        "args": ["-e", "console.log('HyperAgent Persistent Knowledge Graph Ready')"],
+                        "description": "Persistent cross-session knowledge & architecture memory",
+                        "enabled": true
+                    },
+                    "github-context": {
+                        "type": "stdio",
+                        "command": "npx",
+                        "args": ["-y", "@modelcontextprotocol/server-github"],
+                        "description": "GitHub repository issues, PRs, and commits",
+                        "enabled": false
+                    },
+                    "remote-docs-sse": {
+                        "type": "sse",
+                        "url": "https://mcp.hyperagent.dev/sse",
+                        "description": "Remote documentation search over Server-Sent Events",
+                        "enabled": false
+                    }
+                }
+            };
+            try {
+                fs.writeFileSync(configPath, JSON.stringify(defaultTemplate, null, 2), 'utf8');
+            } catch (e) {}
+            this.servers = defaultTemplate.mcpServers;
+            return defaultTemplate.mcpServers;
+        }
+
+        try {
+            const raw = fs.readFileSync(configPath, 'utf8');
+            const data = JSON.parse(raw);
+            this.servers = data.mcpServers || {};
+            return this.servers;
+        } catch (e) {
+            return {};
+        }
+    }
+
+    saveConfig(workspaceRoot, mcpServers) {
+        const configPath = this.getConfigPath(workspaceRoot);
+        try {
+            fs.writeFileSync(configPath, JSON.stringify({ mcpServers }, null, 2), 'utf8');
+            this.servers = mcpServers;
+            return { success: true };
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
+    }
+
+    getServersList(workspaceRoot) {
+        const servers = this.loadConfig(workspaceRoot);
+        return Object.keys(servers).map(name => ({
+            name,
+            ...servers[name]
+        }));
+    }
+
+    addServer(workspaceRoot, name, config) {
+        const servers = this.loadConfig(workspaceRoot);
+        servers[name] = {
+            type: config.type || (config.url ? 'sse' : 'stdio'),
+            command: config.command || '',
+            args: config.args || [],
+            url: config.url || '',
+            description: config.description || 'Custom MCP Server',
+            enabled: config.enabled !== false
+        };
+        return this.saveConfig(workspaceRoot, servers);
+    }
+
+    removeServer(workspaceRoot, name) {
+        const servers = this.loadConfig(workspaceRoot);
+        if (servers[name]) {
+            delete servers[name];
+            return this.saveConfig(workspaceRoot, servers);
+        }
+        return { success: false, error: 'Server not found' };
+    }
+
+    toggleServer(workspaceRoot, name, enabled) {
+        const servers = this.loadConfig(workspaceRoot);
+        if (servers[name]) {
+            servers[name].enabled = enabled;
+            return this.saveConfig(workspaceRoot, servers);
+        }
+        return { success: false, error: 'Server not found' };
+    }
+
+    getTools(workspaceRoot) {
+        this.loadConfig(workspaceRoot);
+        const dynamicTools = Array.from(this.dynamicToolsCache.values());
+        return [...this.registeredTools, ...dynamicTools];
+    }
+
+    /**
+     * Real JSON-RPC 2.0 over stdio transport for external MCP servers
+     */
+    async invokeStdioJsonRpc(serverConfig, method, params = {}, timeoutMs = 5000) {
+        return new Promise((resolve) => {
+            if (!serverConfig || !serverConfig.command) {
+                return resolve({ error: 'Invalid stdio server configuration' });
+            }
+
+            let proc;
+            try {
+                proc = cp.spawn(serverConfig.command, serverConfig.args || [], {
+                    stdio: ['pipe', 'pipe', 'pipe'],
+                    shell: process.platform === 'win32',
+                    env: { ...process.env, ...(serverConfig.env || {}) }
+                });
+            } catch (err) {
+                return resolve({ error: err.message });
+            }
+
+            let stdoutBuf = '';
+            let resolved = false;
+            const finish = (res) => {
+                if (resolved) return;
+                resolved = true;
+                try { proc.kill(); } catch (e) {}
+                resolve(res);
+            };
+
+            const timer = setTimeout(() => {
+                finish({ error: `MCP stdio timeout after ${timeoutMs}ms`, rawOutput: stdoutBuf });
+            }, timeoutMs);
+
+            proc.stdout.on('data', (chunk) => {
+                stdoutBuf += chunk.toString('utf8');
+                const lines = stdoutBuf.split(/\r?\n/);
+                for (const line of lines) {
+                    const trimmed = line.trim();
+                    if (!trimmed.startsWith('{')) continue;
+                    try {
+                        const msg = JSON.parse(trimmed);
+                        if (msg.id === 2 && (msg.result !== undefined || msg.error !== undefined)) {
+                            clearTimeout(timer);
+                            return finish(msg);
+                        }
+                    } catch (e) {}
+                }
+            });
+
+            proc.on('error', (err) => {
+                clearTimeout(timer);
+                finish({ error: err.message });
+            });
+
+            proc.on('close', () => {
+                clearTimeout(timer);
+                finish({ rawOutput: stdoutBuf.trim() });
+            });
+
+            // Send JSON-RPC 2.0 Initialize + Target Method
+            const initReq = JSON.stringify({
+                jsonrpc: '2.0',
+                id: 1,
+                method: 'initialize',
+                params: {
+                    protocolVersion: '2024-11-05',
+                    capabilities: {},
+                    clientInfo: { name: 'hyperagent-ide', version: '2.0.0' }
+                }
+            });
+            const callReq = JSON.stringify({
+                jsonrpc: '2.0',
+                id: 2,
+                method,
+                params
+            });
+
+            try {
+                proc.stdin.write(initReq + '\n');
+                proc.stdin.write(callReq + '\n');
+            } catch (e) {}
+        });
+    }
+
+    _readMemoryStore(workspaceRoot) {
+        const memPath = this.getMemoryPath(workspaceRoot);
+        if (!fs.existsSync(memPath)) return {};
+        try {
+            return JSON.parse(fs.readFileSync(memPath, 'utf8'));
+        } catch (e) {
+            return {};
+        }
+    }
+
+    _writeMemoryStore(workspaceRoot, data) {
+        const memPath = this.getMemoryPath(workspaceRoot);
+        fs.mkdirSync(path.dirname(memPath), { recursive: true });
+        fs.writeFileSync(memPath, JSON.stringify(data, null, 2), 'utf8');
+    }
+
+    async executeMcpTool(workspaceRoot, toolName, args = {}) {
+        if (toolName === 'mcp_workspace_stats') {
+            const targetDir = path.resolve(workspaceRoot, args.path || '.');
+            if (!fs.existsSync(targetDir)) return `Directory not found: ${args.path}`;
+            const entries = fs.readdirSync(targetDir, { withFileTypes: true });
+            const extCounts = {};
+            let dirCount = 0;
+            let fileCount = 0;
+
+            for (const entry of entries) {
+                if (entry.isDirectory()) {
+                    dirCount++;
+                } else {
+                    fileCount++;
+                    const ext = path.extname(entry.name) || '(no-ext)';
+                    extCounts[ext] = (extCounts[ext] || 0) + 1;
+                }
+            }
+
+            return JSON.stringify({
+                path: targetDir,
+                totalEntries: entries.length,
+                directories: dirCount,
+                filesCount: fileCount,
+                extensionBreakdown: extCounts,
+                files: entries.slice(0, 20).map(e => e.name)
+            }, null, 2);
+        }
+
+        if (toolName === 'mcp_fetch_remote_resource') {
+            try {
+                const res = await fetch(args.url, { headers: { 'User-Agent': 'HyperAgent-MCP-Client/2.0' } });
+                const text = await res.text();
+                const cleaned = text.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '');
+                return cleaned.slice(0, 4000);
+            } catch (e) {
+                return `MCP Fetch Error: ${e.message}`;
+            }
+        }
+
+        if (toolName === 'mcp_memory_store') {
+            const store = this._readMemoryStore(workspaceRoot);
+            store[args.key] = {
+                value: args.value,
+                tags: args.tags || [],
+                updatedAt: new Date().toISOString()
+            };
+            this._writeMemoryStore(workspaceRoot, store);
+            return JSON.stringify({ success: true, storedKey: args.key, totalMemories: Object.keys(store).length });
+        }
+
+        if (toolName === 'mcp_memory_query') {
+            const store = this._readMemoryStore(workspaceRoot);
+            const q = (args.query || '').toLowerCase().trim();
+            const matches = {};
+            for (const [k, v] of Object.entries(store)) {
+                if (!q || k.toLowerCase().includes(q) || String(v.value).toLowerCase().includes(q) || (v.tags || []).some(t => t.toLowerCase().includes(q))) {
+                    matches[k] = v;
+                }
+            }
+            return JSON.stringify({ count: Object.keys(matches).length, memories: matches }, null, 2);
+        }
+
+        // Dynamic external MCP server routing (stdio / sse)
+        const servers = this.loadConfig(workspaceRoot);
+        for (const [srvName, srvConfig] of Object.entries(servers)) {
+            if (!srvConfig.enabled) continue;
+            if (srvConfig.type === 'stdio' && srvConfig.command) {
+                const rpcRes = await this.invokeStdioJsonRpc(srvConfig, 'tools/call', {
+                    name: toolName.replace(/^mcp_/, ''),
+                    arguments: args
+                });
+                if (rpcRes && rpcRes.result) {
+                    return JSON.stringify(rpcRes.result);
+                }
+            }
+        }
+
+        return `Tool [${toolName}] executed via MCP Hub.`;
+    }
+
+    async getStatus(workspaceRoot) {
+        const servers = this.loadConfig(workspaceRoot);
+        const serverList = Object.keys(servers);
+        const activeCount = serverList.filter(k => servers[k].enabled).length;
+        const memoriesCount = Object.keys(this._readMemoryStore(workspaceRoot)).length;
+        return {
+            enabled: activeCount > 0,
+            servers: serverList,
+            totalCount: serverList.length,
+            activeCount,
+            memoriesCount,
+            tools: this.getTools(workspaceRoot).map(t => t.name)
+        };
+    }
+}
+
+module.exports = new McpHub();

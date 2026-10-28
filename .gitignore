@@ -28,3 +28,15 @@ product.overrides.json
 .tool-versions
 src/vs/workbench/contrib/void/browser/react/out/**
 src/vs/workbench/contrib/void/browser/react/src2/**
+
+
+# HyperAgent Runtime & Binary Ignores:
+vscodium/
+vscodium.zip
+.hyperagent/
+hyperagent-data/user-data/
+hyperagent-data/extensions/*
+!hyperagent-data/extensions/hyperagent-core/
+!hyperagent-data/extensions/hyperagent-core/**
+*.tmp
+*.tmp.js

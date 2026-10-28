@@ -1,0 +1,17 @@
+{
+  "id": "generate-unit-tests",
+  "title": "🧪 Automated Unit Test Generator",
+  "description": "Finds exported functions without test coverage and generates unit test files.",
+  "steps": [
+    {
+      "name": "Scan Source Files",
+      "action": "run_command",
+      "command": "git ls-files \"*.ts\" \"*.js\""
+    },
+    {
+      "name": "Synthesize Unit Tests",
+      "action": "ai_prompt",
+      "prompt": "Pick the core business logic files in the repository and create corresponding .test.ts or .test.js test suites with edge case coverage."
+    }
+  ]
+}

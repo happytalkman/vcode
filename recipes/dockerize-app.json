@@ -1,0 +1,18 @@
+{
+  "id": "dockerize-app",
+  "title": "Dockerize Application & Multi-Stage Build",
+  "description": "Generate optimized production Dockerfile, .dockerignore, and docker-compose.yml files.",
+  "category": "DevOps",
+  "steps": [
+    {
+      "name": "Analyze Runtime Environment",
+      "action": "ai_prompt",
+      "prompt": "Inspect the root configuration files (package.json, tsconfig.json, etc.) and identify runtime versions, entry points, and required build steps."
+    },
+    {
+      "name": "Generate Docker Assets",
+      "action": "ai_prompt",
+      "prompt": "Create an optimal multi-stage Dockerfile and docker-compose.yml with caching layers, non-root user permissions, and healthcheck endpoints."
+    }
+  ]
+}

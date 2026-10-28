@@ -1,0 +1,1565 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HyperAgent AI Coding Studio</title>
+  <style>
+    :root {
+      --bg-main: #0b1120;
+      --bg-panel: #111827;
+      --bg-card: #1e293b;
+      --bg-card-hover: #263349;
+      --bg-input: #090d16;
+      --border: #2e3d52;
+      --border-focus: #38bdf8;
+      --primary: #38bdf8;
+      --primary-dark: #0284c7;
+      --accent: #818cf8;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --text-main: #f1f5f9;
+      --text-sub: #cbd5e1;
+      --text-muted: #94a3b8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: "Pretendard", "Malgun Gothic", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100vh;
+      overflow: hidden;
+      background-color: var(--bg-main);
+      color: var(--text-main);
+      font-size: 13px;
+      line-height: 1.55;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ─── 1. Compact Header ─── */
+    .top-bar {
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 12px 8px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .top-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .brand-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: -0.2px;
+      color: #fff;
+    }
+
+    .brand-badge {
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(16, 185, 129, 0.16);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      font-weight: 600;
+    }
+
+    .mode-switch {
+      padding: 4px 10px;
+      border-radius: 16px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      user-select: none;
+      transition: all 0.18s ease;
+    }
+
+    .mode-switch.act {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.55);
+    }
+
+    .mode-switch.plan {
+      background: rgba(56, 189, 248, 0.18);
+      color: #38bdf8;
+      border: 1px solid rgba(56, 189, 248, 0.55);
+    }
+
+    /* Active Model Quick Bar */
+    .engine-quick-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 4px 8px;
+    }
+
+    .engine-quick-bar select {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 600;
+      outline: none;
+      cursor: pointer;
+      min-width: 0;
+    }
+
+    .engine-quick-bar select option {
+      background: var(--bg-panel);
+      color: var(--text-main);
+    }
+
+    /* ─── 2. 4-Menu Navigation Bar ─── */
+    .nav-bar {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      background: var(--bg-input);
+      padding: 5px 8px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .nav-item {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-muted);
+      padding: 6px 4px;
+      font-size: 12px;
+      font-weight: 700;
+      border-radius: 6px;
+      cursor: pointer;
+      text-align: center;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+
+    .nav-item:hover {
+      color: var(--text-main);
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .nav-item.active {
+      color: var(--primary);
+      background: rgba(56, 189, 248, 0.14);
+      border-color: rgba(56, 189, 248, 0.4);
+    }
+
+    /* ─── 3. Strictly Exclusive Tab Views (Fixes Stacked-Pane Bug) ─── */
+    .tab-pane {
+      display: none !important;
+      flex: 1;
+      min-height: 0;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .tab-pane.active {
+      display: flex !important;
+    }
+
+    .scrollable-pane {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* ─── 4. Active Editor Context Strip ─── */
+    .editor-target-bar {
+      background: rgba(30, 41, 59, 0.75);
+      border-bottom: 1px solid var(--border);
+      padding: 6px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .editor-target-info {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--text-sub);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .editor-file-pill {
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--primary);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      padding: 1px 7px;
+      border-radius: 5px;
+      font-family: Consolas, monospace;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+
+    /* ─── 5. Chat Messages Stream ─── */
+    .chat-stream {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .welcome-box {
+      background: linear-gradient(145deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.95));
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .welcome-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .welcome-desc {
+      font-size: 12.5px;
+      color: var(--text-sub);
+      line-height: 1.5;
+    }
+
+    .service-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 2px;
+    }
+
+    .service-btn-card {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 10px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      text-align: left;
+      transition: all 0.16s ease;
+    }
+
+    .service-btn-card:hover {
+      border-color: var(--primary);
+      background: rgba(56, 189, 248, 0.08);
+      transform: translateY(-1px);
+    }
+
+    .service-btn-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .service-btn-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    /* Message Bubbles */
+    .msg {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 13px;
+      line-height: 1.6;
+      word-break: break-word;
+    }
+
+    .msg.user {
+      align-self: flex-end;
+      background: #1d4ed8;
+      color: #ffffff;
+      padding: 9px 13px;
+      border-radius: 12px 12px 3px 12px;
+      max-width: 88%;
+      font-weight: 500;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+    }
+
+    .msg.assistant {
+      align-self: flex-start;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      padding: 12px 14px;
+      border-radius: 12px 12px 12px 3px;
+      width: 100%;
+      color: var(--text-main);
+    }
+
+    /* Code Block with Action Toolbar */
+    .code-block-wrap {
+      background: #060911;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin: 8px 0;
+      overflow: hidden;
+    }
+
+    .code-block-header {
+      background: #111827;
+      border-bottom: 1px solid var(--border);
+      padding: 5px 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: var(--text-muted);
+      font-family: Consolas, monospace;
+    }
+
+    .code-block-actions {
+      display: flex;
+      gap: 6px;
+    }
+
+    .code-action-btn {
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--primary);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 4px;
+      padding: 2px 7px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .code-action-btn:hover {
+      background: var(--primary);
+      color: #0b1120;
+    }
+
+    .code-block-pre {
+      padding: 10px 12px;
+      overflow-x: auto;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 12px;
+      line-height: 1.5;
+      color: #e2e8f0;
+      white-space: pre;
+    }
+
+    /* Thought & Tool Cards */
+    .thought-box {
+      background: rgba(17, 24, 39, 0.9);
+      border: 1px solid rgba(129, 140, 248, 0.35);
+      border-left: 3px solid var(--accent);
+      padding: 8px 11px;
+      border-radius: 6px;
+      font-size: 12px;
+      color: var(--text-sub);
+    }
+
+    .tool-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 11px;
+      font-size: 12px;
+    }
+
+    .tool-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-weight: 700;
+      color: var(--primary);
+    }
+
+    .tool-result {
+      background: #060911;
+      border: 1px solid #1e293b;
+      padding: 7px 9px;
+      border-radius: 6px;
+      font-family: Consolas, monospace;
+      font-size: 11.5px;
+      max-height: 130px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      color: #a7f3d0;
+      margin-top: 6px;
+    }
+
+    .checkpoint-banner {
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      border-radius: 7px;
+      padding: 7px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #6ee7b7;
+    }
+
+    /* ─── 6. Bottom Composer Dock ─── */
+    .composer-dock {
+      background: var(--bg-panel);
+      border-top: 1px solid var(--border);
+      padding: 8px 12px 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      flex-shrink: 0;
+    }
+
+    .context-pills-bar {
+      display: flex;
+      gap: 5px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+
+    .ctx-pill {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--text-sub);
+      padding: 3px 9px;
+      border-radius: 12px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s;
+    }
+
+    .ctx-pill:hover {
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    .composer-box {
+      display: flex;
+      gap: 7px;
+      align-items: stretch;
+    }
+
+    textarea.prompt-input {
+      flex: 1;
+      height: 64px;
+      background: var(--bg-input);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 13px;
+      line-height: 1.45;
+      resize: none;
+      outline: none;
+    }
+
+    textarea.prompt-input:focus {
+      border-color: var(--primary);
+    }
+
+    .send-action-btn {
+      width: 68px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 800;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      cursor: pointer;
+      border: none;
+      background: var(--primary);
+      color: #090d16;
+      transition: background 0.15s;
+    }
+
+    .send-action-btn:hover {
+      background: var(--primary-dark);
+      color: #fff;
+    }
+
+    .composer-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    /* ─── 7. Shared Buttons, Cards & Forms ─── */
+    .btn {
+      background: var(--primary);
+      color: #090d16;
+      border: none;
+      padding: 6px 11px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s;
+    }
+
+    .btn:hover {
+      background: var(--primary-dark);
+      color: #fff;
+    }
+
+    .btn-secondary {
+      background: #263349;
+      color: var(--text-main);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover {
+      background: #334155;
+      border-color: var(--primary);
+    }
+
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.18);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.45);
+    }
+
+    .btn-danger:hover {
+      background: rgba(239, 68, 68, 0.35);
+      color: #fff;
+    }
+
+    .section-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .section-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .section-title {
+      font-size: 13.5px;
+      font-weight: 800;
+      color: #fff;
+    }
+
+    .badge-tag {
+      font-size: 10.5px;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--primary);
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-weight: 700;
+    }
+
+    input[type="text"], input[type="password"], select.form-select {
+      width: 100%;
+      background: var(--bg-input);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      padding: 7px 10px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      outline: none;
+    }
+
+    input[type="text"]:focus, input[type="password"]:focus, select.form-select:focus {
+      border-color: var(--primary);
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .form-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text-sub);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ─── 1. Compact Header ─── -->
+  <div class="top-bar">
+    <div class="top-row">
+      <div class="brand-title">
+        <span>⚡ HyperAgent Studio</span>
+        <span id="liveStatusBadge" class="brand-badge">🟢 AI Ready</span>
+      </div>
+      <div id="modeBtn" class="mode-switch act" onclick="toggleMode()" title="클릭하여 Act(자동 코딩) / Plan(설계 분석) 모드를 전환합니다">
+        <span>⚡ Act 자동수정</span>
+      </div>
+    </div>
+
+    <!-- Active Model Selector + Quick Connection Check -->
+    <div class="engine-quick-bar">
+      <span style="font-size: 11px; color: var(--text-muted); font-weight: 700;">엔진:</span>
+      <select id="modelSelect" onchange="onModelChange()">
+        <option value="zero-key/openai">⚡ [즉시 연결] Zero-Key Cloud Coder (API 키 불필요)</option>
+        <option value="zero-key/qwen-coder">💻 [즉시 연결] Zero-Key Qwen 2.5 Coder (API 키 불필요)</option>
+        <option value="zero-key/deepseek">🧠 [즉시 연결] Zero-Key DeepSeek Reasoning (API 키 불필요)</option>
+        <option value="openrouter/free">🌐 OpenRouter Free Auto-Router (OpenRouter Key)</option>
+        <option value="deepseek/deepseek-r1:free">🧠 DeepSeek R1 (OpenRouter Free)</option>
+        <option value="deepseek/deepseek-chat:free">⚡ DeepSeek V3 (OpenRouter Free)</option>
+        <option value="qwen/qwen-2.5-coder-32b-instruct:free">💻 Qwen 2.5 Coder 32B (OpenRouter Free)</option>
+        <option value="google/gemini-2.0-flash-exp:free">🚀 Gemini 2.0 Flash (OpenRouter Free)</option>
+        <option value="openai/gpt-4o">🟢 OpenAI GPT-4o (OpenAI API Key)</option>
+        <option value="gemini/gemini-2.0-flash">🔵 Google Gemini 2.0 Flash (Gemini API Key)</option>
+        <option value="anthropic/claude-3-7-sonnet-latest">🟣 Claude 3.7 Sonnet (Anthropic API Key)</option>
+        <option value="deepseek-chat">🐋 DeepSeek V3 Official (DeepSeek API Key)</option>
+        <option value="ollama/local">🏠 Local Ollama (http://127.0.0.1:11434)</option>
+      </select>
+      <button class="btn btn-secondary" style="padding: 3px 8px; font-size: 11px;" onclick="testLlmConnection()">🔌 연결 확인</button>
+    </div>
+
+    <div id="llmConnectionBanner" style="display: none; font-size: 11.5px; padding: 5px 9px; border-radius: 6px;"></div>
+  </div>
+
+  <!-- ─── 2. Clean 4-Menu Navigation ─── -->
+  <div class="nav-bar">
+    <button class="nav-item active" data-tab="chat" onclick="switchTab('chat')">💻 AI 코딩</button>
+    <button class="nav-item" data-tab="services" onclick="switchTab('services')">⚡ 작업 서비스</button>
+    <button class="nav-item" data-tab="timeline" onclick="switchTab('timeline')">⏪ 타임머신</button>
+    <button class="nav-item" data-tab="settings" onclick="switchTab('settings')">⚙️ 엔진/MCP</button>
+  </div>
+
+  <!-- ========================================================================= -->
+  <!-- MENU 1: AI 코딩 스튜디오 (Main Chat & Direct Editor Coding)               -->
+  <!-- ========================================================================= -->
+  <div id="tab-chat" class="tab-pane active">
+    <!-- Active Editor Target Strip -->
+    <div class="editor-target-bar">
+      <div class="editor-target-info">
+        <span>📄 타겟 파일:</span>
+        <span id="activeEditorBadge" class="editor-file-pill">워크스페이스 전체</span>
+      </div>
+      <button class="btn" style="padding: 3px 9px; font-size: 11px;" onclick="triggerInlineEditorCoding()">✨ 열린 파일 AI 수정</button>
+    </div>
+
+    <!-- Conversation & Code Output Stream -->
+    <div class="chat-stream" id="messages">
+      <div class="welcome-box">
+        <div class="welcome-title">🚀 무엇을 코딩해 드릴까요?</div>
+        <div class="welcome-desc">
+          별도의 API 키 설정 없이 <strong>실제 클라우드 LLM</strong>이 즉시 연결되어 있습니다. 아래 원클릭 코딩 서비스를 누르거나 하단 입력창에 원하는 작업을 지시하세요.
+        </div>
+        <div class="service-grid">
+          <button class="service-btn-card" onclick="triggerInlineEditorCoding()">
+            <span class="service-btn-title">✨ 열린 파일 직접 코딩</span>
+            <span class="service-btn-sub">현재 에디터 코드 수정 (Ctrl+Shift+I)</span>
+          </button>
+          <button class="service-btn-card" onclick="sendQuickPrompt('@editor 현재 열려 있는 파일의 코드를 분석하고 개선된 코드를 작성해줘')">
+            <span class="service-btn-title">🔍 현재 파일 분석/개선</span>
+            <span class="service-btn-sub">열린 탭 컨텍스트 기반 리팩토링</span>
+          </button>
+          <button class="service-btn-card" onclick="sendQuickPrompt('@problems 현재 워크스페이스의 문법/LSP 에러를 진단하고 자동으로 수정해줘')">
+            <span class="service-btn-title">🩺 에러/버그 자동 패치</span>
+            <span class="service-btn-sub">LSP 진단 연동 자가 치유</span>
+          </button>
+          <button class="service-btn-card" onclick="sendQuickPrompt('@tree 프로젝트의 폴더 구조와 핵심 모듈 역할을 읽기 쉽게 요약해줘')">
+            <span class="service-btn-title">📂 프로젝트 구조 파악</span>
+            <span class="service-btn-sub">전체 아키텍처 및 파일 맵 요약</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Input Composer -->
+    <div class="composer-dock">
+      <div class="context-pills-bar">
+        <span class="ctx-pill" onclick="insertMention('@editor ')" title="현재 열린 에디터 코드 첨부">+ 📄 현재파일(@editor)</span>
+        <span class="ctx-pill" onclick="insertMention('@problems ')" title="현재 에러/경고 목록 첨부">+ 🩺 에러목록(@problems)</span>
+        <span class="ctx-pill" onclick="insertMention('@git ')" title="Git 변경 상태 첨부">+ 🌿 Git상태(@git)</span>
+        <span class="ctx-pill" onclick="insertMention('@tree ')" title="폴더 트리 첨부">+ 📂 폴더구조(@tree)</span>
+        <span class="ctx-pill" onclick="insertMention('@memory ')" title="프로젝트 지식 그래프 첨부">+ 🧠 메모리(@memory)</span>
+      </div>
+
+      <div class="composer-box">
+        <textarea id="promptInput" class="prompt-input" placeholder="AI에게 코딩 작업을 지시하세요 (예: utils.js 파일을 만들고 날짜 포맷 함수를 작성해줘 | Enter: 실행, Shift+Enter: 줄바꿈)" onkeydown="handleKey(event)"></textarea>
+        <button id="sendBtn" class="send-action-btn" onclick="sendMessage()">
+          <span>🚀</span>
+          <span>실행</span>
+        </button>
+        <button id="stopBtn" class="send-action-btn btn-danger" style="display: none;" onclick="abortExecution()">
+          <span>⏹</span>
+          <span>중지</span>
+        </button>
+      </div>
+
+      <div class="composer-footer">
+        <div>상태: <span id="turnStatusLabel" style="color: var(--primary); font-weight: 600;">대기 중 (실시간 LLM 연결됨)</span></div>
+        <div style="display: flex; gap: 6px;">
+          <button class="btn btn-secondary" style="font-size: 11px; padding: 2px 8px;" onclick="clearHistory()">🧹 대화 비우기</button>
+          <button class="btn btn-danger" style="font-size: 11px; padding: 2px 8px;" onclick="triggerRollback()">⏪ 직전 롤백</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================= -->
+  <!-- MENU 2: ⚡ 작업 서비스 허브 (Multi-Buffer + Automation Recipes + Builder)  -->
+  <!-- ========================================================================= -->
+  <div id="tab-services" class="tab-pane">
+    <div class="scrollable-pane">
+      <!-- Zed Multi-Buffer Service Card -->
+      <div class="section-card" style="border-color: rgba(56, 189, 248, 0.45);">
+        <div class="section-header">
+          <span class="section-title">🪟 다중 파일 통합 편집기 (Zed Multi-Buffer)</span>
+          <span class="badge-tag">Two-Way Sync</span>
+        </div>
+        <div style="font-size: 12px; color: var(--text-sub);">
+          여러 파일의 주요 코드를 하나의 가상 화면에 모아 한눈에 비교·수정하고, <kbd>Ctrl+S</kbd>로 실제 디스크 파일들에 동시에 반영합니다.
+        </div>
+        <div>
+          <button class="btn" style="width: 100%;" onclick="openMultiBufferView()">🚀 Multi-Buffer 통합 편집 뷰 열기</button>
+        </div>
+      </div>
+
+      <!-- Goose Recipes Library -->
+      <div class="section-card">
+        <div class="section-header">
+          <span class="section-title">📜 원클릭 자동화 레시피 (<span id="recipeCount">10</span>종)</span>
+          <button class="btn btn-secondary" style="font-size: 11px; padding: 3px 8px;" onclick="refreshRecipes()">🔄 새로고침</button>
+        </div>
+        <div style="font-size: 12px; color: var(--text-muted);">
+          자주 쓰는 개발 작업(테스트 자동 수정, 클린 코드 리팩토링, 보안 감사, 문서화 등)을 버튼 하나로 일괄 처리합니다.
+        </div>
+        <div id="recipeList" style="display: flex; flex-direction: column; gap: 8px; margin-top: 4px;"></div>
+      </div>
+
+      <!-- Collapsible Custom Recipe Builder -->
+      <details class="section-card">
+        <summary style="cursor: pointer; font-weight: 800; font-size: 13px; color: var(--primary);">➕ 나만의 자동화 레시피 만들기 (클릭하여 열기)</summary>
+        <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 10px;">
+          <div class="form-group">
+            <label class="form-label">레시피 ID (영문)</label>
+            <input type="text" id="newRecipeId" placeholder="예: my-custom-check" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">레시피 제목</label>
+            <input type="text" id="newRecipeTitle" placeholder="예: 내 프로젝트 빌드 및 린트 점검" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">설명</label>
+            <input type="text" id="newRecipeDesc" placeholder="레시피가 수행하는 작업을 간단히 적어주세요" />
+          </div>
+          <input type="hidden" id="newRecipeCategory" value="Custom" />
+
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px;">
+            <span class="form-label">실행 단계 (Steps)</span>
+            <button class="btn btn-secondary" style="font-size: 11px; padding: 2px 7px;" onclick="addRecipeStep()">+ 단계 추가</button>
+          </div>
+          <div id="builderSteps" style="display: flex; flex-direction: column; gap: 6px;"></div>
+
+          <button class="btn" style="margin-top: 6px; width: 100%;" onclick="saveNewRecipe()">💾 새 레시피 저장</button>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <!-- ========================================================================= -->
+  <!-- MENU 3: ⏪ 타임머신 스냅샷 & 1-클릭 복구 (Shadow Git)                      -->
+  <!-- ========================================================================= -->
+  <div id="tab-timeline" class="tab-pane">
+    <div class="scrollable-pane">
+      <div class="section-card">
+        <div class="section-header">
+          <span class="section-title">📸 Shadow Git 타임머신</span>
+          <div style="display: flex; gap: 6px;">
+            <button class="btn" style="font-size: 11px; padding: 4px 9px;" onclick="createManualCheckpoint()">+ 현재 상태 스냅샷 저장</button>
+            <button class="btn btn-secondary" style="font-size: 11px; padding: 4px 8px;" onclick="refreshCheckpoints()">🔄</button>
+          </div>
+        </div>
+        <div style="font-size: 12px; color: var(--text-sub);">
+          AI가 파일을 수정하기 전 자동으로 백업 스냅샷을 남깁니다. 언제든 원하는 시점의 변경 파일을 확인하고 1초 만에 복원할 수 있습니다.
+        </div>
+      </div>
+
+      <div id="checkpointList" style="display: flex; flex-direction: column; gap: 8px;"></div>
+    </div>
+  </div>
+
+  <!-- ========================================================================= -->
+  <!-- MENU 4: ⚙️ LLM 엔진 설정 & MCP 서버 허브                                  -->
+  <!-- ========================================================================= -->
+  <div id="tab-settings" class="tab-pane">
+    <div class="scrollable-pane">
+      <!-- LLM API Key & Endpoint Configuration -->
+      <div class="section-card">
+        <div class="section-header">
+          <span class="section-title">🔑 LLM 프로바이더 API 키 설정 (선택사항)</span>
+          <button class="btn btn-secondary" style="font-size: 11px; padding: 3px 8px;" onclick="openKeyLink()">무료 키 발급 ↗</button>
+        </div>
+        <div style="font-size: 12px; color: var(--text-sub);">
+          기본 탑재된 <strong>Zero-Key Cloud AI</strong> 모델들은 API 키 없이 즉시 작동합니다. OpenRouter, OpenAI, Google Gemini, Claude, DeepSeek 전용 모델을 쓰실 때만 아래에 키를 저장하세요.
+        </div>
+        <div class="form-group" style="margin-top: 4px;">
+          <label class="form-label">API Key (OpenRouter / OpenAI / Gemini / Anthropic / DeepSeek)</label>
+          <input type="password" id="apiKeyInput" placeholder="sk-or-v1-... 또는 sk-... (비워두면 Zero-Key 무료 엔진 사용)" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">커스텀 엔드포인트 URL (선택: LM Studio / vLLM / 사내 프록시)</label>
+          <input type="text" id="customEndpointInput" placeholder="기본값 사용 시 비워두세요 (예: http://localhost:1234/v1/chat/completions)" />
+        </div>
+        <div style="display: flex; gap: 8px; margin-top: 4px;">
+          <button class="btn" style="flex: 1;" onclick="saveApiKey()">💾 설정 저장</button>
+          <button class="btn btn-secondary" onclick="testLlmConnection()">🔌 연결 테스트</button>
+        </div>
+      </div>
+
+      <!-- MCP Server Hub -->
+      <div class="section-card">
+        <div class="section-header">
+          <span class="section-title">🔌 등록된 MCP 서버 목록</span>
+          <button class="btn btn-secondary" style="font-size: 11px; padding: 3px 8px;" onclick="refreshMcp()">🔄 새로고침</button>
+        </div>
+        <div id="mcpServerList" style="display: flex; flex-direction: column; gap: 8px;"></div>
+      </div>
+
+      <!-- Add New MCP Server -->
+      <details class="section-card">
+        <summary style="cursor: pointer; font-weight: 800; font-size: 13px; color: var(--primary);">+ 새 외부 MCP 서버 등록 (stdio / SSE)</summary>
+        <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 10px;">
+          <div class="form-group">
+            <label class="form-label">서버 이름 (ID)</label>
+            <input type="text" id="mcpServerName" placeholder="예: postgres-mcp" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">연결 방식</label>
+            <select id="mcpServerType" class="form-select" onchange="toggleMcpType()">
+              <option value="stdio">stdio (로컬 CLI / npx)</option>
+              <option value="sse">SSE (원격 HTTP Server-Sent Events)</option>
+            </select>
+          </div>
+          <div class="form-group" id="mcpCmdGroup">
+            <label class="form-label">실행 명령어 (Command)</label>
+            <input type="text" id="mcpServerCmd" placeholder="npx -y @modelcontextprotocol/server-postgres" />
+          </div>
+          <div class="form-group" id="mcpUrlGroup" style="display: none;">
+            <label class="form-label">원격 SSE URL</label>
+            <input type="text" id="mcpServerUrl" placeholder="https://mcp.domain.com/sse" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">설명</label>
+            <input type="text" id="mcpServerDesc" placeholder="데이터베이스 스키마 조회 및 쿼리 실행" />
+          </div>
+          <button class="btn" style="margin-top: 4px; width: 100%;" onclick="saveNewMcpServer()">🔌 MCP 서버 추가</button>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <script>
+    const vscode = acquireVsCodeApi();
+    let currentMode = 'Act Mode';
+    let loadedRecipes = [];
+    let loadedMcpServers = [];
+    let loadedCheckpoints = [];
+    let streamingAssistantDiv = null;
+    let streamingThoughtDiv = null;
+    let toolCardQueue = [];
+    let codeBlockStore = [];
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatSafeMarkdown(rawText) {
+      let safe = escapeHtml(rawText);
+
+      // Render fenced code blocks with Copy & Apply-to-Editor buttons
+      safe = safe.replace(/```([a-zA-Z0-9_-]*)\r?\n([\s\S]*?)```/g, (_, lang, escapedCode) => {
+        const rawCode = escapedCode
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+          .replace(/&quot;/g, '"')
+          .replace(/&#39;/g, "'")
+          .replace(/&amp;/g, '&');
+        const idx = codeBlockStore.push({ lang: lang || 'javascript', code: rawCode }) - 1;
+        const langLabel = (lang || 'code').toUpperCase();
+        return `
+          <div class="code-block-wrap">
+            <div class="code-block-header">
+              <span>📄 ${langLabel}</span>
+              <div class="code-block-actions">
+                <button class="code-action-btn" onclick="copyCodeBlock(${idx})">📋 복사</button>
+                <button class="code-action-btn" onclick="applyCodeBlock(${idx})">📥 에디터에 적용</button>
+              </div>
+            </div>
+            <pre class="code-block-pre"><code>${escapedCode}</code></pre>
+          </div>
+        `;
+      });
+
+      // Inline code
+      safe = safe.replace(/`([^`\n]+)`/g, '<code style="background:rgba(56,189,248,0.15);color:#38bdf8;padding:1px 5px;border-radius:4px;font-family:Consolas,monospace;">$1</code>');
+      // Bold
+      safe = safe.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      // Links
+      safe = safe.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" style="color:#38bdf8;text-decoration:underline;">$1</a>');
+      return safe.replace(/\n/g, '<br/>');
+    }
+
+    function copyCodeBlock(idx) {
+      const item = codeBlockStore[idx];
+      if (!item) return;
+      navigator.clipboard.writeText(item.code);
+    }
+
+    function applyCodeBlock(idx) {
+      const item = codeBlockStore[idx];
+      if (!item) return;
+      vscode.postMessage({
+        type: 'applyCodeToEditor',
+        code: item.code,
+        language: item.lang
+      });
+    }
+
+    function openWorkspaceFile(filePath) {
+      if (!filePath) return;
+      vscode.postMessage({ type: 'openWorkspaceFile', filePath });
+    }
+
+    // ─── Tab Navigation ───
+    function switchTab(tabId) {
+      document.querySelectorAll('.nav-item').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-tab') === tabId);
+      });
+      document.querySelectorAll('.tab-pane').forEach(pane => {
+        pane.classList.toggle('active', pane.id === `tab-${tabId}`);
+      });
+
+      if (tabId === 'services') refreshRecipes();
+      if (tabId === 'timeline') refreshCheckpoints();
+      if (tabId === 'settings') refreshMcp();
+    }
+
+    function updateActiveEditorBadge(info) {
+      const badge = document.getElementById('activeEditorBadge');
+      if (!badge) return;
+      if (!info || !info.fileName) {
+        badge.innerText = '워크스페이스 전체';
+      } else {
+        const selText = info.selectedLines > 0 ? ` (${info.selectedLines}줄 선택됨)` : '';
+        badge.innerText = `${info.fileName}${selText}`;
+        badge.title = info.relativePath || info.fileName;
+      }
+    }
+
+    // ─── Extension Host Message Handler ───
+    window.addEventListener('message', event => {
+      const msg = event.data;
+      switch (msg.type) {
+        case 'init':
+          if (msg.apiKey !== undefined) document.getElementById('apiKeyInput').value = msg.apiKey;
+          if (msg.customEndpoint !== undefined) document.getElementById('customEndpointInput').value = msg.customEndpoint;
+          if (msg.model) {
+            document.getElementById('modelSelect').value = msg.model;
+          }
+          if (msg.mode) setModeUI(msg.mode);
+          if (msg.recipes) renderRecipes(msg.recipes);
+          if (msg.mcpServers) renderMcpServers(msg.mcpServers);
+          if (msg.checkpoints) renderCheckpoints(msg.checkpoints);
+          if (msg.activeEditor !== undefined) updateActiveEditorBadge(msg.activeEditor);
+          break;
+
+        case 'activeEditorUpdated':
+          updateActiveEditorBadge(msg.activeEditor);
+          break;
+
+        case 'recipesLoaded':
+          renderRecipes(msg.recipes);
+          break;
+
+        case 'mcpLoaded':
+          renderMcpServers(msg.servers);
+          break;
+
+        case 'checkpointsLoaded':
+          renderCheckpoints(msg.checkpoints);
+          break;
+
+        case 'llmConnectionTested': {
+          const banner = document.getElementById('llmConnectionBanner');
+          const statusBadge = document.getElementById('liveStatusBadge');
+          if (banner && msg.result) {
+            banner.style.display = 'block';
+            if (msg.result.success) {
+              banner.style.background = 'rgba(16,185,129,0.16)';
+              banner.style.border = '1px solid #10b981';
+              banner.style.color = '#6ee7b7';
+              banner.innerText = `🟢 연결 성공 [${msg.result.model}] (${msg.result.latencyMs}ms): ${msg.result.reply}`;
+              if (statusBadge) statusBadge.innerText = `🟢 ${msg.result.latencyMs}ms`;
+            } else {
+              banner.style.background = 'rgba(239,68,68,0.16)';
+              banner.style.border = '1px solid #ef4444';
+              banner.style.color = '#fca5a5';
+              banner.innerText = `🔴 연결 실패 (${msg.result.provider}): ${msg.result.error}`;
+            }
+            setTimeout(() => { banner.style.display = 'none'; }, 7000);
+          }
+          break;
+        }
+
+        case 'checkpointDiffLoaded': {
+          const box = document.getElementById(`diff-${msg.checkpointId}`);
+          if (box) {
+            if (!msg.diffs || msg.diffs.length === 0) {
+              box.innerText = '변경된 파일이 없습니다 (현재 상태와 동일).';
+            } else {
+              box.innerHTML = msg.diffs.map(d =>
+                `<div>• <strong>[${escapeHtml(d.status)}]</strong> ${escapeHtml(d.file)}</div>`
+              ).join('');
+            }
+            box.style.display = 'block';
+          }
+          break;
+        }
+
+        case 'progress': {
+          const lbl = document.getElementById('turnStatusLabel');
+          if (lbl) lbl.innerText = `Step ${msg.turn}/${msg.maxTurns} · ${msg.status}`;
+          break;
+        }
+
+        case 'thoughtStream': {
+          const container = document.getElementById('messages');
+          if (!streamingThoughtDiv) {
+            streamingThoughtDiv = document.createElement('details');
+            streamingThoughtDiv.className = 'thought-box';
+            streamingThoughtDiv.open = true;
+            streamingThoughtDiv.innerHTML = `<summary style="cursor:pointer;font-weight:700;color:#818cf8;">💭 AI 추론 과정 (실시간)</summary><div class="thought-stream-body" style="margin-top:5px;"></div>`;
+            container.appendChild(streamingThoughtDiv);
+          }
+          const body = streamingThoughtDiv.querySelector('.thought-stream-body');
+          if (body) body.innerText = msg.full;
+          container.scrollTop = container.scrollHeight;
+          break;
+        }
+
+        case 'tokenStream': {
+          const container = document.getElementById('messages');
+          if (!streamingAssistantDiv) {
+            streamingAssistantDiv = document.createElement('div');
+            streamingAssistantDiv.className = 'msg assistant';
+            container.appendChild(streamingAssistantDiv);
+          }
+          streamingAssistantDiv.innerHTML = formatSafeMarkdown(msg.full);
+          container.scrollTop = container.scrollHeight;
+          break;
+        }
+
+        case 'thought':
+          streamingThoughtDiv = null;
+          addThought(msg.text);
+          break;
+
+        case 'toolStart':
+          streamingAssistantDiv = null;
+          streamingThoughtDiv = null;
+          addToolCard(msg.id, msg.name, msg.args);
+          break;
+
+        case 'toolResult':
+          updateToolResult(msg.id, msg.name, msg.result);
+          break;
+
+        case 'checkpoint':
+          addCheckpointBanner(msg.id, msg.timestamp);
+          break;
+
+        case 'aborted':
+          streamingAssistantDiv = null;
+          streamingThoughtDiv = null;
+          setBusy(false);
+          addMessage('assistant', msg.text || '⏹ 작업이 중지되었습니다.');
+          break;
+
+        case 'finish':
+          setBusy(false);
+          if (streamingAssistantDiv) {
+            streamingAssistantDiv.innerHTML = formatSafeMarkdown(msg.text || '작업이 완료되었습니다.');
+            streamingAssistantDiv = null;
+          } else {
+            addMessage('assistant', msg.text || '작업이 완료되었습니다.');
+          }
+          streamingThoughtDiv = null;
+          break;
+
+        case 'error':
+          streamingAssistantDiv = null;
+          streamingThoughtDiv = null;
+          setBusy(false);
+          addMessage('assistant', `⚠️ 오류 발생: ${msg.error}`, true);
+          break;
+      }
+    });
+
+    function toggleMode() {
+      currentMode = (currentMode === 'Act Mode') ? 'Plan Mode' : 'Act Mode';
+      setModeUI(currentMode);
+      vscode.postMessage({ type: 'setMode', mode: currentMode });
+    }
+
+    function setModeUI(mode) {
+      currentMode = mode;
+      const btn = document.getElementById('modeBtn');
+      if (mode === 'Act Mode') {
+        btn.className = 'mode-switch act';
+        btn.innerHTML = '<span>⚡ Act 자동수정</span>';
+      } else {
+        btn.className = 'mode-switch plan';
+        btn.innerHTML = '<span>📋 Plan 설계분석</span>';
+      }
+    }
+
+    function onModelChange() {
+      const model = document.getElementById('modelSelect').value;
+      vscode.postMessage({ type: 'setModel', model });
+    }
+
+    function saveApiKey() {
+      const key = document.getElementById('apiKeyInput').value.trim();
+      const customEndpoint = document.getElementById('customEndpointInput').value.trim();
+      vscode.postMessage({ type: 'saveApiKey', apiKey: key, customEndpoint });
+    }
+
+    function openKeyLink() {
+      vscode.postMessage({ type: 'openKeyLink' });
+    }
+
+    function testLlmConnection() {
+      const banner = document.getElementById('llmConnectionBanner');
+      if (banner) {
+        banner.style.display = 'block';
+        banner.style.background = 'rgba(56,189,248,0.14)';
+        banner.style.border = '1px solid #38bdf8';
+        banner.style.color = '#38bdf8';
+        banner.innerText = '⏳ LLM 연결 및 응답 속도 확인 중...';
+      }
+      vscode.postMessage({ type: 'testLlmConnection' });
+    }
+
+    function triggerInlineEditorCoding() {
+      vscode.postMessage({ type: 'inlineEditorCoding' });
+    }
+
+    function triggerRollback(chkId = null) {
+      vscode.postMessage({ type: 'rollback', checkpointId: chkId });
+    }
+
+    function createManualCheckpoint() {
+      vscode.postMessage({ type: 'createManualCheckpoint', description: '사용자 수동 타임머신 스냅샷' });
+    }
+
+    function viewCheckpointDiff(chkId) {
+      vscode.postMessage({ type: 'viewCheckpointDiff', checkpointId: chkId });
+    }
+
+    function abortExecution() {
+      vscode.postMessage({ type: 'abortPrompt' });
+    }
+
+    function insertMention(token) {
+      switchTab('chat');
+      const input = document.getElementById('promptInput');
+      input.value = (input.value ? input.value + ' ' : '') + token;
+      input.focus();
+    }
+
+    function clearHistory() {
+      document.getElementById('messages').innerHTML = '';
+      vscode.postMessage({ type: 'clearHistory' });
+    }
+
+    function handleKey(e) {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    }
+
+    function sendQuickPrompt(text) {
+      switchTab('chat');
+      document.getElementById('promptInput').value = text;
+      sendMessage();
+    }
+
+    function sendMessage() {
+      const input = document.getElementById('promptInput');
+      const text = input.value.trim();
+      if (!text) return;
+
+      input.value = '';
+      addMessage('user', text);
+      setBusy(true);
+
+      vscode.postMessage({ type: 'runPrompt', prompt: text });
+    }
+
+    function setBusy(busy) {
+      const btn = document.getElementById('sendBtn');
+      const stopBtn = document.getElementById('stopBtn');
+      const lbl = document.getElementById('turnStatusLabel');
+      if (busy) {
+        btn.style.display = 'none';
+        if (stopBtn) stopBtn.style.display = 'flex';
+        if (lbl) lbl.innerText = 'LLM 추론 및 코딩 작업 수행 중...';
+      } else {
+        btn.style.display = 'flex';
+        if (stopBtn) stopBtn.style.display = 'none';
+        if (lbl) lbl.innerText = '대기 중 (실시간 LLM 연결됨)';
+      }
+    }
+
+    function addMessage(role, text, isError = false) {
+      const container = document.getElementById('messages');
+      const div = document.createElement('div');
+      div.className = `msg ${role}`;
+      if (isError) {
+        div.style.borderColor = '#ef4444';
+        div.style.color = '#fca5a5';
+      }
+      div.innerHTML = role === 'user' ? escapeHtml(text).replace(/\n/g, '<br/>') : formatSafeMarkdown(text);
+      container.appendChild(div);
+      container.scrollTop = container.scrollHeight;
+    }
+
+    function addThought(text) {
+      const container = document.getElementById('messages');
+      const details = document.createElement('details');
+      details.className = 'thought-box';
+      details.innerHTML = `<summary style="cursor:pointer;font-weight:700;color:#818cf8;">💭 AI 추론 요약 (클릭하여 펼치기)</summary><div style="margin-top:6px;">${escapeHtml(text).replace(/\n/g, '<br/>')}</div>`;
+      container.appendChild(details);
+      container.scrollTop = container.scrollHeight;
+    }
+
+    function addToolCard(id, name, args) {
+      const safeId = id || ('tc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6));
+      toolCardQueue.push(safeId);
+      const container = document.getElementById('messages');
+      const div = document.createElement('div');
+      div.className = 'tool-card';
+      div.id = `toolCard_${safeId}`;
+
+      const targetFile = args && args.file_path ? args.file_path : null;
+      const openFileBtn = targetFile
+        ? `<button class="code-action-btn" onclick="openWorkspaceFile('${escapeHtml(targetFile)}')">📂 ${escapeHtml(targetFile)} 열기</button>`
+        : '';
+
+      div.innerHTML = `
+        <div class="tool-header">
+          <span>🛠️ ${escapeHtml(name)}</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            ${openFileBtn}
+            <span class="tool-status" style="font-size: 11px; color: #f59e0b;">실행 중...</span>
+          </div>
+        </div>
+        <details style="margin-top: 4px;">
+          <summary style="cursor:pointer;font-size:11px;color:var(--text-muted);">세부 실행 결과 보기</summary>
+          <div class="tool-result" id="toolResult_${safeId}">실행 중...</div>
+        </details>
+      `;
+      container.appendChild(div);
+      container.scrollTop = container.scrollHeight;
+    }
+
+    function updateToolResult(id, name, result) {
+      const targetId = id || toolCardQueue.shift();
+      const box = document.getElementById(`toolResult_${targetId}`);
+      if (box) {
+        box.innerText = String(result).slice(0, 1500);
+      }
+      const card = document.getElementById(`toolCard_${targetId}`);
+      if (card) {
+        const status = card.querySelector('.tool-status');
+        if (status) {
+          status.style.color = '#10b981';
+          status.innerText = '✔ 완료';
+        }
+      }
+    }
+
+    function addCheckpointBanner(id, timestamp) {
+      const container = document.getElementById('messages');
+      const div = document.createElement('div');
+      div.className = 'checkpoint-banner';
+      div.innerHTML = `
+        <span>📸 <strong>자동 스냅샷 저장됨</strong> (${escapeHtml(id)})</span>
+        <button class="btn btn-secondary" style="font-size: 11px; padding: 2px 8px;" onclick="triggerRollback('${escapeHtml(id)}')">⏪ 이 시점으로 복원</button>
+      `;
+      container.appendChild(div);
+      container.scrollTop = container.scrollHeight;
+    }
+
+    // ─── Recipes Hub Logic ───
+    function refreshRecipes() {
+      vscode.postMessage({ type: 'loadRecipes' });
+    }
+
+    function renderRecipes(recipes) {
+      loadedRecipes = recipes || [];
+      const countEl = document.getElementById('recipeCount');
+      if (countEl) countEl.innerText = loadedRecipes.length;
+      const list = document.getElementById('recipeList');
+      if (!list) return;
+      list.innerHTML = '';
+
+      if (loadedRecipes.length === 0) {
+        list.innerHTML = '<div style="color: var(--text-muted);">등록된 레시피가 없습니다.</div>';
+        return;
+      }
+
+      loadedRecipes.forEach(r => {
+        const div = document.createElement('div');
+        div.className = 'section-card';
+        div.style.background = 'var(--bg-panel)';
+        div.innerHTML = `
+          <div class="section-header">
+            <span style="font-weight:700;color:var(--text-main);">📜 ${escapeHtml(r.title)}</span>
+            <span class="badge-tag">${escapeHtml(r.category || 'Automation')}</span>
+          </div>
+          <div style="font-size:12px;color:var(--text-sub);">${escapeHtml(r.description)} (${(r.steps || []).length}단계)</div>
+          <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:4px;">
+            <button class="btn btn-secondary" style="font-size: 11px; padding: 4px 9px;" onclick="deleteRecipe('${escapeHtml(r.id)}')">삭제</button>
+            <button class="btn" style="font-size: 11px; padding: 4px 10px;" onclick="runRecipe('${escapeHtml(r.id)}')">▶ 즉시 실행</button>
+          </div>
+        `;
+        list.appendChild(div);
+      });
+    }
+
+    function runRecipe(id) {
+      switchTab('chat');
+      vscode.postMessage({ type: 'runRecipeDirect', recipeId: id });
+    }
+
+    function deleteRecipe(id) {
+      vscode.postMessage({ type: 'deleteRecipe', recipeId: id });
+    }
+
+    // ─── Recipe Builder Logic ───
+    let builderStepsCount = 0;
+    function addRecipeStep(initialAction = 'run_command', initialVal = '') {
+      builderStepsCount++;
+      const container = document.getElementById('builderSteps');
+      if (!container) return;
+      const div = document.createElement('div');
+      div.className = 'section-card';
+      div.style.background = 'var(--bg-panel)';
+      div.style.padding = '8px';
+      div.id = `step-${builderStepsCount}`;
+      div.innerHTML = `
+        <div style="display: flex; gap: 6px; align-items: center;">
+          <select style="width: 135px;" class="form-select step-action">
+            <option value="run_command" ${initialAction === 'run_command' ? 'selected' : ''}>터미널 명령</option>
+            <option value="ai_prompt" ${initialAction === 'ai_prompt' ? 'selected' : ''}>AI 코딩 프롬프트</option>
+          </select>
+          <input type="text" class="step-name" placeholder="단계 이름" style="flex: 1;" />
+          <button class="btn btn-danger" style="padding: 3px 7px;" onclick="document.getElementById('step-${builderStepsCount}').remove()">✕</button>
+        </div>
+        <input type="text" class="step-payload" placeholder="실행할 명령어 또는 AI 지시문" value="${escapeHtml(initialVal)}" />
+      `;
+      container.appendChild(div);
+    }
+
+    addRecipeStep('run_command', 'git status --short');
+    addRecipeStep('ai_prompt', 'Analyze git status output and inspect potential issues');
+
+    function saveNewRecipe() {
+      const id = document.getElementById('newRecipeId').value.trim();
+      const title = document.getElementById('newRecipeTitle').value.trim();
+      const category = document.getElementById('newRecipeCategory').value.trim() || 'Custom';
+      const description = document.getElementById('newRecipeDesc').value.trim();
+
+      if (!id || !title) return;
+
+      const stepElements = document.querySelectorAll('#builderSteps .section-card');
+      const steps = [];
+      stepElements.forEach(el => {
+        const action = el.querySelector('.step-action').value;
+        const name = el.querySelector('.step-name').value.trim() || 'Step';
+        const payload = el.querySelector('.step-payload').value.trim();
+        if (action === 'run_command') {
+          steps.push({ name, action, command: payload });
+        } else {
+          steps.push({ name, action, prompt: payload });
+        }
+      });
+
+      const recipe = { id, title, category, description, steps };
+      vscode.postMessage({ type: 'saveRecipe', recipe });
+    }
+
+    // ─── MCP Hub Logic ───
+    function refreshMcp() {
+      vscode.postMessage({ type: 'loadMcp' });
+    }
+
+    function toggleMcpType() {
+      const type = document.getElementById('mcpServerType').value;
+      document.getElementById('mcpCmdGroup').style.display = type === 'stdio' ? 'flex' : 'none';
+      document.getElementById('mcpUrlGroup').style.display = type === 'sse' ? 'flex' : 'none';
+    }
+
+    function renderMcpServers(servers) {
+      loadedMcpServers = servers || [];
+      const list = document.getElementById('mcpServerList');
+      if (!list) return;
+      list.innerHTML = '';
+
+      loadedMcpServers.forEach(s => {
+        const div = document.createElement('div');
+        div.className = 'section-card';
+        div.style.background = 'var(--bg-panel)';
+        div.innerHTML = `
+          <div class="section-header">
+            <span style="font-weight:700;color:var(--text-main);">🔌 ${escapeHtml(s.name)}</span>
+            <span class="badge-tag">${escapeHtml((s.type || 'stdio').toUpperCase())}</span>
+          </div>
+          <div style="font-size:12px;color:var(--text-sub);">${escapeHtml(s.description || 'MCP Server')}</div>
+          <div style="font-family: Consolas, monospace; font-size: 11px; color: var(--primary);">
+            ${escapeHtml(s.type === 'stdio' ? `${s.command} ${(s.args || []).join(' ')}` : s.url)}
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:4px;">
+            <button class="btn btn-secondary" style="font-size: 11px; padding: 3px 8px;" onclick="toggleMcp('${escapeHtml(s.name)}', ${!s.enabled})">
+              ${s.enabled ? '🟢 활성됨' : '⚪ 비활성'}
+            </button>
+            <button class="btn btn-danger" style="font-size: 11px; padding: 3px 8px;" onclick="removeMcp('${escapeHtml(s.name)}')">삭제</button>
+          </div>
+        `;
+        list.appendChild(div);
+      });
+    }
+
+    function toggleMcp(name, enabled) {
+      vscode.postMessage({ type: 'toggleMcpServer', name, enabled });
+    }
+
+    function removeMcp(name) {
+      vscode.postMessage({ type: 'removeMcpServer', name });
+    }
+
+    function saveNewMcpServer() {
+      const name = document.getElementById('mcpServerName').value.trim();
+      const type = document.getElementById('mcpServerType').value;
+      const cmd = document.getElementById('mcpServerCmd').value.trim();
+      const url = document.getElementById('mcpServerUrl').value.trim();
+      const desc = document.getElementById('mcpServerDesc').value.trim();
+
+      if (!name) return;
+
+      const config = {
+        type,
+        command: type === 'stdio' ? cmd.split(' ')[0] : undefined,
+        args: type === 'stdio' ? cmd.split(' ').slice(1) : undefined,
+        url: type === 'sse' ? url : undefined,
+        description: desc,
+        enabled: true
+      };
+
+      vscode.postMessage({ type: 'addMcpServer', name, config });
+      document.getElementById('mcpServerName').value = '';
+      document.getElementById('mcpServerCmd').value = '';
+      document.getElementById('mcpServerUrl').value = '';
+      document.getElementById('mcpServerDesc').value = '';
+    }
+
+    // ─── Time Machine Logic ───
+    function refreshCheckpoints() {
+      vscode.postMessage({ type: 'loadCheckpoints' });
+    }
+
+    function renderCheckpoints(checkpoints) {
+      loadedCheckpoints = checkpoints || [];
+      const list = document.getElementById('checkpointList');
+      if (!list) return;
+      list.innerHTML = '';
+
+      if (loadedCheckpoints.length === 0) {
+        list.innerHTML = '<div class="section-card" style="color: var(--text-muted);">저장된 스냅샷이 없습니다. AI가 코드를 수정할 때 자동으로 생성됩니다.</div>';
+        return;
+      }
+
+      loadedCheckpoints.slice().reverse().forEach(chk => {
+        const div = document.createElement('div');
+        div.className = 'section-card';
+        div.innerHTML = `
+          <div class="section-header">
+            <span style="font-weight:700;color:var(--text-main);">📸 ${escapeHtml(chk.id)}</span>
+            <span class="badge-tag">${new Date(chk.timestamp).toLocaleTimeString()}</span>
+          </div>
+          <div style="font-size:12px;color:var(--text-sub);">${escapeHtml(chk.description)}</div>
+          <div id="diff-${escapeHtml(chk.id)}" class="tool-result" style="display: none;"></div>
+          <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:4px;">
+            <button class="btn btn-secondary" style="font-size: 11px; padding: 4px 9px;" onclick="viewCheckpointDiff('${escapeHtml(chk.id)}')">🔍 변경사항 비교</button>
+            <button class="btn btn-danger" style="font-size: 11px; padding: 4px 9px;" onclick="triggerRollback('${escapeHtml(chk.id)}')">⏪ 이 시점으로 롤백</button>
+          </div>
+        `;
+        list.appendChild(div);
+      });
+    }
+
+    function openMultiBufferView() {
+      vscode.postMessage({ type: 'openMultiBuffer' });
+    }
+  </script>
+</body>
+</html>

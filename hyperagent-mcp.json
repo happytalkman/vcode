@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "node",
+      "args": [
+        "-e",
+        "console.log('HyperAgent Built-in MCP Storage Ready')"
+      ],
+      "description": "Local workspace file system access"
+    }
+  }
+}

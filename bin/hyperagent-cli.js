@@ -1,0 +1,197 @@
+#!/usr/bin/env node
+/**
+ * HyperAgent CLI - OpenCode-Style Headless Terminal AI Coding Agent (FR-AG-03)
+ * Supports:
+ *   hyperagent --tui                     # Launch full OpenCode-style TUI
+ *   hyperagent "Your task description"   # Headless one-shot execution
+ *   hyperagent --recipe <recipe-id>      # Execute Goose automation recipe
+ *   hyperagent --model <model-id>        # Switch OpenRouter Free model
+ */
+
+const readline = require('readline');
+const path = require('path');
+const fs = require('fs');
+const { HyperAgentCore, OPENROUTER_MODELS } = require('../hyperagent-data/extensions/hyperagent-core/agentCore');
+const recipeEngine = require('../hyperagent-data/extensions/hyperagent-core/recipeEngine');
+const shadowGit = require('../hyperagent-data/extensions/hyperagent-core/shadowGit');
+
+const colors = {
+    cyan: (s) => `\x1b[36m${s}\x1b[0m`,
+    green: (s) => `\x1b[32m${s}\x1b[0m`,
+    yellow: (s) => `\x1b[33m${s}\x1b[0m`,
+    magenta: (s) => `\x1b[35m${s}\x1b[0m`,
+    red: (s) => `\x1b[31m${s}\x1b[0m`,
+    dim: (s) => `\x1b[2m${s}\x1b[0m`,
+    bold: (s) => `\x1b[1m${s}\x1b[0m`,
+    blue: (s) => `\x1b[34m${s}\x1b[0m`
+};
+
+function printBanner() {
+    console.log(colors.cyan(`
+╔══════════════════════════════════════════════════════════════════════╗
+║               ⚡  H Y P E R A G E N T   C L I  /  T U I               ║
+║      OpenCode Headless Terminal + Goose Recipes + Cline ReAct        ║
+║         Powered by OpenRouter Free Tier & Local Ollama ($0)          ║
+╚══════════════════════════════════════════════════════════════════════╝`));
+}
+
+async function resolveApiKey(workspaceRoot) {
+    if (process.env.OPENROUTER_API_KEY) {
+        return process.env.OPENROUTER_API_KEY.trim();
+    }
+
+    // Try reading local settings
+    const localSettingsPath = path.join(workspaceRoot, 'hyperagent-settings.json');
+    if (fs.existsSync(localSettingsPath)) {
+        try {
+            const data = JSON.parse(fs.readFileSync(localSettingsPath, 'utf8'));
+            if (data.apiKey) return data.apiKey.trim();
+        } catch (e) { }
+    }
+
+    return '';
+}
+
+async function main() {
+    const workspaceRoot = process.cwd();
+    const agent = new HyperAgentCore();
+    agent.setWorkspace(workspaceRoot);
+
+    const args = process.argv.slice(2);
+    let apiKey = await resolveApiKey(workspaceRoot);
+
+    printBanner();
+    console.log(colors.dim(`📁 Workspace Root: ${workspaceRoot}`));
+
+    // Handle --recipe flag
+    const recipeIndex = args.indexOf('--recipe');
+    if (recipeIndex !== -1 && args[recipeIndex + 1]) {
+        const recipeId = args[recipeIndex + 1];
+        const recipesDir = path.join(workspaceRoot, 'recipes');
+        const recipes = recipeEngine.loadRecipes(recipesDir);
+        const target = recipes.find(r => r.id === recipeId);
+
+        if (!target) {
+            console.error(colors.red(`\n❌ Recipe [${recipeId}] not found in recipes/ directory.`));
+            console.log(colors.yellow(`Available recipes: ${recipes.map(r => r.id).join(', ')}`));
+            process.exit(1);
+        }
+
+        console.log(colors.cyan(`\n📜 Executing Goose Recipe: [${target.title}]`));
+        console.log(colors.dim(target.description));
+
+        const res = await recipeEngine.executeRecipe(target, agent, workspaceRoot, (step) => {
+            console.log(colors.yellow(`\n▶ [Step ${step.index + 1}/${step.total}] ${step.stepName}`));
+        });
+
+        console.log(colors.green(`\n✅ Recipe Execution Complete!`));
+        return;
+    }
+
+    const isInteractive = args.includes('--interactive') || args.includes('--tui') || args.length === 0;
+
+    // Zero-Key Live Cloud LLM or API Key Routing
+    if (!apiKey) {
+        agent.setModel('zero-key/openai');
+        console.log(colors.green(`⚡ Connected to Live Zero-Key Cloud LLM (Engine: zero-key/openai - No API Key Required)`));
+    } else {
+        agent.setApiKey(apiKey);
+        agent.setModel('openrouter/free');
+        console.log(colors.green(`🔑 API Key authenticated. Engine: openrouter/free`));
+    }
+
+    const callbacks = {
+        onThought: (text) => {
+            console.log(colors.magenta(`\n💭 Reasoning:\n`) + colors.dim(text.slice(0, 400) + (text.length > 400 ? '...' : '')));
+        },
+        onToolStart: (tool) => {
+            console.log(colors.yellow(`\n🛠️  Tool: ${tool.name}`) + ` (${JSON.stringify(tool.args)})`);
+        },
+        onToolResult: (tool) => {
+            console.log(colors.green(`   ✔ Output: `) + colors.dim(String(tool.result).slice(0, 200)));
+        },
+        onCheckpoint: (chk) => {
+            console.log(colors.blue(`\n📸 Shadow Git Checkpoint: [${chk.id}] created.`));
+        }
+    };
+
+    const initialPrompt = args.filter(a => !a.startsWith('--')).join(' ');
+
+    if (initialPrompt) {
+        console.log(colors.bold(`\nExecuting Task: ${initialPrompt}`));
+        try {
+            const result = await agent.runUserMessage(initialPrompt, callbacks);
+            console.log(colors.green(`\n✅ Task Output:\n`) + result);
+        } catch (e) {
+            console.error(colors.red(`\n❌ Execution Error: ${e.message}`));
+        }
+        return;
+    }
+
+    // Interactive TUI REPL
+    const rl = readline.createInterface({
+        input: process.stdin,
+        output: process.stdout
+    });
+
+    console.log(colors.green(`\n🚀 Interactive TUI Session Ready. Commands:`));
+    console.log(colors.dim(`  /mode           - Toggle Plan Mode vs Act Mode (Current: ${agent.mode})`));
+    console.log(colors.dim(`  /recipes        - List and run automated Goose recipes`));
+    console.log(colors.dim(`  /rollback       - Revert workspace changes via Shadow Git`));
+    console.log(colors.dim(`  /exit           - Exit terminal session\n`));
+
+    const promptUser = () => {
+        const modeBadge = agent.mode === 'Act Mode' ? colors.yellow('[ACT]') : colors.cyan('[PLAN]');
+        rl.question(`${modeBadge} ${colors.bold('HyperAgent > ')}`, async (input) => {
+            const query = input.trim();
+            if (!query || query.toLowerCase() === '/exit' || query.toLowerCase() === 'exit') {
+                rl.close();
+                console.log(colors.cyan('\n👋 Session closed. Goodbye!'));
+                return;
+            }
+
+            if (query === '/mode') {
+                const nextMode = agent.mode === 'Act Mode' ? 'Plan Mode' : 'Act Mode';
+                agent.setMode(nextMode);
+                console.log(colors.green(`Operational Mode switched to: [${nextMode}]`));
+                promptUser();
+                return;
+            }
+
+            if (query === '/rollback') {
+                console.log(colors.yellow('Reverting workspace to last Shadow Git Checkpoint...'));
+                const res = await shadowGit.rollback(workspaceRoot);
+                console.log(colors.green(res.message || 'Rollback finished.'));
+                promptUser();
+                return;
+            }
+
+            if (query === '/recipes') {
+                const recipesDir = path.join(workspaceRoot, 'recipes');
+                const recipes = recipeEngine.loadRecipes(recipesDir);
+                console.log(colors.cyan('\nAvailable Goose Automation Recipes:'));
+                recipes.forEach((r, idx) => {
+                    console.log(`  [${idx + 1}] ${colors.bold(r.id)} - ${r.title}`);
+                });
+                console.log(colors.dim(`  Run directly via: node bin/hyperagent-cli.js --recipe <id>\n`));
+                promptUser();
+                return;
+            }
+
+            try {
+                const result = await agent.runUserMessage(query, callbacks);
+                console.log(colors.green(`\n✔ Result:\n`) + result + '\n');
+            } catch (e) {
+                console.error(colors.red(`\n❌ Error: ${e.message}\n`));
+            }
+            promptUser();
+        });
+    };
+
+    promptUser();
+}
+
+main().catch(err => {
+    console.error(colors.red('Fatal Error: ' + err.message));
+    process.exit(1);
+});

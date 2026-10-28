@@ -1,0 +1,18 @@
+{
+  "id": "migrate-module-esm",
+  "title": "Migrate CommonJS to Modern ESM",
+  "description": "Convert require/module.exports syntax to standard import/export and update package.json module fields.",
+  "category": "Modernization",
+  "steps": [
+    {
+      "name": "Audit Module Syntax",
+      "action": "ai_prompt",
+      "prompt": "Find all files using require() and module.exports, and assess compatibility with ES modules."
+    },
+    {
+      "name": "Convert Imports and Exports",
+      "action": "ai_prompt",
+      "prompt": "Convert identified modules to standard ESM import/export syntax, resolving file extension specifiers (.js/.mjs) cleanly."
+    }
+  ]
+}

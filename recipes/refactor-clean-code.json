@@ -1,0 +1,23 @@
+{
+  "id": "refactor-clean-code",
+  "title": "Refactor & Clean Code",
+  "description": "Analyze code complexity, remove dead code, and improve readability and type safety.",
+  "category": "Refactoring",
+  "steps": [
+    {
+      "name": "Scan Codebase",
+      "action": "run_command",
+      "command": "git status --short"
+    },
+    {
+      "name": "Analyze & Plan Refactoring",
+      "action": "ai_prompt",
+      "prompt": "Inspect the recent files and propose clean-code refactoring opportunities focusing on modularity, naming clarity, and eliminating redundancies."
+    },
+    {
+      "name": "Apply Refactoring",
+      "action": "ai_prompt",
+      "prompt": "Apply the approved refactoring using edit_file tool, ensuring no existing functionality is broken."
+    }
+  ]
+}
