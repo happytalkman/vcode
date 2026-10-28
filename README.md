@@ -129,7 +129,111 @@
 
 ---
 
-## 💻 4. 설치 및 실행 방법 (Quick Start)
+## 🏛️ 4. 전자정부 표준프레임워크 (eGovFrame 4.x & 253개 공통컴포넌트) 완벽 사용 가이드
+
+HyperAgent IDE 2.0은 공식 [`eGovFramework/egovframe-common-components`](https://github.com/eGovFramework/egovframe-common-components) 저장소의 **253개 공통기능(175개 패키지, 165개 Controller, 292개 Service, 1,280개 MyBatis SQL XML, 752개 JSP 뷰)** 을 내장하고 있으며, 아래 **6가지 방법**으로 전자정부 표준프레임워크 개발을 자동화합니다.
+
+### 방법 1) `🏛️ 전자정부` 전용 탭에서 1초 만에 표준 풀스택 CRUD 9종 생성하기 (GUI 위저드)
+1. 좌측 **⚡ HyperAgent Studio** 상단 메뉴 중 **`🏛️ 전자정부`** 탭을 클릭합니다.
+2. **[🏛️ 전자정부 4.x 표준 풀스택 CRUD 9종 생성기]** 카드에 도메인 정보를 입력합니다:
+   - **영문 도메인명**: 예) `Asset` (클래스명 접두어로 사용됨)
+   - **한글 업무명**: 예) `공공자산관리` (Javadoc 주석, JSP 타이틀, DDL 코멘트에 자동 반영)
+   - **하위 패키지명**: 예) `asset` (`egovframework.let.asset` 패키지 자동 구성)
+   - **DB 테이블명**: 예) `COMTN_ASSET`
+   - **컬럼 명세**: `필드명:타입:한글설명` 형식을 콤마(`,`)로 구분하여 입력 (첫 번째 컬럼이 기본키 PK로 자동 지정됨)
+     - 예) `assetId:String:자산ID, assetNm:String:자산명, assetSn:String:관리번호, acquireAmount:int:취득금액, useAt:String:사용여부`
+3. **`[🏛️ 표준 CRUD 9종 파일 즉시 생성 및 에디터 열기]`** 버튼을 누르면 `egov-generated/<하위패키지>/` 경로에 아래 **9종의 전자정부 4.x 표준 파일**이 즉시 생성되고 에디터에 열립니다:
+   - `1) *DefaultVO.java`: 전자정부 표준 페이징(`pageIndex`, `pageUnit`, `pageSize`, `firstIndex`, `lastIndex`, `recordCountPerPage`) 및 검색 조건(`searchCondition`, `searchKeyword`) 클래스
+   - `2) *VO.java`: `DefaultVO`를 상속하며 도메인 컬럼 Getter/Setter를 포함한 Value Object
+   - `3) Egov*Service.java`: 전자정부 표준 메서드 명명규칙(`insert*`, `update*`, `delete*`, `select*`, `select*List`, `select*ListTotCnt`) 비즈니스 인터페이스
+   - `4) *Mapper.java`: `@Mapper` 어노테이션 기반 데이터 접근 인터페이스 (`org.egovframe.rte.psl.dataaccess.mapper.Mapper`)
+   - `5) Egov*ServiceImpl.java`: `@Service`, **`extends EgovAbstractServiceImpl`** 표준 상속, `@Resource` 빈 주입, `EgovIdGnrService` 채번 서비스 연동, SLF4J Logger 적용 구현체
+   - `6) Egov*Controller.java`: `@Controller`, `EgovPropertyService`, **`PaginationInfo` 전자정부 표준 페이징 처리**, `DefaultBeanValidator` 입력값 검증이 완비된 웹 컨트롤러
+   - `7) *_SQL_Mapper.xml`: MyBatis 3 표준 `<resultMap>`, `egovMap` 반환, 동적 검색 조건 및 **행안부 시큐어코딩 `#{param}` 바인딩이 100% 적용된 SQL XML**
+   - `8) *_DDL.sql`: 표준 `CREATE TABLE`, PK 제약조건 및 한글 `COMMENT` 스크립트
+   - `9) *List.jsp`: 전자정부 `<ui:pagination>` 페이징 태그 및 **`<c:out>` XSS 방어 태그**가 적용된 표준 목록 JSP
+
+---
+
+### 방법 2) 253개 공통컴포넌트 실시간 검색 · 원본 열람 · 내 프로젝트 이식
+`🏛️ 전자정부` 탭 중앙의 **[📦 253개 공통컴포넌트 실시간 검색 & 이식]** 카드에서 원하는 공통컴포넌트를 찾아 즉시 프로젝트에 결합할 수 있습니다:
+1. **분류 선택 또는 키워드 검색**:
+   - **8대 분류 필터**: `인증/로그인(uat)`, `보안/권한관리(sec)`, `협업/게시판(cop)`, `시스템/공통코드(sym)`, `사용자지원/설문(uss)`, `통계/리포팅(sts)`, `공통기반/파일(cmm)`, `요소기술/유틸(utl)`
+   - **검색어 예시**: `게시판`, `로그인`, `권한`, `공통코드`, `우편번호`, `파일`, `로그`, `배치`, `설문`, `FAQ`, `cop/bbs`, `uat/uia`, `sym/ccm/cca`
+2. **원클릭 액션 버튼 3종**:
+   - **`[📂 원본 소스 열기]`**: `egovframe-common-components` 저장소의 실제 표준 Controller/Service Java 파일을 에디터에서 바로 엽니다.
+   - **`[📥 내 프로젝트로 이식]`**: 선택한 공통컴포넌트의 Controller, Service, ServiceImpl, Mapper/DAO, VO, SQL XML 파일들을 `egov-imported/` 폴더로 일괄 복사하고 에디터에 열어줍니다 (이식 전 타임머신 자동 스냅샷 저장).
+   - **`[🤖 AI 커스터마이징]`**: 선택한 컴포넌트를 `@egov` 컨텍스트와 함께 AI 코딩 창으로 전달하여 기관 맞춤형 컬럼 추가 및 로직 수정을 자동 수행합니다.
+
+---
+
+### 방법 3) 행정안전부(MOIS) 시큐어코딩(47개 항목) & 전자정부 표준 준수 자동 감사
+`🏛️ 전자정부` 탭 하단 **[🛡️ 행안부 시큐어코딩(47개 항목) & 표준 감사]** 카드에서 **`[🛡️ 보안·표준 진단]`** 버튼을 클릭하면 프로젝트 내 모든 `.java`, `.xml`, `.jsp` 파일을 스캔하여 **100점 만점 점수 및 등급(A/B/C)** 을 산출합니다:
+- **`MOIS-SEC-01 (SQL 삽입 - CRITICAL)`**: MyBatis XML 내 `${...}` 동적 치환 구문 탐지 → `#{...}` 파라미터 바인딩으로 교정 안내
+- **`MOIS-SEC-02 (XSS - CRITICAL)`**: JSP 내 `<c:out>` 미적용 파라미터 출력 탐지 → `<c:out value="..."/>` 적용 안내
+- **`MOIS-SEC-04 (오류정보 노출 - WARNING)`**: `e.printStackTrace()` 사용 탐지 → SLF4J `LOGGER.error()` 교정 안내
+- **`MOIS-SEC-05 (하드코딩 중요정보 - CRITICAL)`**: 소스코드 내 비밀번호·API 키·암호화 키 하드코딩 탐지 → `EgovPropertyService` 분리 안내
+- **`MOIS-SEC-06 (취약한 암호화 - CRITICAL)`**: `MD5`, `SHA-1` 사용 탐지 → `SHA-256` / `EgovFileScrty` 적용 안내
+- **`EGOV-STD-01 (표준 상속 미준수 - WARNING)`**: `*ServiceImpl.java`의 `EgovAbstractServiceImpl` 미상속 탐지
+- **`EGOV-STD-02 (표준 로거 미사용 - RECOMMENDATION)`**: `System.out.println` 사용 탐지 → SLF4J 표준 로거 권고
+
+---
+
+### 방법 4) `💻 AI 코딩` 탭에서 `@egov` 멘션으로 실전 전자정부 AI 코딩 지시하기
+하단 입력창 위의 **`[+ 🏛️ 전자정부(@egov)]`** 칩을 클릭하고 아래와 같이 자연어로 지시하면 에이전트가 자율 도구(`egov_scaffold_crud`, `egov_search_component`, `egov_import_component`, `egov_security_audit`, `edit_file`)를 호출하여 직접 코드를 작성합니다:
+
+- **예시 1 (신규 업무 풀스택 생성)**:
+  ```text
+  @egov 시설물점검(FacilityCheck) 업무 모듈을 만들어줘. 테이블명은 COMTN_FACILITY_CHECK이고 컬럼은 checkId:String:점검ID, facilityNm:String:시설물명, checkDate:String:점검일자, inspectorNm:String:점검자, passAt:String:합격여부 로 구성해서 전자정부 표준 CRUD 9종 파일을 생성해줘.
+  ```
+- **예시 2 (공통컴포넌트 첨부파일/공통코드 결합)**:
+  ```text
+  @egov @editor 현재 열려 있는 EgovAssetController.java에 전자정부 공통컴포넌트 파일업로드(cmm/fms, EgovFileMngService)와 공통상세코드(sym/ccm/cde) 조회 기능을 연동해줘.
+  ```
+- **예시 3 (레거시 eGov 3.x → eGovFrame 4.2 Spring Boot 3 / Jakarta 전환)**:
+  ```text
+  @egov @editor 현재 파일의 egovframework.rte.* 패키지를 org.egovframe.rte.*로 변환하고, javax.annotation과 javax.servlet을 jakarta.* 표준으로 마이그레이션해줘.
+  ```
+- **예시 4 (시큐어코딩 진단 및 자동 패치)**:
+  ```text
+  @egov egov_security_audit 도구로 현재 워크스페이스를 진단하고, 발견된 보안 취약점이나 표준 미준수 항목이 있으면 edit_file로 직접 수정해줘.
+  ```
+- **예시 5 (공공 SI 감리 산출물 자동 작성)**:
+  ```text
+  @egov egov-generated/asset 폴더의 소스를 분석해서 공공 SI 감리 제출용 프로그램 목록, 테이블 정의서, URL 인터페이스 명세서를 마크다운 표로 작성해줘.
+  ```
+
+---
+
+### 방법 5) `⚡ 작업 서비스` 탭의 6대 전자정부 전용 자동화 레시피 실행
+`⚡ 작업 서비스` 탭에서 아래 6종의 전자정부 전용 레시피를 **`[▶ 즉시 실행]`** 버튼으로 구동할 수 있습니다 (총 16종 레시피 제공):
+1. `🏛️ [전자정부] 표준 풀스택 CRUD 9종 자동 생성` (`recipes/egov-crud-scaffold.json`)
+2. `📦 [전자정부] 253개 공통컴포넌트 검색 및 맞춤 이식` (`recipes/egov-common-component-integrate.json`)
+3. `🛡️ [전자정부] 행안부 시큐어코딩(47개 항목) & 표준 준수 감사` (`recipes/egov-mois-security-audit.json`)
+4. `🔄 [전자정부] 레거시 eGov 3.x → eGovFrame 4.2 (Boot 3 / Jakarta) 전환` (`recipes/egov-boot4-migration.json`)
+5. `🗄️ [전자정부] MyBatis SQL Mapper 최적화 & 시큐어 바인딩 변환` (`recipes/egov-mybatis-sql-optimizer.json`)
+6. `📄 [전자정부] 공공 SI 표준 산출물(프로그램목록·테이블정의서·API명세서) 생성` (`recipes/egov-si-deliverables-gen.json`)
+
+---
+
+### 방법 6) 터미널(Node.js CLI)에서 전자정부 코딩 엔진 직접 실행하기
+```bash
+# 1) 253개 공통컴포넌트 검색 (예: 게시판, 로그인, 권한, 공통코드)
+node -e "const { EgovEngine } = require('./hyperagent-data/extensions/hyperagent-core/egovEngine'); const egov = new EgovEngine(process.cwd()); console.log(egov.searchComponents('게시판'));"
+
+# 2) 전자정부 4.x 표준 풀스택 CRUD 9종 파일 즉시 생성
+node -e "const { EgovEngine } = require('./hyperagent-data/extensions/hyperagent-core/egovEngine'); const egov = new EgovEngine(process.cwd()); console.log(egov.scaffoldCrud({ domainName: 'Asset', koreanTitle: '공공자산관리', subPackage: 'asset', tableName: 'COMTN_ASSET', columns: 'assetId:String:자산ID, assetNm:String:자산명, acquireAmount:int:취득금액' }));"
+
+# 3) 공통컴포넌트 실제 소스코드 이식 (예: cop/bbs 통합게시판 -> egov-imported 폴더)
+node -e "const { EgovEngine } = require('./hyperagent-data/extensions/hyperagent-core/egovEngine'); const egov = new EgovEngine(process.cwd()); console.log(egov.importComponent('cop/bbs', 'egov-imported'));"
+
+# 4) 행정안전부 시큐어코딩 47개 항목 & 전자정부 표준 준수 자동 감사
+node -e "const { EgovEngine } = require('./hyperagent-data/extensions/hyperagent-core/egovEngine'); const egov = new EgovEngine(process.cwd()); console.log(egov.auditStandardAndSecurity('egov-generated/asset'));"
+```
+
+---
+
+## 💻 5. 설치 및 실행 방법 (Quick Start)
 
 ### 1) 데스크톱 IDE 실행 (Windows)
 - **바탕화면 바로가기**: 바탕화면의 **`HyperAgent IDE`** 아이콘 더블클릭
@@ -164,48 +268,58 @@ node hyperagent-cli.cjs recipe security-audit
 
 ---
 
-## 🧪 5. 통합 검증 테스트 스위트 (9/9 전수 통과)
+## 🧪 6. 통합 검증 테스트 스위트 (10/10 전수 통과)
 
-모든 핵심 서브시스템을 검증하는 자동화 테스트 스위트(`test-hyperagent-full.cjs`)를 실행할 수 있습니다:
+모든 핵심 서브시스템 및 전자정부 표준프레임워크 엔진을 검증하는 자동화 테스트 스위트(`test-hyperagent-full.cjs`)를 실행할 수 있습니다:
 
 ```bash
 node test-hyperagent-full.cjs
 ```
 
 - **[Suite 1]** 터미널 샌드박스 위험 명령어 차단 & 워크스페이스 경로 탈출 차단 (`PASS`)
-- **[Suite 2]** 하이브리드 Shadow Git 사전 캡처, 인덱스 영속성, Diff 비교, 롤백 (`PASS`)
+- **[Suite 2]** Goose 16대 내장 레시피(범용 10종 + 전자정부 6종) & 레시피 빌더 영속성 (`PASS`)
 - **[Suite 3]** MCP Hub 실제 JSON-RPC 2.0 `stdio` 클라이언트 & 영구 지식 그래프 (`PASS`)
-- **[Suite 4]** Goose 10대 내장 레시피 & 커스텀 레시피 빌더 영속성 (`PASS`)
-- **[Suite 5]** Zed Multi-Buffer 다중 파일 가상 캔버스 합성 (`PASS`)
-- **[Suite 6]** 자율 에이전트 코어 (Fuzzy Edit, Multi-Edit, Grep, `@Mentions`, Sub-Agent) (`PASS`)
-- **[Suite 7]** 인라인 자동완성 0ms LRU 캐시 & Next-Edit Prediction (`PASS`)
-- **[Suite 8]** OpenCode 헤드리스 CLI 러너 (`PASS`)
-- **[Suite 9]** Zero-Key 클라우드 LLM 라이브 호출 및 자율 도구 실행 검증 (`PASS`)
+- **[Suite 4]** 자율 에이전트 코어 (17종 도구 등록, Fuzzy Edit, Multi-Edit, Grep, LSP 자가 치유) (`PASS`)
+- **[Suite 5]** Plan / Act 듀얼 모드 프롬프트 및 쓰기 잠금 검증 (`PASS`)
+- **[Suite 6]** 하이브리드 Shadow Git 사전 캡처, 인덱스 영속성, Diff 비교, 1초 롤백 (`PASS`)
+- **[Suite 7]** Zed Multi-Buffer 다중 파일 가상 캔버스 합성 (`PASS`)
+- **[Suite 8]** 멀티 에이전트 스웜(`delegate_subagent`), `@Mentions`, Next-Edit Prediction (`PASS`)
+- **[Suite 9]** 7대 프로바이더 LLM 라우터 & Zero-Key 클라우드 LLM 자율 코딩 실행 검증 (`PASS`)
+- **[Suite 10]** **전자정부 표준프레임워크(eGovFrame 4.x) 엔진 (253개 공통컴포넌트 검색, 표준 CRUD 9종 풀스택 생성, 행안부 시큐어코딩 100/100 감사, 실제 컴포넌트 소스 이식) 검증 (`PASS`)**
 
 ---
 
-## 📂 6. 프로젝트 디렉토리 구조
+## 📂 7. 프로젝트 디렉토리 구조
 
 ```text
 vcode/
-├── PRD.md                                  # 상세 제품 요구사항 정의서 및 전 과정 개발 기록 (PRD v2.0)
-├── README.md                               # 메인 프로젝트 문서 (본 문서)
+├── PRD.md                                  # 상세 제품 요구사항 정의서 및 전자정부 완벽 활용 매뉴얼 (PRD v2.0)
+├── README.md                               # 메인 프로젝트 문서 및 전자정부 6대 활용 가이드 (본 문서)
 ├── HYPERAGENT_README.md                    # 하이퍼에이전트 기술 아키텍처 및 상세 가이드
-├── Launch-HyperAgent-IDE.bat               # 데스크톱 IDE 원클릭 런처 (UTF-8 무결성 검증 포함)
-├── hyperagent-cli.cjs                      # OpenCode 스타일 Headless CLI & 대화형 TUI
-├── test-hyperagent-full.cjs                # 9대 핵심 서브시스템 End-to-End 검증 스위트
+├── Launch-HyperAgent-IDE.bat               # 데스크톱 IDE 원클릭 런처
+├── launch-ide.bat                          # 코어 실행 배치 스크립트
+├── test-hyperagent-full.cjs                # 10대 핵심 서브시스템(전자정부 포함) End-to-End 검증 스위트
+├── recipes/                                # 16종 자동화 레시피 (범용 10종 + 전자정부 전용 6종)
+│   ├── egov-crud-scaffold.json             # 🏛️ 전자정부 표준 풀스택 CRUD 9종 자동 생성 레시피
+│   ├── egov-common-component-integrate.json# 📦 전자정부 253개 공통컴포넌트 검색/이식 레시피
+│   ├── egov-mois-security-audit.json       # 🛡️ 행안부 시큐어코딩 47개 항목 & 표준 감사 레시피
+│   ├── egov-boot4-migration.json           # 🔄 eGov 3.x → eGovFrame 4.2 (Boot 3/Jakarta) 전환 레시피
+│   ├── egov-mybatis-sql-optimizer.json     # 🗄️ 전자정부 MyBatis SQL Mapper 최적화 레시피
+│   └── egov-si-deliverables-gen.json       # 📄 공공 SI 감리 표준 산출물 자동 생성 레시피
 └── hyperagent-data/
     └── extensions/
         └── hyperagent-core/                # HyperAgent Core VS Code 익스텐션
             ├── package.json                # 매니페스트, 명령, 단축키, 설정 스키마
-            ├── extension.js                # IDE 호스트 컨트롤러, LSP 진단, 에디터 직접 적용 브릿지
-            ├── agentCore.js                # 7-프로바이더 LLM 라우터, Auto-Failover, 13종 도구, 서브에이전트
+            ├── extension.js                # IDE 호스트 컨트롤러, LSP 진단, 전자정부 브릿지
+            ├── agentCore.js                # 7-프로바이더 LLM 라우터, Auto-Failover, 17종 자율 도구
+            ├── egovEngine.js               # 🏛️ 전자정부 4.x 코어 엔진 (253 인덱서, CRUD 9종 생성, 이식, 보안감사)
+            ├── egovCatalogIndex.json       # 📦 253개 공통컴포넌트(175 패키지/1,280 SQL) 전체 카탈로그 인덱스
             ├── inlineCompletionProvider.js # 0ms LRU 캐시 FIM 고스트 텍스트 & Next-Edit Prediction
             ├── shadowGit.js                # 하이브리드 타임머신 스냅샷, Diff 비교, 롤백 엔진
             ├── mcpHub.js                   # 실제 JSON-RPC 2.0 stdio 클라이언트 & 영구 지식 그래프
-            ├── gooseRecipes.js             # 10대 엔터프라이즈 Goose 레시피 & 커스텀 빌더
-            ├── multiBuffer.js              # Zed 스타일 다중 파일 가상 캔버스
+            ├── recipeEngine.js             # 16대 엔터프라이즈/전자정부 Goose 레시피 실행기 & 빌더
+            ├── multiBufferEngine.js        # Zed 스타일 다중 파일 가상 캔버스
             ├── terminalSandbox.js          # 경로 탈출 방지 및 파괴적 쉘 명령 차단 샌드박스
             └── webview/
-                └── index.html              # 고가독성 4대 메뉴 AI 코딩 스튜디오 UI
+                └── index.html              # 고가독성 5대 메뉴(💻AI코딩 | 🏛️전자정부 | ⚡서비스 | ⏪타임머신 | ⚙️엔진) UI
 ```

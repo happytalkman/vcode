@@ -164,18 +164,155 @@
 | **FR-2.11** | `mcp_memory_store` / `query` | `.hyperagent/memory/knowledge-graph.json` 영구 지식 그래프 저장 및 검색 | ✅ 완료 |
 | **FR-2.12** | `mcp_sequential_thinking` | 다단계 구조화 추론 체인 실행 | ✅ 완료 |
 
-### FR-3. 고가독성 4대 메뉴 스튜디오 UI & 에디터 통합 (`webview/index.html`, `extension.js`)
+### FR-3. 고가독성 5대 메뉴 스튜디오 UI & 에디터 통합 (`webview/index.html`, `extension.js`)
 | 요구사항 ID | 기능명 | 상세 명세 | 구현 상태 |
 |:---:|---|---|:---:|
-| **FR-3.1** | 4대 핵심 탭 레이아웃 | `💻 AI 코딩`, `⚡ 작업 서비스`, `⏪ 타임머신`, `⚙️ 엔진/MCP` 4개 뷰 분리 (탭 겹침 완전 해결) | ✅ 완료 |
+| **FR-3.1** | 5대 핵심 탭 레이아웃 | `💻 AI 코딩`, `🏛️ 전자정부`, `⚡ 작업 서비스`, `⏪ 타임머신`, `⚙️ 엔진/MCP` 5개 뷰 분리 (탭 겹침 완전 해결) | ✅ 완료 |
 | **FR-3.2** | 코드 블록 원클릭 에디터 적용 | 코드 블록 상단 `[📥 에디터에 적용]`, `[📋 복사]` 버튼으로 활성 에디터에 즉시 코드 삽입 | ✅ 완료 |
 | **FR-3.3** | 자율 수정 파일 원클릭 열기 | 에이전트가 생성/수정한 파일마다 `[📂 파일 열기]` 배지 제공 | ✅ 완료 |
 | **FR-3.4** | 에디터 인라인 코딩 (`Ctrl+Shift+I`) | 에디터 선택 영역에서 단축키로 즉시 AI 코딩 지시 | ✅ 완료 |
-| **FR-3.5** | 실시간 `@Context` 멘션 | `@editor`, `@problems`, `@git`, `@tree`, `@memory`, `@file:경로` 자동 주입 | ✅ 완료 |
+| **FR-3.5** | 실시간 `@Context` 멘션 | `@egov`, `@editor`, `@problems`, `@git`, `@tree`, `@memory`, `@file:경로` 자동 주입 | ✅ 완료 |
+
+### FR-4. 전자정부 표준프레임워크 (eGovFrame 4.x) & 253개 공통컴포넌트 AI 코딩 엔진 (`egovEngine.js`, `egovCatalogIndex.json`)
+| 요구사항 ID | 기능명 / 도구명 | 상세 명세 | 구현 상태 |
+|:---:|---|---|:---:|
+| **FR-4.1** | 253개 공통컴포넌트 실시간 인덱서 | `eGovFramework/egovframe-common-components`의 `@IncludedInfo` 및 한글 Javadoc을 파싱하여 175개 패키지, 165개 Controller, 292개 Service, 1,280개 SQL XML, 752개 JSP 인덱싱 | ✅ 완료 |
+| **FR-4.2** | `egov_search_component` | 8대 분류(`uat`, `sec`, `cop`, `sym`, `uss`, `sts`, `cmm`, `utl`) 및 한글/영문 키워드로 공통컴포넌트 검색 및 실제 소스 경로 반환 | ✅ 완료 |
+| **FR-4.3** | `egov_scaffold_crud` | 전자정부 4.x 표준 풀스택 CRUD 9종(`DefaultVO`, `VO`, `Egov*Service`, `*Mapper`, `Egov*ServiceImpl`, `Egov*Controller`, `*_SQL_Mapper.xml`, `*_DDL.sql`, `*List.jsp`) 자동 생성 | ✅ 완료 |
+| **FR-4.4** | `egov_import_component` | 선택한 공통컴포넌트의 실제 Java/Mapper/JSP 소스를 사용자 프로젝트(`egov-imported/`)로 원클릭 이식 및 타임머신 스냅샷 백업 | ✅ 완료 |
+| **FR-4.5** | `egov_security_audit` | 행정안전부 SW 개발보안(시큐어코딩 47개 항목: MyBatis `${}` SQL Injection, XSS, 하드코딩 암호키, 취약 해시 등) 및 전자정부 표준 상속(`EgovAbstractServiceImpl`) 자동 감사 | ✅ 완료 |
+| **FR-4.6** | 전자정부 6대 자동화 레시피 | `egov-crud-scaffold`, `egov-common-component-integrate`, `egov-mois-security-audit`, `egov-boot4-migration`, `egov-mybatis-sql-optimizer`, `egov-si-deliverables-gen` 제공 | ✅ 완료 |
 
 ---
 
-## 4. 비기능 요구사항 (Non-Functional Requirements)
+## 4. 전자정부 표준프레임워크 (eGovFrame 4.x) 상세 활용 가이드 (Step-by-Step 매뉴얼)
+
+본 장에서는 HyperAgent IDE 2.0에서 **전자정부 표준프레임워크 4.x 및 253개 공통컴포넌트**를 실무 프로젝트에 100% 활용하는 구체적인 절차와 방법을 제시합니다.
+
+### 4.1 방법 1: `🏛️ 전자정부` 전용 탭에서 1초 만에 표준 풀스택 CRUD 9종 생성하기 (GUI 위저드)
+
+1. 좌측 **⚡ HyperAgent Studio** 사이드바 상단 5대 메뉴 중 두 번째 **`🏛️ 전자정부`** 탭을 클릭합니다.
+2. 상단 **[🏛️ 전자정부 4.x 표준 풀스택 CRUD 9종 생성기]** 카드에서 아래 5개 항목을 입력합니다:
+   - **영문 도메인명 (PascalCase)**: 생성할 업무 도메인 클래스 접두어 (예: `Asset`, `Notice`, `Equipment`, `CivilAppeal`)
+   - **한글 업무명**: 주석(Javadoc), 화면 타이틀, 테이블 코멘트에 들어갈 한글 명칭 (예: `공공자산관리`, `민원신청관리`)
+   - **하위 패키지명**: `egovframework.let.<하위패키지>`에 들어갈 패키지명 (예: `asset`, `appeal`)
+   - **DB 테이블명**: 물리 데이터베이스 테이블명 (예: `COMTN_ASSET`, `COMTN_APPEAL`)
+   - **컬럼 명세**: `필드명(camelCase):자바타입:한글설명` 형식을 콤마(`,`)로 구분하여 입력합니다 (첫 번째 컬럼이 기본키 PK로 자동 지정됩니다).
+     - 입력 예시: `assetId:String:자산ID, assetNm:String:자산명, deptCode:String:관리부서코드, acquireAmount:int:취득금액, useAt:String:사용여부`
+3. **`[🏛️ 표준 CRUD 9종 파일 즉시 생성 및 에디터 열기]`** 버튼을 클릭합니다.
+4. 클릭 즉시 `egov-generated/<하위패키지>/` 경로 아래에 전자정부 표준프레임워크 4.x 규격을 100% 준수하는 **9개 파일**이 생성되고 에디터에 자동으로 열립니다:
+
+| 순번 | 생성되는 파일 경로 (예: `Asset` 도메인) | 전자정부 표준프레임워크 4.x 핵심 적용 규격 |
+|:---:|---|---|
+| **1** | `.../service/AssetDefaultVO.java` | `Serializable` 구현, 표준 페이징(`pageIndex`, `pageUnit`, `pageSize`, `firstIndex`, `lastIndex`, `recordCountPerPage`) 및 검색 조건(`searchCondition`, `searchKeyword`) 완비 |
+| **2** | `.../service/AssetVO.java` | `extends AssetDefaultVO`, 도메인 컬럼 전체 필드 선언, Getter/Setter 및 `ToStringBuilder` 반영 |
+| **3** | `.../service/EgovAssetService.java` | 전자정부 표준 메서드 명명규칙(`insertAsset`, `updateAsset`, `deleteAsset`, `selectAsset`, `selectAssetList`, `selectAssetListTotCnt`) 인터페이스 |
+| **4** | `.../service/impl/AssetMapper.java` | `@Mapper("assetMapper")` 어노테이션 적용 (`org.egovframe.rte.psl.dataaccess.mapper.Mapper` 표준) |
+| **5** | `.../service/impl/EgovAssetServiceImpl.java` | `@Service("assetService")`, **`extends EgovAbstractServiceImpl`** 표준 상속, `@Resource(name="assetMapper")`, `@Resource(name="egovAssetIdGnrService")` 채번 연동, SLF4J Logger |
+| **6** | `.../web/EgovAssetController.java` | `@Controller`, `EgovPropertyService` 페이지 설정 로드, **`PaginationInfo` 전자정부 표준 페이징 계산**, `DefaultBeanValidator` 서버 입력값 검증, 목록/등록/수정/삭제 `.do` 매핑 |
+| **7** | `.../mapper/asset/Asset_SQL_Mapper.xml` | MyBatis 3 표준 `<resultMap>`, `egovMap` 목록 반환, `<if>` 동적 검색 쿼리, **행안부 시큐어코딩 `#{param}` 바인딩 100% 적용** (SQL Injection 원천 차단) |
+| **8** | `.../sqlmap/ddl/COMTN_ASSET_DDL.sql` | 표준 `CREATE TABLE`, 기본키(`PK_COMTN_ASSET`) 제약조건 및 `COMMENT ON TABLE / COLUMN` 스크립트 |
+| **9** | `.../jsp/egovframework/asset/AssetList.jsp` | 전자정부 표준 `<ui:pagination>` 태그 연동, **모든 출력값 `<c:out>` 감싸기 적용** (XSS 원천 차단) |
+
+---
+
+### 4.2 방법 2: 253개 공통컴포넌트 실시간 검색·원본 열람·내 프로젝트 이식 및 AI 커스터마이징
+
+`🏛️ 전자정부` 탭 중앙의 **[📦 253개 공통컴포넌트 실시간 검색 & 이식]** 카드에서 공식 `eGovFramework/egovframe-common-components` 저장소의 모든 컴포넌트를 즉시 활용할 수 있습니다.
+
+#### 1) 8대 분류 체계 및 주요 공통컴포넌트 검색 키워드
+| 분류 드롭다운 | 패키지 접두어 | 대표 공통컴포넌트 및 검색 키워드 예시 |
+|---|---|---|
+| **인증/로그인 (`uat`)** | `egovframework.com.uat.*` | 일반로그인(`uat/uia`, `COM-UAT-UIA`), 로그인정책관리(`uat/uap`) |
+| **보안/권한관리 (`sec`)** | `egovframework.com.sec.*` | 권한관리(`sec/ram`, `COM-SEC-RAM`), 권한그룹관리(`sec/rgm`), 그룹관리(`sec/grm`), 부서권한(`sec/drm`), 롤관리(`sec/rmt`) |
+| **협업/게시판 (`cop`)** | `egovframework.com.cop.*` | 통합게시판(`cop/bbs`, `COM-COP-BBS`), 댓글(`cop/cmt`), 일정관리(`cop/smt/sim`), 커뮤니티(`cop/cmy`), 메일발송(`cop/ems`), SMS(`cop/sms`), 주소록(`cop/adb`) |
+| **시스템/공통코드 (`sym`)** | `egovframework.com.sym.*` | 공통분류코드(`sym/ccm/cca`), 공통코드(`sym/ccm/ccc`), 공통상세코드(`sym/ccm/cde`), 우편번호(`sym/ccm/zip`), 메뉴관리(`sym/mnu/mpm`), 프로그램목록(`sym/prm`), 접속로그(`sym/log/clg`), 배치관리(`sym/bat`) |
+| **사용자지원/설문 (`uss`)** | `egovframework.com.uss.*` | 업무/일반회원관리(`uss/umt`), FAQ(`uss/olh/faq`), Q&A(`uss/olh/qna`), 용어사전(`uss/olh/wor`), 설문관리(`uss/olp/qmc`), 배너(`uss/ion/bnr`), 팝업창(`uss/ion/pwm`) |
+| **통계/리포팅 (`sts`)** | `egovframework.com.sts.*` | 게시물통계(`sts/bst`), 접속통계(`sts/cst`), 세션/서비스통계(`sts/sst`), 리포트통계(`sts/rst`) |
+| **공통기반/파일 (`cmm`)** | `egovframework.com.cmm.*` | 공통파일 업로드/다운로드(`cmm/fms`, `COM-CMM-FMS`), 공통웹/바인딩/이미지뷰어(`cmm/web`) |
+| **요소기술/유틸 (`utl`)** | `egovframework.com.utl.*` | 문자열/날짜/숫자 포맷(`utl/fcc`), 파일보안/SHA-256 암복호화(`utl/sim`, `EgovFileScrty`), 웹에디터 연동(`utl/wed`) |
+
+#### 2) 검색 결과 카드의 3가지 원클릭 액션 버튼 활용법
+1. **`[📂 원본 소스 열기]`**: 클론된 `egovframe-common-components` 내부의 실제 표준 Controller/Service Java 파일을 에디터 탭에 즉시 열어 참고합니다.
+2. **`[📥 내 프로젝트로 이식]`**: 해당 공통컴포넌트를 구성하는 Controller, Service, ServiceImpl, Mapper/DAO, VO, MyBatis SQL XML 파일 일체를 `egov-imported/` 폴더로 한 번에 복사하고 에디터에 열어줍니다 (이식 직전 Shadow Git 타임머신 스냅샷이 자동 생성되어 언제든 롤백 가능).
+3. **`[🤖 AI 커스터마이징]`**: 선택한 공통컴포넌트의 패키지·클래스 메타데이터와 `@egov` 컨텍스트를 자동으로 `💻 AI 코딩` 입력창에 넣어주어, 기관 맞춤형 필드 추가나 비즈니스 로직 변형을 AI에게 바로 지시할 수 있습니다.
+
+---
+
+### 4.3 방법 3: 행정안전부(MOIS) 시큐어코딩(47개 항목) & 전자정부 표준 준수 자동 감사
+
+공공 정보화 사업 감리 및 보안성 검토를 대비하여, `🏛️ 전자정부` 탭 하단 **[🛡️ 행안부 시큐어코딩(47개 항목) & 표준 감사]** 카드에서 원클릭 코드 감사를 수행할 수 있습니다.
+
+1. 검사할 폴더 경로(예: `egov-generated/asset` 또는 비워두면 전체 생성 코드)를 입력하고 **`[🛡️ 보안·표준 진단]`** 버튼을 클릭합니다.
+2. 엔진이 모든 `.java`, `.xml`(MyBatis), `.jsp`, `.properties` 파일을 정밀 스캔하여 **종합 점수(0~100점)** 와 **등급(A/B/C)** 및 위반 라인을 리포트합니다:
+
+| 규칙 ID | 심각도 | 점검 기준 (행안부 개발보안 가이드 & 전자정부 표준) | 자동 조치/권고 내용 |
+|---|:---:|---|---|
+| **MOIS-SEC-01 (SQL 삽입)** | `CRITICAL` | MyBatis Mapper XML 내 `${...}` 동적 문자열 치환 구문 사용 여부 | SQL Injection 방지를 위해 반드시 `#{...}` 파라미터 바인딩으로 교체 |
+| **MOIS-SEC-02 (XSS)** | `CRITICAL` | JSP 내 `${param.*}` 등을 `<c:out>` 태그 없이 직접 출력하는지 여부 | `<c:out value="${...}"/>` 또는 `EgovWebUtil.clearXSSMinimum()` 적용 |
+| **MOIS-SEC-04 (오류정보 노출)** | `WARNING` | Java 예외 블록에서 `e.printStackTrace()` 호출 여부 | 시스템 내부 구조 노출 방지를 위해 SLF4J `LOGGER.error()`로 교체 |
+| **MOIS-SEC-05 (하드코딩 중요정보)** | `CRITICAL` | 소스코드 내 `password = "..."`, `secretKey = "..."`, `apiKey = "..."` 리터럴 포함 여부 | `EgovPropertyService` 또는 `globals.properties` 외부 설정으로 분리 |
+| **MOIS-SEC-06 (취약한 암호화)** | `CRITICAL` | `MessageDigest.getInstance("MD5")` 또는 `"SHA-1"` 취약 해시 알고리즘 사용 여부 | `SHA-256` 이상 또는 전자정부 표준 `EgovFileScrty.encryptPassword()` 적용 |
+| **EGOV-STD-01 (표준 상속 미준수)** | `WARNING` | `*ServiceImpl.java` 클래스가 `EgovAbstractServiceImpl`을 상속하지 않은 경우 | `extends EgovAbstractServiceImpl` 상속 및 `processException()` 표준 예외 처리 적용 |
+| **EGOV-STD-02 (표준 로거 미사용)** | `RECOMMENDATION` | `System.out.println()` 콘솔 직접 출력 사용 여부 | 전자정부 표준 SLF4J `LoggerFactory.getLogger()` 로거 사용 |
+
+3. 위반 내역 우측의 **`[📂 파일명:라인번호]`** 버튼을 클릭하면 해당 취약점이 위치한 파일이 에디터에 즉시 열립니다.
+
+---
+
+### 4.4 방법 4: `💻 AI 코딩` 탭에서 `@egov` 멘션으로 대화형 AI 코딩하기 (실전 프롬프트 예시)
+
+`💻 AI 코딩` 탭 하단 입력창 위의 **`[+ 🏛️ 전자정부(@egov)]`** 칩을 클릭하거나 프롬프트에 `@egov`를 포함하면, 에이전트가 전자정부 표준프레임워크 4.x 규칙과 17종 자율 도구를 사용하여 실제 파일을 생성·수정합니다.
+
+#### 💡 실무에서 바로 복사해 쓸 수 있는 전자정부 AI 프롬프트 예시 6선
+1. **신규 업무 모듈 풀스택 생성 지시**:
+   > `@egov 차량배차관리(VehicleDispatch) 업무 모듈이 필요해. 테이블명은 COMTN_VEHICLE_DISPATCH이고 컬럼은 dispatchId:String:배차ID, vehicleNo:String:차량번호, driverNm:String:운전자명, useDate:String:운행일자, approvalAt:String:승인여부 로 구성해서 전자정부 표준 CRUD 9종 파일을 생성해줘.`
+2. **공통컴포넌트(첨부파일/공통코드) 연동 지시**:
+   > `@egov @editor 현재 열려 있는 EgovAssetController.java에 전자정부 공통컴포넌트 파일관리(EgovFileMngService, EgovFileMngUtil)를 연동해서 다중 첨부파일 업로드 및 다운로드 기능을 추가해줘.`
+3. **레거시 eGov 3.x → 최신 eGovFrame 4.2 (Spring Boot 3 / Jakarta) 마이그레이션**:
+   > `@egov @editor 현재 파일의 구형 egovframework.rte.* 임포트를 최신 전자정부 4.x 표준인 org.egovframe.rte.*로 변환하고, javax.annotation.Resource와 javax.servlet을 jakarta.* 패키지로 일괄 마이그레이션해줘.`
+4. **행안부 시큐어코딩 취약점 자동 패치**:
+   > `@egov egov_security_audit 도구로 현재 프로젝트를 감사하고, 발견된 SQL Injection(${})이나 XSS, printStackTrace 취약점을 edit_file 도구로 직접 안전하게 수정해줘.`
+5. **RESTful JSON API 컨트롤러 확장**:
+   > `@egov @editor 현재 EgovAssetController.java에 React/Vue 프론트엔드와 연동할 수 있도록 @ResponseBody 기반 JSON REST API 엔드포인트(목록/상세/등록/수정/삭제)를 전자정부 표준 페이징(PaginationInfo)을 유지하면서 추가해줘.`
+6. **공공 SI 감리용 산출물 자동 생성**:
+   > `@egov egov-generated/asset 폴더의 소스코드를 분석해서 공공 정보화 사업 감리 제출용 '프로그램 목록', '클래스/메서드 상세설계서', '테이블 정의서', 'REST/URL 인터페이스 명세서'를 마크다운 표로 작성해서 deliverables/asset-spec.md 파일로 저장해줘.`
+
+---
+
+### 4.5 방법 5: `⚡ 작업 서비스` 탭의 6대 전자정부 전용 자동화 레시피 원클릭 실행
+
+`⚡ 작업 서비스` 탭의 **[📜 원클릭 자동화 레시피]** 목록에서 `eGovFrame` 카테고리의 6대 레시피를 **`[▶ 즉시 실행]`** 버튼 하나로 구동할 수 있습니다:
+1. **`🏛️ [전자정부] 표준 풀스택 CRUD 9종 자동 생성` (`egov-crud-scaffold`)**
+2. **`📦 [전자정부] 253개 공통컴포넌트 검색 및 맞춤 이식` (`egov-common-component-integrate`)**
+3. **`🛡️ [전자정부] 행안부 시큐어코딩(47개 항목) & 표준 준수 감사` (`egov-mois-security-audit`)**
+4. **`🔄 [전자정부] 레거시 eGov 3.x → eGovFrame 4.2 (Boot 3 / Jakarta) 전환` (`egov-boot4-migration`)**
+5. **`🗄️ [전자정부] MyBatis SQL Mapper 최적화 & 시큐어 바인딩 변환` (`egov-mybatis-sql-optimizer`)**
+6. **`📄 [전자정부] 공공 SI 표준 산출물(프로그램목록·테이블정의서·API명세서) 생성` (`egov-si-deliverables-gen`)**
+
+---
+
+### 4.6 방법 6: 터미널(Node.js 스크립트)에서 전자정부 엔진(`EgovEngine`) 직접 호출하기
+
+IDE 화면을 열지 않고도 터미널에서 `egovEngine.js` API를 직접 호출하여 CI/CD 파이프라인이나 배치 스크립트에 활용할 수 있습니다:
+
+```bash
+# 1. 253개 공통컴포넌트 키워드 검색 (예: 게시판, 로그인, 공통코드)
+node -e "const { EgovEngine } = require('./hyperagent-data/extensions/hyperagent-core/egovEngine'); const egov = new EgovEngine(process.cwd()); console.log(egov.searchComponents('게시판'));"
+
+# 2. 전자정부 4.x 표준 풀스택 CRUD 9종 즉시 생성
+node -e "const { EgovEngine } = require('./hyperagent-data/extensions/hyperagent-core/egovEngine'); const egov = new EgovEngine(process.cwd()); console.log(egov.scaffoldCrud({ domainName: 'Asset', koreanTitle: '공공자산관리', subPackage: 'asset', tableName: 'COMTN_ASSET', columns: 'assetId:String:자산ID, assetNm:String:자산명, acquireAmount:int:취득금액' }));"
+
+# 3. 공통컴포넌트 실제 소스코드 프로젝트 이식 (예: cop/bbs 통합게시판)
+node -e "const { EgovEngine } = require('./hyperagent-data/extensions/hyperagent-core/egovEngine'); const egov = new EgovEngine(process.cwd()); console.log(egov.importComponent('cop/bbs', 'egov-imported'));"
+
+# 4. 행정안전부 시큐어코딩 47개 항목 & 전자정부 표준 준수 자동 감사
+node -e "const { EgovEngine } = require('./hyperagent-data/extensions/hyperagent-core/egovEngine'); const egov = new EgovEngine(process.cwd()); console.log(egov.auditStandardAndSecurity('egov-generated/asset'));"
+```
+
+---
+
+## 5. 비기능 요구사항 (Non-Functional Requirements)
 
 1. **성능 (Performance)**:
    - 인라인 탭 자동완성 LRU 캐시 적중 시 **0ms 응답**, 신규 요청 시 350ms 디바운스 적용.
