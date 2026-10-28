@@ -1,21 +1,21 @@
 # ⚡ HyperAgent IDE 2.0 (`vcode`)
 
-> **차세대 자율형 AI 코딩 스튜디오 & 엔진 (Next-Gen Autonomous AI Coding Studio & Engine)**  
+> **차세대 자율형 AI 코딩 스튜디오 & 엔진 (Next-Gen Autonomous AI Coding Studio & Engine)**
 > **Zed의 속도 × Cline의 자율성 × Goose의 레시피 × Cursor의 탭 예측 × OpenCode의 터미널 에이전트**
 
 [![상태](https://img.shields.io/badge/상태-Production%20Ready%20v2.0-10b981)](#)
 [![LLM 라우터](https://img.shields.io/badge/LLM%20라우터-Zero--Key%20%2B%207대%20프로바이더%20%2B%20자동우회-3b82f6)](#2-7대-유니버설-llm-라우터--스마트-자동-우회-auto-failover)
-[![자율 도구](https://img.shields.io/badge/자율%20도구-13종%20도구%20%2B%204대%20서브에이전트-f59e0b)](#4-13종-자율-에이전트-도구--4대-서브-에이전트-스웜)
-[![테스트](https://img.shields.io/badge/통합%20테스트-9%2F9%20스위트%20통과%20(100%25)-22c55e)](#10-통합-검증-테스트-스위트-99-전수-통과)
+[![자율 도구](https://img.shields.io/badge/자율%20도구-17종%20도구%20%2B%20eGovFrame%20253%20컴포넌트-f59e0b)](#4-17종-자율-에이전트-도구--전자정부eGovFrame-4대-전용-도구)
+[![테스트](https://img.shields.io/badge/통합%20테스트-10%2F10%20스위트%20통과%20(100%25)-22c55e)](#5-통합-검증-테스트-스위트-1010-전수-통과)
 
-📄 **상세 제품 요구사항 정의서 (PRD v2.0)**: [PRD.md](./PRD.md)  
+📄 **상세 제품 요구사항 정의서 (PRD v2.0)**: [PRD.md](./PRD.md)
 📘 **하이퍼에이전트 기술 아키텍처 상세 가이드**: [HYPERAGENT_README.md](./HYPERAGENT_README.md)
 
 ---
 
 ## 🌟 1. 프로젝트 개요
 
-**HyperAgent IDE 2.0 (`vcode`)** 은 오픈소스 VSCodium 엔진 위에 구축된 **올인원 자율형 AI 코딩 통합개발환경(IDE) 및 터미널 에이전트(CLI/TUI)** 입니다.  
+**HyperAgent IDE 2.0 (`vcode`)** 은 오픈소스 VSCodium 엔진 위에 구축된 **올인원 자율형 AI 코딩 통합개발환경(IDE) 및 터미널 에이전트(CLI/TUI)** 입니다.
 별도의 유료 API 키 설정 없이도 실행 즉시 클라우드 코딩 LLM(`Zero-Key Cloud AI`)에 연결되어 **실제 파일 생성, 정밀 코드 패치(`edit_file` / `multi_edit_file`), 터미널 빌드 실행, VS Code LSP 에러 자가 치유(Self-Healing)** 를 수행합니다. 또한 가독성을 극대화한 **4대 메뉴 스튜디오 UI/UX**, **하이브리드 Shadow Git 타임머신 롤백**, **실제 JSON-RPC 2.0 MCP 허브**, **Zed 멀티-버퍼**, **Goose 10대 자동화 레시피**를 단일 환경에서 제공합니다.
 
 ---
@@ -44,6 +44,10 @@
    - `storage.json` 내 존재하지 않는 드라이브 경로(`f:/mark`) 및 UTF-8 BOM 문제를 해결하여 IDE 창이 즉시 화면에 표시되도록 조치하고, 바탕화면에 **`HyperAgent IDE.lnk`** 바로가기 아이콘 생성.
 6. **[6단계] 9대 핵심 서브시스템 통합 테스트 스위트(`test-hyperagent-full.cjs`) 작성 및 100% 통과 검증**.
 7. **[7단계] GitHub 공식 저장소(`happytalkman/vcode`) 소스코드 및 한글 문서 전체 커밋·푸시 완료**.
+8. **[8단계] 전자정부 표준프레임워크(eGovFrame 4.x) & 253개 공통컴포넌트 AI 코딩 엔진 전면 통합 (1+2+3 통합 적용)**:
+   - 공식 `eGovFramework/egovframe-common-components` 저장소(6,611개 파일)를 클론하고 `@IncludedInfo` 및 한글 Javadoc을 파싱하여 **175개 패키지 / 165개 Controller / 292개 Service / 1,280개 MyBatis SQL XML / 752개 JSP** 전체를 실시간 인덱싱(`egovEngine.js`, `egovCatalogIndex.json`).
+   - **전자정부 전용 4대 자율 도구(`egov_search_component`, `egov_scaffold_crud`, `egov_import_component`, `egov_security_audit`)** 추가(총 17종 도구) 및 `@egov` 멘션 연동.
+   - **표준 풀스택 CRUD 9종(`DefaultVO`, `VO`, `Service`, `ServiceImpl`, `Mapper`, `Controller`, `SQL_Mapper.xml`, `DDL.sql`, `List.jsp`) 원클릭 생성 위저드**, **실제 공통컴포넌트 프로젝트 이식기**, **행정안전부 시큐어코딩(47개 항목) & 표준 준수 자동 감사기**를 포함한 **`🏛️ 전자정부` 전용 스튜디오 탭** 및 **6종 전자정부 자동화 레시피(총 16종)** 구축, **10/10 테스트 스위트 전수 통과**.
 
 ---
 
@@ -109,8 +113,13 @@
 | 11 | `mcp_memory_store` | 프로젝트 아키텍처 결정사항·컨벤션을 영구 지식 그래프(`.hyperagent/memory/knowledge-graph.json`)에 저장 |
 | 12 | `mcp_memory_query` | 저장된 프로젝트 지식 그래프 메모리 검색 |
 | 13 | `mcp_sequential_thinking` | 복잡한 시스템 설계 및 디버깅을 위한 다단계 구조화 추론 체인 실행 |
+| 14 | `egov_search_component` | **🏛️ 전자정부 표준프레임워크 253개 공통컴포넌트(로그인, 권한, 게시판, 공통코드, 파일 등) 검색 및 실제 소스 경로 조회** |
+| 15 | `egov_scaffold_crud` | **🏛️ 전자정부 4.x 표준 풀스택 CRUD 9종(`DefaultVO`, `VO`, `Service`, `ServiceImpl`, `Mapper`, `Controller`, `SQL XML`, `DDL`, `JSP`) 자동 생성** |
+| 16 | `egov_import_component` | **📦 `egovframe-common-components`의 실제 컴포넌트 소스를 현재 프로젝트(`egov-imported/`)로 원클릭 복사·이식** |
+| 17 | `egov_security_audit` | **🛡️ 행정안전부 시큐어코딩(47개 항목: `${}` SQL 삽입, XSS, 하드코딩 암호키 등) 및 전자정부 표준 상속(`EgovAbstractServiceImpl`) 자동 감사** |
 
 #### 💬 실시간 `@Context` 멘션 자동 주입
+- `@egov`: 전자정부 표준프레임워크 4.x 아키텍처 규칙 및 253개 공통컴포넌트 인덱스 현황 자동 첨부
 - `@editor`: 현재 활성 에디터의 파일 경로, 선택된 코드 블록, 커서 주변 컨텍스트 자동 첨부
 - `@problems`: 현재 워크스페이스의 LSP 컴파일/린트 에러 및 경고 목록 자동 첨부
 - `@git`: `git status -s` 및 `git diff --stat` 변경사항 요약 자동 첨부

@@ -1,0 +1,13 @@
+{
+  "id": "egov-boot4-migration",
+  "title": "🔄 [전자정부] 레거시 eGov 3.x → eGovFrame 4.2 (Boot 3 / Jakarta) 전환",
+  "description": "기존 javax.* 패키지, 구형 전자정부 3.x RTE 패키지(egovframework.rte.*)를 최신 전자정부 4.2(org.egovframe.rte.* 및 jakarta.*) 표준으로 마이그레이션합니다.",
+  "category": "eGovFrame",
+  "steps": [
+    {
+      "name": "eGovFrame 4.2 마이그레이션 진단 및 코드 변환",
+      "action": "ai_prompt",
+      "prompt": "@egov @editor 현재 열려있는 파일 또는 프로젝트 내 Java/XML 설정에서 구형 egovframework.rte.* 패키지를 org.egovframe.rte.*로, javax.servlet/javax.annotation을 jakarta.* 표준으로 변환하고 Spring Boot 3 기반 전자정부 4.2 전환 가이드를 작성해줘."
+    }
+  ]
+}

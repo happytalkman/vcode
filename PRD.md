@@ -123,6 +123,20 @@
 
 ---
 
+### Phase 8: 전자정부 표준프레임워크 (eGovFrame 4.x) & 253개 공통컴포넌트 AI 코딩 엔진 전면 통합 (1+2+3 통합 구현)
+1. **실제 `eGovFramework/egovframe-common-components` 저장소 클론 및 253개 공통기능 실시간 인덱서 구축 (`egovEngine.js`, `egovCatalogIndex.json`)**:
+   - 공식 `https://github.com/eGovFramework/egovframe-common-components.git` 저장소(6,611개 파일, Java 소스 1,097개)를 로컬 워크스페이스에 클론하고, `@IncludedInfo(name="...")` 어노테이션과 한글 Javadoc 주석을 자동 파싱하여 **175개 패키지, 165개 Controller, 292개 Service/Util, 123개 Mapper/DAO, 1,280개 MyBatis SQL XML, 752개 JSP 뷰** 전체를 `egovCatalogIndex.json`으로 인덱싱했습니다.
+2. **전자정부 표준프레임워크 4.x 전용 4대 자율 도구 추가 (총 17종 에이전트 도구) (`agentCore.js`, `egovEngine.js`)**:
+   - `egov_search_component`: 253개 공통컴포넌트(인증 `uat`, 권한 `sec`, 게시판/협업 `cop`, 시스템/공통코드 `sym`, 사용자지원 `uss`, 통계 `sts`, 파일/공통 `cmm`, 요소기술 `utl`)를 실시간 검색하고 실제 소스 경로를 반환.
+   - `egov_scaffold_crud`: 도메인명과 컬럼 명세만으로 전자정부 4.x 표준 **`DefaultVO.java`, `VO.java`, `Egov*Service.java`, `*Mapper.java (@Mapper)`, `Egov*ServiceImpl.java (extends EgovAbstractServiceImpl)`, `Egov*Controller.java (PaginationInfo)`, `*_SQL_Mapper.xml (#{param} 바인딩)`, `*_DDL.sql`, `*List.jsp (<ui:pagination>)` 9종 풀스택 파일**을 원클릭 생성.
+   - `egov_import_component`: `egovframe-common-components`의 실제 컴포넌트 소스(Controller, Service, ServiceImpl, Mapper, VO, SQL XML)를 사용자 프로젝트(`egov-imported/`)로 즉시 복사·이식(타임머신 자동 스냅샷 연동).
+   - `egov_security_audit`: **행정안전부(MOIS) SW 개발보안(시큐어코딩 47개 항목: MyBatis `${}` SQL Injection, JSP XSS, 하드코딩 암호키, 취약 해시 알고리즘 MD5/SHA1, `printStackTrace` 정보노출)** 및 **전자정부 표준 아키텍처(`EgovAbstractServiceImpl` 상속 등)** 준수 여부를 자동 진단하여 100점 만점 점수와 등급(`A/B/C`) 산출.
+3. **5대 메뉴 스튜디오 UI 확장 (`🏛️ 전자정부` 전용 탭) 및 6대 전자정부 자동화 레시피 추가 (`webview/index.html`, `recipes/egov-*.json`)**:
+   - 스튜디오 상단 네비게이션을 **`💻 AI 코딩` | `🏛️ 전자정부` | `⚡ 작업 서비스` | `⏪ 타임머신` | `⚙️ 엔진/MCP`** 5대 메뉴로 확장하고, `@egov` 실시간 컨텍스트 멘션을 추가했습니다.
+   - 6종의 전자정부 전용 Goose 자동화 레시피(`egov-crud-scaffold`, `egov-common-component-integrate`, `egov-mois-security-audit`, `egov-boot4-migration`, `egov-mybatis-sql-optimizer`, `egov-si-deliverables-gen`)를 추가하여 총 16종의 원클릭 레시피를 구축하고 **Suite 10 통합 테스트까지 10/10 전수 통과**를 검증했습니다.
+
+---
+
 ## 3. 기능 요구사항 명세 (Functional Requirements)
 
 ### FR-1. 유니버설 LLM 라우터 & 무중단 Auto-Failover (`agentCore.js`)

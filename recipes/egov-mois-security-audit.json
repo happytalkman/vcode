@@ -1,0 +1,13 @@
+{
+  "id": "egov-mois-security-audit",
+  "title": "🛡️ [전자정부] 행안부 시큐어코딩(47개 항목) & 표준 준수 감사",
+  "description": "행정안전부 SW 개발보안 가이드(SQL 삽입, XSS, 경로조작, 하드코딩 암호키 등) 및 전자정부 표준 상속/어노테이션 규격을 자동 감사하고 패치안을 제시합니다.",
+  "category": "eGovFrame",
+  "steps": [
+    {
+      "name": "행안부 시큐어코딩 및 전자정부 표준 감사 실행",
+      "action": "ai_prompt",
+      "prompt": "@egov egov_security_audit 도구를 실행하여 워크스페이스 내 Java, MyBatis XML, JSP 파일의 행정안전부 시큐어코딩 위반 항목(${} SQL Injection, XSS, 예외처리 부재 등)과 전자정부 표준 아키텍처 준수 점수 및 개선 코드를 작성해줘."
+    }
+  ]
+}

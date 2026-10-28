@@ -134,13 +134,13 @@
       color: var(--text-main);
     }
 
-    /* ─── 2. 4-Menu Navigation Bar ─── */
+    /* ─── 2. 5-Menu Navigation Bar (AI 코딩 + 전자정부 + 작업 서비스 + 타임머신 + 엔진/MCP) ─── */
     .nav-bar {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 4px;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 3px;
       background: var(--bg-input);
-      padding: 5px 8px;
+      padding: 5px 6px;
       border-bottom: 1px solid var(--border);
       flex-shrink: 0;
     }
@@ -149,8 +149,8 @@
       background: transparent;
       border: 1px solid transparent;
       color: var(--text-muted);
-      padding: 6px 4px;
-      font-size: 12px;
+      padding: 6px 2px;
+      font-size: 11.5px;
       font-weight: 700;
       border-radius: 6px;
       cursor: pointer;
@@ -666,9 +666,10 @@
     <div id="llmConnectionBanner" style="display: none; font-size: 11.5px; padding: 5px 9px; border-radius: 6px;"></div>
   </div>
 
-  <!-- ─── 2. Clean 4-Menu Navigation ─── -->
+  <!-- ─── 2. Clean 5-Menu Navigation (Includes eGovFrame Hub) ─── -->
   <div class="nav-bar">
     <button class="nav-item active" data-tab="chat" onclick="switchTab('chat')">💻 AI 코딩</button>
+    <button class="nav-item" data-tab="egov" onclick="switchTab('egov')">🏛️ 전자정부</button>
     <button class="nav-item" data-tab="services" onclick="switchTab('services')">⚡ 작업 서비스</button>
     <button class="nav-item" data-tab="timeline" onclick="switchTab('timeline')">⏪ 타임머신</button>
     <button class="nav-item" data-tab="settings" onclick="switchTab('settings')">⚙️ 엔진/MCP</button>
@@ -711,6 +712,14 @@
             <span class="service-btn-title">📂 프로젝트 구조 파악</span>
             <span class="service-btn-sub">전체 아키텍처 및 파일 맵 요약</span>
           </button>
+          <button class="service-btn-card" style="border-color: rgba(16, 185, 129, 0.45);" onclick="switchTab('egov')">
+            <span class="service-btn-title">🏛️ 전자정부 CRUD & 253 컴포넌트</span>
+            <span class="service-btn-sub">eGovFrame 4.x 9종 생성 및 이식</span>
+          </button>
+          <button class="service-btn-card" style="border-color: rgba(245, 158, 11, 0.45);" onclick="sendQuickPrompt('@egov egov_security_audit 도구를 실행하여 행정안전부 시큐어코딩 47개 항목 및 전자정부 표준 준수 여부를 감사해줘')">
+            <span class="service-btn-title">🛡️ 행안부 시큐어코딩 감사</span>
+            <span class="service-btn-sub">SQL 삽입·XSS·표준 상속 자동 점검</span>
+          </button>
         </div>
       </div>
     </div>
@@ -718,6 +727,7 @@
     <!-- Bottom Input Composer -->
     <div class="composer-dock">
       <div class="context-pills-bar">
+        <span class="ctx-pill" style="border-color:rgba(16,185,129,0.5);color:#34d399;" onclick="insertMention('@egov ')" title="전자정부 표준프레임워크 4.x 및 253개 공통컴포넌트 컨텍스트 첨부">+ 🏛️ 전자정부(@egov)</span>
         <span class="ctx-pill" onclick="insertMention('@editor ')" title="현재 열린 에디터 코드 첨부">+ 📄 현재파일(@editor)</span>
         <span class="ctx-pill" onclick="insertMention('@problems ')" title="현재 에러/경고 목록 첨부">+ 🩺 에러목록(@problems)</span>
         <span class="ctx-pill" onclick="insertMention('@git ')" title="Git 변경 상태 첨부">+ 🌿 Git상태(@git)</span>
@@ -743,6 +753,99 @@
           <button class="btn btn-secondary" style="font-size: 11px; padding: 2px 8px;" onclick="clearHistory()">🧹 대화 비우기</button>
           <button class="btn btn-danger" style="font-size: 11px; padding: 2px 8px;" onclick="triggerRollback()">⏪ 직전 롤백</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================= -->
+  <!-- MENU 1.5: 🏛️ 전자정부 표준프레임워크 (eGovFrame 4.x & 253 공통컴포넌트)    -->
+  <!-- ========================================================================= -->
+  <div id="tab-egov" class="tab-pane">
+    <div class="scrollable-pane">
+      <!-- 1. eGovFrame 4.x Full-Stack CRUD Scaffolding Wizard -->
+      <div class="section-card" style="border-color: rgba(16, 185, 129, 0.45);">
+        <div class="section-header">
+          <span class="section-title">🏛️ 전자정부 4.x 표준 풀스택 CRUD 9종 생성기</span>
+          <span class="badge-tag" style="background:rgba(16,185,129,0.18);color:#34d399;">eGovFrame 4.x 표준</span>
+        </div>
+        <div style="font-size: 12px; color: var(--text-sub);">
+          도메인명과 컬럼만 입력하면 <strong>DefaultVO · VO · Service · ServiceImpl(EgovAbstractServiceImpl) · Mapper(@Mapper) · Controller(PaginationInfo) · MyBatis SQL XML(#{param}) · DDL.sql · List.jsp</strong> 9개 파일을 즉시 생성합니다.
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px;">
+          <div class="form-group">
+            <label class="form-label">영문 도메인명 (PascalCase)</label>
+            <input type="text" id="egovDomainName" value="Asset" placeholder="예: Asset, Notice, Equipment" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">한글 업무명</label>
+            <input type="text" id="egovKoreanTitle" value="공공자산관리" placeholder="예: 공공자산관리, 공지사항관리" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">하위 패키지명</label>
+            <input type="text" id="egovSubPackage" value="asset" placeholder="예: asset (egovframework.let.asset)" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">DB 테이블명</label>
+            <input type="text" id="egovTableName" value="COMTN_ASSET" placeholder="예: COMTN_ASSET" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">컬럼 명세 (필드명:타입:한글설명 — 콤마로 구분)</label>
+          <input type="text" id="egovColumns" value="assetId:String:자산ID, assetNm:String:자산명, assetSn:String:관리번호, acquireAmount:int:취득금액, useAt:String:사용여부" />
+        </div>
+
+        <button class="btn" style="width: 100%; background: #10b981; color: #052e16;" onclick="triggerEgovScaffold()">
+          🏛️ 표준 CRUD 9종 파일 즉시 생성 및 에디터 열기
+        </button>
+
+        <div id="egovCrudResultBox" class="tool-result" style="display: none; max-height: 180px;"></div>
+      </div>
+
+      <!-- 2. 253 Common Components Live Search & Project Importer -->
+      <div class="section-card">
+        <div class="section-header">
+          <span class="section-title">📦 253개 공통컴포넌트 실시간 검색 & 이식</span>
+          <span id="egovStatsBadge" class="badge-tag">253 공통기능 연동됨</span>
+        </div>
+        <div style="font-size: 12px; color: var(--text-sub);">
+          공식 <code>eGovFramework/egovframe-common-components</code> 저장소의 실제 Java·Mapper·JSP 소스를 즉시 검색하고 현재 프로젝트로 이식합니다.
+        </div>
+
+        <div style="display: flex; gap: 6px; margin-top: 4px;">
+          <select id="egovCategorySelect" class="form-select" style="width: 145px;" onchange="searchEgovComponents()">
+            <option value="">전체 분류 (253)</option>
+            <option value="uat">인증/로그인 (uat)</option>
+            <option value="sec">보안/권한관리 (sec)</option>
+            <option value="cop">협업/게시판 (cop)</option>
+            <option value="sym">시스템/공통코드 (sym)</option>
+            <option value="uss">사용자지원/설문 (uss)</option>
+            <option value="sts">통계/리포팅 (sts)</option>
+            <option value="cmm">공통기반/파일 (cmm)</option>
+            <option value="utl">요소기술/유틸 (utl)</option>
+          </select>
+          <input type="text" id="egovSearchInput" placeholder="예: 게시판, 로그인, 권한, 공통코드, 파일, cop/bbs" onkeydown="if(event.key==='Enter') searchEgovComponents()" style="flex: 1;" />
+          <button class="btn btn-secondary" onclick="searchEgovComponents()">🔍 검색</button>
+        </div>
+
+        <div id="egovComponentList" style="display: flex; flex-direction: column; gap: 8px; max-height: 310px; overflow-y: auto; margin-top: 4px;"></div>
+      </div>
+
+      <!-- 3. MOIS 47 Secure Coding & Standard Architecture Auditor -->
+      <div class="section-card" style="border-color: rgba(245, 158, 11, 0.45);">
+        <div class="section-header">
+          <span class="section-title">🛡️ 행안부 시큐어코딩(47개 항목) & 표준 감사</span>
+          <span class="badge-tag" style="background:rgba(245,158,11,0.18);color:#fbbf24;">MOIS 보안가이드</span>
+        </div>
+        <div style="font-size: 12px; color: var(--text-sub);">
+          MyBatis <code>${}</code> SQL 삽입, JSP XSS, 하드코딩된 암호키, 취약 해시(MD5/SHA1), <code>EgovAbstractServiceImpl</code> 표준 상속 여부를 자동 검사합니다.
+        </div>
+        <div style="display: flex; gap: 6px;">
+          <input type="text" id="egovAuditPath" placeholder="검사할 폴더/파일 경로 (비워두면 egov-generated 전체 검사)" style="flex: 1;" />
+          <button class="btn" style="background: #f59e0b; color: #1c1917;" onclick="runEgovSecurityAudit()">🛡️ 보안·표준 진단</button>
+        </div>
+        <div id="egovAuditResultBox" class="tool-result" style="display: none; max-height: 220px;"></div>
       </div>
     </div>
   </div>
@@ -986,6 +1089,7 @@
         pane.classList.toggle('active', pane.id === `tab-${tabId}`);
       });
 
+      if (tabId === 'egov') searchEgovComponents();
       if (tabId === 'services') refreshRecipes();
       if (tabId === 'timeline') refreshCheckpoints();
       if (tabId === 'settings') refreshMcp();
@@ -1018,7 +1122,69 @@
           if (msg.mcpServers) renderMcpServers(msg.mcpServers);
           if (msg.checkpoints) renderCheckpoints(msg.checkpoints);
           if (msg.activeEditor !== undefined) updateActiveEditorBadge(msg.activeEditor);
+          if (msg.egovCatalog) renderEgovComponents(msg.egovCatalog);
           break;
+
+        case 'egovComponentsLoaded':
+          renderEgovComponents(msg.result);
+          break;
+
+        case 'egovCrudScaffolded': {
+          const box = document.getElementById('egovCrudResultBox');
+          if (box && msg.result) {
+            box.style.display = 'block';
+            const filesHtml = (msg.result.generatedFiles || []).map(f =>
+              `<div style="display:flex;justify-content:space-between;align-items:center;margin:3px 0;">
+                 <span>✔ ${escapeHtml(f)}</span>
+                 <button class="code-action-btn" onclick="openWorkspaceFile('${escapeHtml(f)}')">📂 열기</button>
+               </div>`
+            ).join('');
+            box.innerHTML = `<div style="font-weight:700;color:#34d399;margin-bottom:6px;">🏛️ [${escapeHtml(msg.result.koreanTitle)}] 전자정부 표준 9종 파일 생성 완료!</div>${filesHtml}`;
+          }
+          break;
+        }
+
+        case 'egovComponentImported': {
+          const box = document.getElementById('egovCrudResultBox');
+          if (box && msg.result) {
+            box.style.display = 'block';
+            const filesHtml = (msg.result.copiedFiles || []).slice(0, 12).map(f =>
+              `<div style="display:flex;justify-content:space-between;align-items:center;margin:3px 0;">
+                 <span>📦 ${escapeHtml(f)}</span>
+                 <button class="code-action-btn" onclick="openWorkspaceFile('${escapeHtml(f)}')">📂 열기</button>
+               </div>`
+            ).join('');
+            box.innerHTML = `<div style="font-weight:700;color:#38bdf8;margin-bottom:6px;">📦 [${escapeHtml(msg.result.component.title)}] 소스 ${msg.result.copiedCount}개 파일 프로젝트 이식 완료!</div>${filesHtml}`;
+          }
+          break;
+        }
+
+        case 'egovAuditCompleted': {
+          const box = document.getElementById('egovAuditResultBox');
+          if (box && msg.result) {
+            box.style.display = 'block';
+            const r = msg.result;
+            const findingsHtml = (r.findings || []).map(f =>
+              `<div style="border-top:1px solid #1e293b;padding-top:5px;margin-top:5px;">
+                 <div style="display:flex;justify-content:space-between;align-items:center;">
+                   <strong style="color:${f.severity === 'CRITICAL' ? '#f87171' : '#fbbf24'};">[${escapeHtml(f.severity)}] ${escapeHtml(f.ruleId)}</strong>
+                   <button class="code-action-btn" onclick="openWorkspaceFile('${escapeHtml(f.file)}')">📂 ${escapeHtml(f.file)}:${f.line}</button>
+                 </div>
+                 <div style="color:#cbd5e1;margin-top:2px;">${escapeHtml(f.message)}</div>
+               </div>`
+            ).join('');
+            box.innerHTML = `
+              <div style="font-weight:800;font-size:12.5px;color:${r.score >= 90 ? '#34d399' : '#fbbf24'};">
+                🛡️ 종합 보안·표준 점수: ${r.score}/100점 (${escapeHtml(r.grade)})
+              </div>
+              <div style="color:#94a3b8;margin-top:2px;">
+                검사 파일: ${r.scannedFiles}개 | CRITICAL: ${r.summary.critical}건 | WARNING: ${r.summary.warning}건 | 권고: ${r.summary.recommendation}건
+              </div>
+              ${findingsHtml || '<div style="color:#34d399;margin-top:6px;">✅ 발견된 시큐어코딩 취약점 또는 표준 위반 사항이 없습니다!</div>'}
+            `;
+          }
+          break;
+        }
 
         case 'activeEditorUpdated':
           updateActiveEditorBadge(msg.activeEditor);
@@ -1559,6 +1725,82 @@
 
     function openMultiBufferView() {
       vscode.postMessage({ type: 'openMultiBuffer' });
+    }
+
+    // ─── eGovFrame 4.x & 253 Common Components Studio Logic ───
+    function searchEgovComponents() {
+      const q = (document.getElementById('egovSearchInput') && document.getElementById('egovSearchInput').value) || '';
+      const cat = (document.getElementById('egovCategorySelect') && document.getElementById('egovCategorySelect').value) || '';
+      vscode.postMessage({ type: 'egovSearchComponents', query: q, category: cat });
+    }
+
+    function triggerEgovScaffold() {
+      const options = {
+        domainName: document.getElementById('egovDomainName').value.trim() || 'Asset',
+        koreanTitle: document.getElementById('egovKoreanTitle').value.trim() || '공공자산관리',
+        subPackage: document.getElementById('egovSubPackage').value.trim() || 'asset',
+        tableName: document.getElementById('egovTableName').value.trim() || 'COMTN_ASSET',
+        columns: document.getElementById('egovColumns').value.trim()
+      };
+      vscode.postMessage({ type: 'egovScaffoldCrud', options });
+    }
+
+    function importEgovComponent(pkgOrId) {
+      vscode.postMessage({ type: 'egovImportComponent', pkgOrId, targetDir: 'egov-imported' });
+    }
+
+    function runEgovSecurityAudit() {
+      const targetPath = (document.getElementById('egovAuditPath') && document.getElementById('egovAuditPath').value.trim()) || '';
+      vscode.postMessage({ type: 'egovRunAudit', targetPath });
+    }
+
+    function renderEgovComponents(payload) {
+      if (!payload) return;
+      const badge = document.getElementById('egovStatsBadge');
+      if (badge && payload.stats) {
+        badge.innerText = `패키지 ${payload.stats.totalComponents}개 · 서비스 ${payload.stats.totalServices}개 · SQL ${payload.stats.totalSqlXmls}개`;
+      }
+      const list = document.getElementById('egovComponentList');
+      if (!list) return;
+      list.innerHTML = '';
+
+      const items = payload.results || [];
+      if (items.length === 0) {
+        list.innerHTML = '<div style="color:var(--text-muted);padding:8px;">검색 조건에 맞는 전자정부 공통컴포넌트가 없습니다.</div>';
+        return;
+      }
+
+      items.slice(0, 30).forEach(comp => {
+        const div = document.createElement('div');
+        div.className = 'section-card';
+        div.style.background = 'var(--bg-panel)';
+        div.style.padding = '9px 11px';
+
+        const firstFile = (comp.controllers && comp.controllers[0] && comp.controllers[0].path)
+          || (comp.services && comp.services[0] && comp.services[0].path)
+          || '';
+
+        const openSrcBtn = firstFile
+          ? `<button class="btn btn-secondary" style="font-size:11px;padding:3px 8px;" onclick="openWorkspaceFile('${escapeHtml(firstFile)}')">📂 원본 소스 열기</button>`
+          : '';
+
+        div.innerHTML = `
+          <div class="section-header">
+            <span style="font-weight:800;color:#fff;font-size:12.5px;">🏛️ ${escapeHtml(comp.title)}</span>
+            <span class="badge-tag">${escapeHtml(comp.id)}</span>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-sub);">${escapeHtml(comp.desc)}</div>
+          <div style="font-family:Consolas,monospace;font-size:11px;color:var(--primary);">
+            📦 ${escapeHtml(comp.javaPackage)} (Controller ${comp.controllers.length} · Service ${comp.services.length} · SQL ${comp.sqlXmls.length})
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:5px;margin-top:4px;flex-wrap:wrap;">
+            ${openSrcBtn}
+            <button class="btn btn-secondary" style="font-size:11px;padding:3px 8px;" onclick="importEgovComponent('${escapeHtml(comp.pkg)}')">📥 내 프로젝트로 이식</button>
+            <button class="btn" style="font-size:11px;padding:3px 8px;" onclick="sendQuickPrompt('@egov 전자정부 공통컴포넌트 [${escapeHtml(comp.id)}: ${escapeHtml(comp.title)}] (${escapeHtml(comp.javaPackage)})를 내 프로젝트 요구사항에 맞게 분석하고 커스터마이징 코드를 작성해줘')">🤖 AI 커스터마이징</button>
+          </div>
+        `;
+        list.appendChild(div);
+      });
     }
   </script>
 </body>

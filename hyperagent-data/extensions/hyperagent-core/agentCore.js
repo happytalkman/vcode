@@ -4,6 +4,7 @@ const cp = require('child_process');
 const shadowGit = require('./shadowGit');
 const mcpHub = require('./mcpHub');
 const terminalSandbox = require('./terminalSandbox');
+const { EgovEngine } = require('./egovEngine');
 
 let vscode = null;
 try {
@@ -74,9 +75,9 @@ const OPENROUTER_MODELS = [
 ];
 
 const SUBAGENT_ROLES = {
-    architect: 'You are the Principal Software Architect Sub-Agent. Analyze structure, dependencies, interfaces, and edge cases. Produce a crisp, actionable technical specification.',
-    coder: 'You are the Senior Implementation Engineer Sub-Agent. Focus on writing clean, modular, bug-free production code and applying precise file edits.',
-    reviewer: 'You are the Security & Code Quality Auditor Sub-Agent. Inspect changes for vulnerabilities, race conditions, path traversal, and performance bottlenecks.',
+    architect: 'You are the Principal Software Architect Sub-Agent (including eGovFrame 4.x Standard Architecture). Analyze structure, dependencies, interfaces, and edge cases. Produce a crisp, actionable technical specification.',
+    coder: 'You are the Senior Implementation Engineer Sub-Agent. Focus on writing clean, modular, bug-free production code (including eGovFrame Controller/Service/ServiceImpl/Mapper/VO/MyBatis XML) and applying precise file edits.',
+    reviewer: 'You are the Security & Code Quality Auditor Sub-Agent (including MOIS 행정안전부 47 Secure Coding & eGovFrame Compliance). Inspect changes for SQL Injection (${} in MyBatis), XSS, path traversal, and standard inheritance.',
     tester: 'You are the QA Verification Sub-Agent. Design and execute deterministic unit/integration tests and verify zero regressions.'
 };
 
@@ -222,9 +223,71 @@ const TOOLS_SCHEMA = [
             parameters: {
                 type: 'object',
                 properties: {
-                    command: { type: 'string', description: 'Command to run (e.g., npm test, git status, dir).' }
+                    command: { type: 'string', description: 'Command to run (e.g., npm test, mvn compile, git status).' }
                 },
                 required: ['command']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'egov_search_component',
+            description: '전자정부 표준프레임워크(eGovFrame) 253개 공통컴포넌트(로그인, 권한관리, 통합게시판, 공통코드, 파일업로드, 메뉴, 로그, 통계 등)를 검색하고 실제 Java/Mapper/JSP 소스 경로를 반환합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    query: { type: 'string', description: '검색 키워드 (예: 게시판, 로그인, 권한, 공통코드, cop/bbs, uat/uia 등)' },
+                    category: { type: 'string', description: '선택 분류 필터 (uat, sec, cop, sym, uss, sts, cmm, utl)' }
+                }
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'egov_scaffold_crud',
+            description: '전자정부 표준프레임워크 4.x 규격의 풀스택 CRUD 9종 파일(DefaultVO, VO, Service, ServiceImpl, Mapper, Controller, MyBatis SQL XML, DDL.sql, List.jsp)을 한 번에 자동 생성합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    domain_name: { type: 'string', description: '영문 도메인명 (PascalCase, 예: Asset, Notice, Equipment)' },
+                    korean_title: { type: 'string', description: '한글 업무명 (예: 자산관리, 공지사항관리)' },
+                    base_package: { type: 'string', description: '기본 패키지명 (기본값: egovframework.let)' },
+                    sub_package: { type: 'string', description: '하위 패키지명 (예: asset, notice)' },
+                    table_name: { type: 'string', description: 'DB 테이블명 (예: COMTN_ASSET)' },
+                    columns: { type: 'string', description: '컬럼 정의 문자열 (예: "assetId:String:자산ID, assetNm:String:자산명, assetPrice:int:단가, useAt:String:사용여부")' },
+                    output_dir: { type: 'string', description: '생성될 상대 디렉토리 경로 (기본값: egov-generated/<sub_package>)' }
+                },
+                required: ['domain_name', 'korean_title']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'egov_import_component',
+            description: 'eGovFramework/egovframe-common-components 저장소의 실제 공통컴포넌트 소스코드(Controller, Service, ServiceImpl, Mapper, VO, SQL XML)를 현재 프로젝트로 복사(이식)합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    pkg_or_id: { type: 'string', description: '공통컴포넌트 패키지 경로 또는 ID (예: cop/bbs, uat/uia, sym/ccm/cca, COM-COP-BBS)' },
+                    target_dir: { type: 'string', description: '복사할 대상 폴더 경로 (기본값: egov-imported)' }
+                },
+                required: ['pkg_or_id']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'egov_security_audit',
+            description: '행정안전부(MOIS) SW 개발보안(시큐어코딩 47개 항목: MyBatis ${} SQL 삽입, XSS, 하드코딩 암호키, 취약 해시 등) 및 전자정부 표준 아키텍처(EgovAbstractServiceImpl 상속 등) 준수 여부를 자동 감사하고 점수를 산출합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    target_path: { type: 'string', description: '검사할 파일 또는 폴더 상대 경로 (비워두면 egov-generated 또는 워크스페이스 전체 스캔)' }
+                }
             }
         }
     }
@@ -248,6 +311,10 @@ class HyperAgentCore {
     setWorkspace(root) {
         this.workspaceRoot = root;
         mcpHub.loadConfig(root);
+        this.egovEngine = new EgovEngine(root, {
+            recordFileBeforeEdit: (rel) => shadowGit.recordFileBeforeEdit(root, rel),
+            createCheckpoint: (desc) => shadowGit.createCheckpoint(root, desc)
+        });
     }
 
     setApiKey(key) {
@@ -558,7 +625,7 @@ class HyperAgentCore {
                 const full = path.join(dir, entry.name);
                 if (entry.isDirectory()) {
                     walk(full, depth + 1);
-                } else if (/\.(js|cjs|mjs|ts|tsx|json|md|html|css|ps1|bat|py)$/i.test(entry.name)) {
+                } else if (/\.(js|cjs|mjs|ts|tsx|json|md|html|css|ps1|bat|py|java|xml|jsp|sql|properties)$/i.test(entry.name)) {
                     try {
                         const stat = fs.statSync(full);
                         if (stat.size > 512 * 1024) continue;
@@ -582,8 +649,12 @@ class HyperAgentCore {
 
     async executeTool(name, args = {}) {
         // Enforce Plan Mode write guardrails
-        if (this.mode === 'Plan Mode' && ['write_file', 'edit_file', 'multi_edit_file'].includes(name)) {
+        if (this.mode === 'Plan Mode' && ['write_file', 'edit_file', 'multi_edit_file', 'egov_scaffold_crud', 'egov_import_component'].includes(name)) {
             return `Blocked by Plan Mode: File modification tool [${name}] is disabled in Plan Mode. Switch to Act Mode to modify files.`;
+        }
+
+        if (!this.egovEngine && this.workspaceRoot) {
+            this.setWorkspace(this.workspaceRoot);
         }
 
         const resolveSafePath = (p) => terminalSandbox.validateWorkspacePath(this.workspaceRoot, p || '.');
@@ -734,6 +805,53 @@ class HyperAgentCore {
                 });
             }
 
+            case 'egov_search_component': {
+                const res = this.egovEngine.searchComponents(args.query || '', args.category || '');
+                const topItems = res.results.slice(0, 15).map(c =>
+                    `• [${c.id}] ${c.title} (${c.javaPackage}) - ${c.desc}\n` +
+                    `  Controllers: ${c.controllers.map(x => x.path).join(', ') || 'N/A'}\n` +
+                    `  Services: ${c.services.slice(0, 3).map(x => x.path).join(', ') || 'N/A'}\n` +
+                    `  SQL XMLs: ${c.sqlXmls.slice(0, 3).map(x => x.path).join(', ') || 'N/A'}`
+                ).join('\n');
+                return `[eGovFrame 253 공통컴포넌트 검색 결과: 총 ${res.totalMatched}건 매칭 (전체 패키지 ${res.stats.totalComponents}개 / 컨트롤러 ${res.stats.totalControllers}개 / 서비스 ${res.stats.totalServices}개 / SQL ${res.stats.totalSqlXmls}개)]\n${topItems || '조건에 맞는 공통컴포넌트가 없습니다.'}`;
+            }
+
+            case 'egov_scaffold_crud': {
+                const res = this.egovEngine.scaffoldCrud({
+                    domainName: args.domain_name || 'Sample',
+                    koreanTitle: args.korean_title || '샘플관리',
+                    basePackage: args.base_package || 'egovframework.let',
+                    subPackage: args.sub_package || '',
+                    tableName: args.table_name || '',
+                    columns: args.columns || '',
+                    outputDir: args.output_dir || ''
+                });
+                return `Successfully generated ${res.generatedCount} eGovFrame 4.x Standard CRUD files for [${res.koreanTitle} (${res.domainName})] in package [${res.fullPackage}]:\n` +
+                    res.generatedFiles.map(f => `- ${f}`).join('\n');
+            }
+
+            case 'egov_import_component': {
+                try {
+                    const res = this.egovEngine.importComponent(args.pkg_or_id, args.target_dir || 'egov-imported');
+                    return `Successfully imported ${res.copiedCount} source files from eGovFrame component [${res.component.id}: ${res.component.title}]:\n` +
+                        res.copiedFiles.map(f => `- ${f}`).join('\n');
+                } catch (err) {
+                    return `Error importing eGovFrame component: ${err.message}`;
+                }
+            }
+
+            case 'egov_security_audit': {
+                const res = this.egovEngine.auditStandardAndSecurity(args.target_path || '');
+                const findingLines = res.findings.slice(0, 25).map(f =>
+                    `[${f.severity}] ${f.ruleId} | ${f.file}:${f.line}\n  코드: ${f.snippet}\n  권고: ${f.message}`
+                ).join('\n');
+                return `[행정안전부 시큐어코딩 & 전자정부 표준 준수 감사 리포트]\n` +
+                    `- 검사 대상: ${res.scannedPath} (파일 ${res.scannedFiles}개)\n` +
+                    `- 종합 점수: ${res.score}/100점 (${res.grade})\n` +
+                    `- 위반 요약: CRITICAL ${res.summary.critical}건, WARNING ${res.summary.warning}건, RECOMMENDATION ${res.summary.recommendation}건\n` +
+                    (findingLines ? `\n상세 내역:\n${findingLines}` : '\n✅ 발견된 보안 취약점이나 표준 아키텍처 위반 사항이 없습니다.');
+            }
+
             default:
                 if (name.startsWith('mcp_')) {
                     return await mcpHub.executeMcpTool(this.workspaceRoot, name, args);
@@ -810,6 +928,21 @@ class HyperAgentCore {
             contextBlocks.push(`<context type="@memory">\n${mem}\n</context>`);
         }
 
+        if (/@egov\b/i.test(userPrompt) || /전자정부|egov|공통컴포넌트|시큐어코딩/i.test(userPrompt)) {
+            if (!this.egovEngine && this.workspaceRoot) this.setWorkspace(this.workspaceRoot);
+            if (this.egovEngine) {
+                const idx = this.egovEngine.buildOrLoadIndex();
+                contextBlocks.push(
+                    `<context type="@egov">\n` +
+                    `전자정부 표준프레임워크(eGovFrame 4.x) 엔진 활성 상태:\n` +
+                    `- 인덱싱된 공통컴포넌트 패키지: ${idx.stats.totalComponents}개 (컨트롤러 ${idx.stats.totalControllers}개, 서비스 ${idx.stats.totalServices}개, Mapper/DAO ${idx.stats.totalMappers}개, SQL XML ${idx.stats.totalSqlXmls}개, JSP ${idx.stats.totalJsps}개)\n` +
+                    `- 사용 가능한 전용 도구: egov_search_component(253개 공통컴포넌트 검색), egov_scaffold_crud(표준 CRUD 9종 자동 생성), egov_import_component(실제 공통컴포넌트 프로젝트 이식), egov_security_audit(행안부 시큐어코딩 & 표준 준수 감사)\n` +
+                    `- 표준 아키텍처 규칙: Controller(@Controller, PaginationInfo) -> Service(Egov*Service) -> ServiceImpl(@Service, extends EgovAbstractServiceImpl, @Resource) -> Mapper(@Mapper) -> VO/DefaultVO -> MyBatis SQL XML(#{param} 바인딩 필수)\n` +
+                    `</context>`
+                );
+            }
+        }
+
         const fileMentionRegex = /@file:([^\s]+)/gi;
         let match;
         while ((match = fileMentionRegex.exec(userPrompt)) !== null) {
@@ -836,18 +969,22 @@ class HyperAgentCore {
 
     getSystemPrompt() {
         const isPlan = this.mode === 'Plan Mode';
-        return `You are HyperAgent, an autonomous AI coding engineering assistant built into an Electron IDE.
+        return `You are HyperAgent, an autonomous AI coding engineering assistant & eGovFrame 4.x (전자정부 표준프레임워크) Specialist built into an Electron IDE.
 Workspace Directory: ${this.workspaceRoot}
 Current Operational Mode: ${this.mode}
 
 Directives:
-1. ${isPlan ? 'PLAN MODE: Do NOT edit files. Formulate a comprehensive step-by-step implementation plan.' : 'ACT MODE: You have full authority to inspect, create, edit files (write_file, edit_file, multi_edit_file), and execute terminal commands (run_terminal_command) to accomplish the user coding request.'}
-2. Always inspect files first (using read_file, list_directory, or grep_search) to understand context before applying changes.
-3. When the user asks you to write, create, or modify code in Act Mode, actively call write_file or edit_file to write the real code to disk!
-4. AUTONOMOUS RE-ACT & SELF-HEALING (FR-AG-01):
+1. ${isPlan ? 'PLAN MODE: Do NOT edit files. Formulate a comprehensive step-by-step implementation plan.' : 'ACT MODE: You have full authority to inspect, create, edit files (write_file, edit_file, multi_edit_file, egov_scaffold_crud, egov_import_component), and execute terminal commands (run_terminal_command) to accomplish the user coding request.'}
+2. Always inspect files first (using read_file, list_directory, grep_search, or egov_search_component) to understand context before applying changes.
+3. When the user asks you to write, create, or modify code in Act Mode, actively call write_file, edit_file, or egov_scaffold_crud to write the real code to disk!
+4. eGovFrame 4.x (전자정부 표준프레임워크) & MOIS Secure Coding Specialist:
+   - You have direct access to the official 253 Common Components repository (egovframe-common-components) via egov_search_component and egov_import_component.
+   - For eGovFrame CRUD requests, use egov_scaffold_crud to generate full-stack 9-file packages (DefaultVO, VO, Service, ServiceImpl extending EgovAbstractServiceImpl, @Mapper, Controller with PaginationInfo, MyBatis SQL XML with #{param} binding, DDL, JSP).
+   - Enforce MOIS (행정안전부) 47 Secure Coding rules (prevent SQL Injection by using #{param} instead of \${param}, prevent XSS with <c:out>, use SLF4J Logger instead of printStackTrace) and verify via egov_security_audit.
+5. AUTONOMOUS RE-ACT & SELF-HEALING (FR-AG-01):
    - When a command fails, a tool produces an error, or LSP Diagnostics report a syntax/type issue, analyze the error output carefully.
    - Reason about the root cause and autonomously attempt alternative fixes up to 5 times.
-5. MULTI-AGENT SWARM & MODEL CONTEXT PROTOCOL (MCP):
+6. MULTI-AGENT SWARM & MODEL CONTEXT PROTOCOL (MCP):
    - You can spawn specialized Sub-Agents via delegate_subagent (architect, coder, reviewer, tester) for complex tasks.
    - External MCP tools (mcp_*) including persistent Knowledge Graph memory (mcp_memory_store, mcp_memory_query) are available.
 `;
@@ -1055,7 +1192,7 @@ Directives:
                     bodyPayload.tools = this.getAllTools();
                 } else {
                     bodyPayload.tools = this.getAllTools().filter(t =>
-                        !['write_file', 'edit_file', 'multi_edit_file', 'run_terminal_command'].includes(t.function.name)
+                        !['write_file', 'edit_file', 'multi_edit_file', 'run_terminal_command', 'egov_scaffold_crud', 'egov_import_component'].includes(t.function.name)
                     );
                 }
 

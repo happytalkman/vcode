@@ -1,0 +1,13 @@
+{
+  "id": "egov-common-component-integrate",
+  "title": "📦 [전자정부] 253개 공통컴포넌트 검색 및 맞춤 이식",
+  "description": "eGovFramework/egovframe-common-components 저장소의 253개 공통컴포넌트(로그인, 권한, 게시판, 공통코드, 파일관리 등)를 검색하고 현재 프로젝트로 이식합니다.",
+  "category": "eGovFrame",
+  "steps": [
+    {
+      "name": "공통컴포넌트 카탈로그 검색 및 이식 가이드",
+      "action": "ai_prompt",
+      "prompt": "@egov egov_search_component 도구를 사용하여 전자정부 253개 공통컴포넌트 중 핵심 컴포넌트(로그인 uat/uia, 권한관리 sec/ram, 통합게시판 cop/bbs, 공통코드 sym/ccm/cca) 현황을 조회하고 프로젝트 연동 및 커스터마이징 방법을 안내해줘."
+    }
+  ]
+}

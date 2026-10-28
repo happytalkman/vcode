@@ -95,7 +95,8 @@ class HyperAgentChatViewProvider {
 			checkpoints: shadowGit.getHistory(rootPath),
 			recipes: initialRecipes,
 			mcpServers: initialMcpServers,
-			activeEditor: getActiveEditorSummary()
+			activeEditor: getActiveEditorSummary(),
+			egovCatalog: agentInstance.egovEngine ? agentInstance.egovEngine.searchComponents('', '') : null
 		});
 
 		this._context.subscriptions.push(
@@ -331,6 +332,62 @@ class HyperAgentChatViewProvider {
 				case 'loadCheckpoints': {
 					const checkpoints = shadowGit.getHistory(rootPath);
 					webviewView.webview.postMessage({ type: 'checkpointsLoaded', checkpoints });
+					break;
+				}
+
+				case 'egovSearchComponents': {
+					if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
+					const result = agentInstance.egovEngine.searchComponents(data.query || '', data.category || '');
+					webviewView.webview.postMessage({ type: 'egovComponentsLoaded', result });
+					break;
+				}
+
+				case 'egovScaffoldCrud': {
+					if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
+					try {
+						const res = agentInstance.egovEngine.scaffoldCrud(data.options || {});
+						webviewView.webview.postMessage({ type: 'egovCrudScaffolded', result: res });
+						webviewView.webview.postMessage({ type: 'checkpointsLoaded', checkpoints: shadowGit.getHistory(rootPath) });
+						vscode.window.showInformationMessage(`🏛️ [전자정부 표준 CRUD] ${res.koreanTitle} (${res.domainName}) 9종 파일 생성 완료!`);
+						const controllerRel = res.generatedFiles.find(f => f.endsWith('Controller.java')) || res.generatedFiles[0];
+						if (controllerRel) {
+							const abs = path.resolve(rootPath, controllerRel);
+							if (fs.existsSync(abs)) {
+								const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(abs));
+								await vscode.window.showTextDocument(doc, { preview: false });
+							}
+						}
+					} catch (err) {
+						vscode.window.showErrorMessage(`전자정부 CRUD 생성 실패: ${err.message}`);
+					}
+					break;
+				}
+
+				case 'egovImportComponent': {
+					if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
+					try {
+						const res = agentInstance.egovEngine.importComponent(data.pkgOrId, data.targetDir || 'egov-imported');
+						webviewView.webview.postMessage({ type: 'egovComponentImported', result: res });
+						webviewView.webview.postMessage({ type: 'checkpointsLoaded', checkpoints: shadowGit.getHistory(rootPath) });
+						vscode.window.showInformationMessage(`📦 [${res.component.title}] 공통컴포넌트 소스 ${res.copiedCount}개 파일 프로젝트 이식 완료!`);
+						if (res.copiedFiles.length > 0) {
+							const abs = path.resolve(rootPath, res.copiedFiles[0]);
+							if (fs.existsSync(abs)) {
+								const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(abs));
+								await vscode.window.showTextDocument(doc, { preview: false });
+							}
+						}
+					} catch (err) {
+						vscode.window.showErrorMessage(`공통컴포넌트 이식 실패: ${err.message}`);
+					}
+					break;
+				}
+
+				case 'egovRunAudit': {
+					if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
+					const res = agentInstance.egovEngine.auditStandardAndSecurity(data.targetPath || '');
+					webviewView.webview.postMessage({ type: 'egovAuditCompleted', result: res });
+					vscode.window.showInformationMessage(`🛡️ 행안부 시큐어코딩 & 전자정부 표준 감사 완료: ${res.score}점 (${res.grade})`);
 					break;
 				}
 

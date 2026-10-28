@@ -1,0 +1,13 @@
+{
+  "id": "egov-crud-scaffold",
+  "title": "🏛️ [전자정부] 표준 풀스택 CRUD 9종 자동 생성",
+  "description": "전자정부 표준프레임워크 4.x 아키텍처(Controller, Service, ServiceImpl, Mapper, VO, DefaultVO, MyBatis SQL XML, DDL, JSP)를 한 번에 생성합니다.",
+  "category": "eGovFrame",
+  "steps": [
+    {
+      "name": "전자정부 표준 CRUD 스캐폴딩 실행",
+      "action": "ai_prompt",
+      "prompt": "@egov egov_scaffold_crud 도구를 호출하여 전자정부 표준프레임워크 4.x 규격의 풀스택 CRUD 9종 파일(DefaultVO, VO, Service, ServiceImpl, Mapper, Controller, SQL Mapper XML, DDL, JSP)을 생성하고 생성된 파일 목록과 주요 아키텍처 구성을 설명해줘."
+    }
+  ]
+}

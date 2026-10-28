@@ -1,0 +1,13 @@
+{
+  "id": "egov-mybatis-sql-optimizer",
+  "title": "🗄️ [전자정부] MyBatis SQL Mapper 최적화 & 시큐어 바인딩 변환",
+  "description": "전자정부 표준 Mapper XML의 동적 쿼리, PaginationInfo 페이징 처리, 인덱스 친화적 쿼리 튜닝 및 #{param} 시큐어 바인딩을 자동 점검합니다.",
+  "category": "eGovFrame",
+  "steps": [
+    {
+      "name": "MyBatis Mapper XML 정밀 분석 및 튜닝",
+      "action": "ai_prompt",
+      "prompt": "@egov @editor 현재 프로젝트의 MyBatis SQL Mapper XML 또는 DAO 코드를 분석하여 전자정부 표준 egovMap/ResultMap 매핑, PaginationInfo 페이징 쿼리(recordCountPerPage, firstIndex), SQL Injection 방지 #{param} 바인딩으로 최적화해줘."
+    }
+  ]
+}

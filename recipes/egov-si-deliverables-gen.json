@@ -1,0 +1,13 @@
+{
+  "id": "egov-si-deliverables-gen",
+  "title": "📄 [전자정부] 공공 SI 표준 산출물(프로그램목록·테이블정의서·API명세서) 생성",
+  "description": "작성된 전자정부 Controller, Service, VO, DDL 소스코드를 분석하여 공공 정보화 사업 감리용 표준 산출물(마크다운/표)을 자동 생성합니다.",
+  "category": "eGovFrame",
+  "steps": [
+    {
+      "name": "공공 SI 감리 표준 산출물 자동 추출",
+      "action": "ai_prompt",
+      "prompt": "@egov @editor 현재 워크스페이스의 전자정부 프레임워크 코드(Controller, Service, VO, SQL XML, DDL)를 분석하여 공공 SI 표준 산출물 양식인 1) 프로그램 목록 및 상세설계서, 2) 테이블 정의서, 3) 인터페이스(URL/파라미터) 명세서를 마크다운 표 형태로 상세히 생성해줘."
+    }
+  ]
+}

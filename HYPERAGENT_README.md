@@ -60,3 +60,4 @@ HyperAgent IDE 2.0은 VSCodium 코어 위에서 동작하는 **`hyperagent-core`
 | **9** | `storage.json` No-BOM 복구, 런처 스크립트 고도화, 바탕화면 실행 아이콘 생성 | `Launch-HyperAgent-IDE.bat`, `launch-ide.bat` | ✅ 완료 |
 | **10** | 9대 핵심 서브시스템 End-to-End 자동화 검증 스위트 작성 및 100% 통과 확인 | `test-hyperagent-full.cjs` | ✅ 완료 |
 | **11** | 한글 PRD v2.0 및 README 전체 작성, GitHub(`happytalkman/vcode`) 커밋·푸시 | `PRD.md`, `README.md`, `HYPERAGENT_README.md` | ✅ 완료 |
+| **12** | 전자정부 표준프레임워크(eGovFrame 4.x) & 253개 공통컴포넌트 AI 코딩 엔진 전면 통합 (클론·인덱싱·CRUD 9종 생성·컴포넌트 이식·행안부 시큐어코딩 감사·전용 UI 탭·10/10 테스트 통과) | `egovEngine.js`, `egovCatalogIndex.json`, `agentCore.js`, `extension.js`, `webview/index.html`, `recipes/egov-*.json` | ✅ 완료 |

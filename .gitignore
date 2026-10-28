@@ -38,5 +38,6 @@ hyperagent-data/user-data/
 hyperagent-data/extensions/*
 !hyperagent-data/extensions/hyperagent-core/
 !hyperagent-data/extensions/hyperagent-core/**
+egovframe-common-components/
 *.tmp
 *.tmp.js
