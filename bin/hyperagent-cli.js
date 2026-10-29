@@ -194,6 +194,77 @@ async function main() {
         return;
     }
 
+    // Handle --egov-repos flag (Official 24-Repository Ecosystem Registry)
+    const reposIndex = args.indexOf('--egov-repos');
+    if (reposIndex !== -1) {
+        const query = (args[reposIndex + 1] && !args[reposIndex + 1].startsWith('--')) ? args[reposIndex + 1] : '';
+        const out = await agent.executeTool('egov_list_official_repos', { query });
+        console.log(colors.cyan(`\n🌐 [eGovFramework 24 Official GitHub Repositories]`));
+        console.log(out);
+        return;
+    }
+
+    // Handle --egov-init flag (1-Click Official Repo Starter Initializr)
+    const initIndex = args.indexOf('--egov-init');
+    if (initIndex !== -1) {
+        const spec = args[initIndex + 1] || 'egovframe-template-simple-react:Welfare:대민복지포털';
+        const [repoName = 'egovframe-template-simple-react', domainName = 'Welfare', koreanTitle = '대민복지포털', shallow = 'false'] = spec.split(':');
+        const out = await agent.executeTool('egov_init_official_repo', {
+            repo_name: repoName,
+            domain_name: domainName,
+            korean_title: koreanTitle,
+            shallow_clone: shallow === 'true'
+        });
+        console.log(colors.cyan(`\n🚀 [Official Repository Starter Initializr]`));
+        console.log(colors.green(out));
+        return;
+    }
+
+    // Handle --browser-open flag (Vercel agent-browser Automation)
+    const bOpenIndex = args.indexOf('--browser-open');
+    if (bOpenIndex !== -1) {
+        const url = (args[bOpenIndex + 1] && !args[bOpenIndex + 1].startsWith('--')) ? args[bOpenIndex + 1] : 'egov://welfare';
+        const out = await agent.executeTool('browser_open', { url });
+        console.log(colors.cyan(`\n🌐 [Vercel agent-browser Open]`));
+        console.log(out);
+        return;
+    }
+
+    // Handle --browser-snapshot flag
+    const bSnapIndex = args.indexOf('--browser-snapshot');
+    if (bSnapIndex !== -1) {
+        const out = await agent.executeTool('browser_snapshot', {});
+        console.log(colors.cyan(`\n📸 [Vercel agent-browser Accessibility Snapshot]`));
+        console.log(out);
+        return;
+    }
+
+    // Handle --browser-test flag (eGov E2E Automated Verification)
+    const bTestIndex = args.indexOf('--browser-test');
+    if (bTestIndex !== -1) {
+        const scenario = (args[bTestIndex + 1] && !args[bTestIndex + 1].startsWith('--')) ? args[bTestIndex + 1] : 'welfare';
+        const { getAgentBrowser } = require('../hyperagent-data/extensions/hyperagent-core/agentBrowser');
+        const browser = getAgentBrowser(workspaceRoot);
+        const res = await browser.runEgovVerification(scenario);
+        console.log(colors.cyan(`\n🧪 [Vercel agent-browser eGovFramework E2E Verification]`));
+        console.log(colors.green(`Status: ${res.status.toUpperCase()} | Verified: ${res.verified} | Scenario: ${res.scenario}`));
+        console.log(colors.dim(`Final Page: ${res.finalTitle}`));
+        console.log(colors.yellow(`Execution Steps:`));
+        res.executionLog.forEach(l => console.log(`  ✔ ${l.step} ${l.value || l.ref || ''}`));
+        console.log(`\nFinal Snapshot Tree:\n${res.snapshotTree}`);
+        return;
+    }
+
+    // Handle --browser-screenshot flag
+    const bShotIndex = args.indexOf('--browser-screenshot');
+    if (bShotIndex !== -1) {
+        const targetPath = (args[bShotIndex + 1] && !args[bShotIndex + 1].startsWith('--')) ? args[bShotIndex + 1] : null;
+        const out = await agent.executeTool('browser_screenshot', { output_path: targetPath });
+        console.log(colors.cyan(`\n🖼️ [Vercel agent-browser Screenshot]`));
+        console.log(colors.green(out));
+        return;
+    }
+
     const isInteractive = args.includes('--interactive') || args.includes('--tui') || args.length === 0;
 
     // Zero-Key Live Cloud LLM or API Key Routing

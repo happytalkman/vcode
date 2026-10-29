@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { EGOV_OFFICIAL_REPOS, searchOfficialRepos, initFromOfficialRepo } = require('./egovRepoRegistry');
 
 /**
  * 전자정부 표준프레임워크 (eGovFrame 4.x) 핵심 AI 코딩 엔진
@@ -2768,6 +2769,26 @@ public class Egov${domainPascal}MsaServiceImplTest {
 			generatedFiles
 		};
 	}
+
+	/**
+	 * 24대 전자정부 공식 깃허브 레포지토리 검색 및 조회
+	 */
+	listOfficialRepos(query = '', category = '전체') {
+		return searchOfficialRepos(query, category);
+	}
+
+	/**
+	 * 전자정부 공식 레포지토리 기반 원클릭 스타터 생성 또는 깃 클론
+	 */
+	async initOfficialRepoTemplate(options = {}) {
+		return await initFromOfficialRepo(this.workspaceRoot, this.shadowGit, options);
+	}
 }
 
-module.exports = { EgovEngine, EGOV_KNOWN_COMPONENTS };
+module.exports = {
+	EgovEngine,
+	EGOV_KNOWN_COMPONENTS,
+	EGOV_OFFICIAL_REPOS,
+	searchOfficialRepos,
+	initFromOfficialRepo
+};

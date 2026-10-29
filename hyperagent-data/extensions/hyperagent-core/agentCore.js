@@ -5,6 +5,7 @@ const shadowGit = require('./shadowGit');
 const mcpHub = require('./mcpHub');
 const terminalSandbox = require('./terminalSandbox');
 const { EgovEngine } = require('./egovEngine');
+const { getAgentBrowser } = require('./agentBrowser');
 
 let vscode = null;
 try {
@@ -78,7 +79,8 @@ const SUBAGENT_ROLES = {
     architect: 'You are the Principal Software Architect Sub-Agent (including eGovFrame 4.x Standard Architecture). Analyze structure, dependencies, interfaces, and edge cases. Produce a crisp, actionable technical specification.',
     coder: 'You are the Senior Implementation Engineer Sub-Agent. Focus on writing clean, modular, bug-free production code (including eGovFrame Controller/Service/ServiceImpl/Mapper/VO/MyBatis XML) and applying precise file edits.',
     reviewer: 'You are the Security & Code Quality Auditor Sub-Agent (including MOIS 행정안전부 47 Secure Coding & eGovFrame Compliance). Inspect changes for SQL Injection (${} in MyBatis), XSS, path traversal, and standard inheritance.',
-    tester: 'You are the QA Verification Sub-Agent. Design and execute deterministic unit/integration tests and verify zero regressions.'
+    tester: 'You are the QA Verification Sub-Agent. Design and execute deterministic unit/integration tests and verify zero regressions.',
+    browser: 'You are the Vercel agent-browser Automation & QA Engineer Sub-Agent. Inspect web pages with compact accessibility snapshots (@ref), interact via click/fill, and execute end-to-end user workflows for eGovFramework web portals and REST APIs.'
 };
 
 const TOOLS_SCHEMA = [
@@ -393,6 +395,126 @@ const TOOLS_SCHEMA = [
                     output_dir: { type: 'string', description: '대상 마이크로서비스 경로 (기본값: egov-msa-generated/<sub_package>-service)' }
                 },
                 required: ['domain_name']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'egov_list_official_repos',
+            description: '전자정부 표준프레임워크 공식 깃허브(eGovFramework) 24대 전체 레포지토리를 카테고리별(실행환경, 공통컴포넌트, 클라우드MSA, 표준템플릿, AI·RAG, 모바일Flutter, 개발도구, 문서)로 검색하고 메타데이터와 스타터 지원 정보를 조회합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    query: { type: 'string', description: '검색 키워드 (예: react, rag, msa, runtime, flutter 등)' },
+                    category: { type: 'string', description: '도메인 카테고리 필터 (기본값: 전체)' }
+                }
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'egov_init_official_repo',
+            description: '24대 전자정부 공식 깃허브 레포지토리 기반으로 최적화된 풀스택 스타터 프로젝트를 작업 영역에 1-클릭 생성하거나 shallow-clone 합니다. (React 18 SPA, Spring AI RAG, Istio/OTel MSA, Flutter 모바일 디바이스 API, Spring Cloud Data Stream 지원)',
+            parameters: {
+                type: 'object',
+                properties: {
+                    repo_name: { type: 'string', description: '대상 공식 레포지토리 이름 (예: egovframe-template-simple-react, egovframe-ai-rag 등)' },
+                    domain_name: { type: 'string', description: '비즈니스 영문 도메인명 (예: Welfare, Citizen, Portal 등)' },
+                    korean_title: { type: 'string', description: '한글 서비스명 (예: 대민복지포털)' },
+                    shallow_clone: { type: 'boolean', description: 'true면 공식 깃허브에서 직접 shallow clone 수행' }
+                },
+                required: ['repo_name']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'browser_open',
+            description: 'Vercel agent-browser를 실행하여 지정한 웹 URL 또는 전자정부 시뮬레이션 포털(egov://welfare, egov://react, egov://swagger)로 브라우저를 이동합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    url: { type: 'string', description: '이동할 URL (예: http://localhost:3000, http://localhost:8080/swagger-ui.html, egov://welfare)' }
+                },
+                required: ['url']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'browser_snapshot',
+            description: 'Vercel agent-browser 규격의 토큰 최적화 접근성 트리(Accessibility Tree) 스냅샷을 캡처하고 대화형 요소들에 @e1, @e2 등의 고유 Ref 식별자를 부여합니다.',
+            parameters: {
+                type: 'object',
+                properties: {}
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'browser_click',
+            description: 'Vercel agent-browser에서 스냅샷으로 획득한 요소 참조(@e1, @e2) 또는 CSS 셀렉터 요소를 클릭합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    target: { type: 'string', description: '클릭할 요소 참조 (@e1 등) 또는 셀렉터' }
+                },
+                required: ['target']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'browser_fill',
+            description: 'Vercel agent-browser에서 대상 입력 필드(@e1, @e2)에 텍스트를 입력합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    target: { type: 'string', description: '입력할 필드 요소 참조 (@e1 등)' },
+                    text: { type: 'string', description: '입력할 텍스트 값' }
+                },
+                required: ['target', 'text']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'browser_screenshot',
+            description: 'Vercel agent-browser 현재 페이지 화면을 스크린샷 이미지 아티팩트로 캡처하여 저장합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    output_path: { type: 'string', description: '저장할 상대 파일 경로 (기본값: agent-browser-screenshot-<timestamp>.png)' }
+                }
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'browser_read',
+            description: 'Vercel agent-browser 현재 웹 페이지의 시맨틱 마크다운 본문 콘텐츠를 읽어옵니다.',
+            parameters: {
+                type: 'object',
+                properties: {}
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'browser_close',
+            description: 'Vercel agent-browser 세션을 안전하게 종료합니다.',
+            parameters: {
+                type: 'object',
+                properties: {}
             }
         }
     }
@@ -754,7 +876,7 @@ class HyperAgentCore {
 
     async executeTool(name, args = {}) {
         // Enforce Plan Mode write guardrails
-        if (this.mode === 'Plan Mode' && ['write_file', 'edit_file', 'multi_edit_file', 'egov_scaffold_crud', 'egov_scaffold_msa', 'egov_scaffold_msa_cluster', 'egov_generate_msa_tests', 'egov_auto_heal_security', 'egov_generate_deliverables', 'egov_import_component'].includes(name)) {
+        if (this.mode === 'Plan Mode' && ['write_file', 'edit_file', 'multi_edit_file', 'egov_scaffold_crud', 'egov_scaffold_msa', 'egov_scaffold_msa_cluster', 'egov_generate_msa_tests', 'egov_auto_heal_security', 'egov_generate_deliverables', 'egov_import_component', 'egov_init_official_repo'].includes(name)) {
             return `Blocked by Plan Mode: File modification tool [${name}] is disabled in Plan Mode. Switch to Act Mode to modify files.`;
         }
 
@@ -1037,6 +1159,72 @@ class HyperAgentCore {
                     res.generatedFiles.map(f => `- ${f}`).join('\n');
             }
 
+            case 'egov_list_official_repos': {
+                const res = this.egovEngine.listOfficialRepos(args.query || '', args.category || '전체');
+                const list = res.results || [];
+                return `Found ${list.length} official eGovFramework repositories (Total: ${res.totalOfficialRepos}, Query: "${args.query || ''}", Category: "${args.category || '전체'}"):\n` +
+                    list.map(r => `• [${r.name}] (${r.stars}★) [${r.categoryLabel || r.category}] - ${r.title}\n  URL: ${r.url}\n  Stack: ${Array.isArray(r.stack) ? r.stack.join(', ') : r.stack}\n  Starter: ${r.starterType}`).join('\n\n');
+            }
+
+            case 'egov_init_official_repo': {
+                const res = await this.egovEngine.initOfficialRepoTemplate({
+                    repoName: args.repo_name,
+                    domainName: args.domain_name,
+                    koreanTitle: args.korean_title,
+                    shallowClone: !!args.shallow_clone
+                });
+                const fileList = res.generatedFiles || res.files || [];
+                return `Successfully initialized official eGovFramework repository [${res.repoName}] (${res.title}):\n` +
+                    `- Mode: ${res.mode || '1-Click Multi-Domain Scaffolding'}\n` +
+                    `- Starter Type: ${res.starterType}\n` +
+                    `- Target Path: ${res.targetDir || res.targetPath || 'egov-starters'}\n` +
+                    `- Generated/Cloned Files: ${res.generatedCount || fileList.length}\n` +
+                    fileList.slice(0, 15).map(f => `  • ${f}`).join('\n') +
+                    (fileList.length > 15 ? `\n  ... and ${fileList.length - 15} more files.` : '');
+            }
+
+            case 'browser_open': {
+                const browser = getAgentBrowser(this.workspaceRoot);
+                const res = await browser.open(args.url || 'about:blank');
+                return `[Vercel agent-browser] Opened: ${res.url}\nPage Title: ${res.title}\nInteractive Elements Detected: ${res.snapshot.elementsCount}\n\nAccessibility Tree:\n${res.snapshot.tree}`;
+            }
+
+            case 'browser_snapshot': {
+                const browser = getAgentBrowser(this.workspaceRoot);
+                const snap = await browser.snapshot();
+                return `[Vercel agent-browser Snapshot] URL: ${snap.url}\nTitle: ${snap.title}\nTotal Interactive Refs: ${snap.elementsCount}\n\n${snap.tree}`;
+            }
+
+            case 'browser_click': {
+                const browser = getAgentBrowser(this.workspaceRoot);
+                const res = await browser.click(args.target);
+                return `[Vercel agent-browser Click] Target: ${args.target} (Resolved Ref: ${res.resolved.ref}, Name: "${res.resolved.name}", Role: ${res.resolved.role})\nUpdated Title: ${res.snapshot.title}`;
+            }
+
+            case 'browser_fill': {
+                const browser = getAgentBrowser(this.workspaceRoot);
+                const res = await browser.fill(args.target, args.text);
+                return `[Vercel agent-browser Fill] Target: ${args.target} (Resolved Ref: ${res.resolved.ref}, Field: "${res.resolved.name}") -> Value: "${args.text}"`;
+            }
+
+            case 'browser_screenshot': {
+                const browser = getAgentBrowser(this.workspaceRoot);
+                const res = await browser.screenshot(args.output_path || null);
+                return `[Vercel agent-browser Screenshot] Captured: ${res.path} (${res.width}x${res.height})`;
+            }
+
+            case 'browser_read': {
+                const browser = getAgentBrowser(this.workspaceRoot);
+                const res = await browser.read();
+                return `[Vercel agent-browser Content] Title: ${res.title}\nURL: ${res.url}\n\n${res.content}`;
+            }
+
+            case 'browser_close': {
+                const browser = getAgentBrowser(this.workspaceRoot);
+                const res = await browser.close();
+                return `[Vercel agent-browser] Session closed (${res.status}).`;
+            }
+
             default:
                 if (name.startsWith('mcp_')) {
                     return await mcpHub.executeMcpTool(this.workspaceRoot, name, args);
@@ -1155,6 +1343,36 @@ class HyperAgentCore {
                     `</context>`
                 );
             }
+        }
+
+        if (/@repos\b/i.test(userPrompt) || /공식\s*레포지토리|깃허브\s*레포/i.test(userPrompt)) {
+            if (!this.egovEngine && this.workspaceRoot) this.setWorkspace(this.workspaceRoot);
+            if (this.egovEngine) {
+                const repos = this.egovEngine.listOfficialRepos();
+                contextBlocks.push(
+                    `<context type="@repos">\n` +
+                    `전자정부 표준프레임워크 24대 공식 깃허브(eGovFramework) 레포지토리 허브:\n` +
+                    `- 총 레포지토리: 24개 (8대 도메인: 실행환경, 공통컴포넌트, 클라우드MSA, 표준템플릿, AI·RAG, 모바일Flutter, 개발도구, 문서/커뮤니티)\n` +
+                    `- 주요 스타터: React 18 SPA + Spring Boot, Spring AI RAG, Istio/OTel MSA, Flutter 모바일 디바이스 API, Cloud Data Stream\n` +
+                    `- 사용 가능한 도구: egov_list_official_repos, egov_init_official_repo (1-클릭 스캐폴딩 / Shallow-Clone)\n` +
+                    `</context>`
+                );
+            }
+        }
+
+        if (/@browser\b/i.test(userPrompt) || /브라우저|agent-browser|화면\s*테스트/i.test(userPrompt)) {
+            const browser = getAgentBrowser(this.workspaceRoot);
+            const snap = await browser.snapshot();
+            contextBlocks.push(
+                `<context type="@browser">\n` +
+                `Vercel agent-browser 활성 브라우저 상태:\n` +
+                `- 현재 URL: ${snap.url}\n` +
+                `- 페이지 제목: ${snap.title}\n` +
+                `- 대화형 요소 수: ${snap.elementsCount}개 (@ref 식별자 할당)\n` +
+                `- 사용 가능 도구: browser_open, browser_snapshot, browser_click, browser_fill, browser_screenshot, browser_read, browser_close\n` +
+                `- 접근성 트리 스냅샷:\n${snap.tree}\n` +
+                `</context>`
+            );
         }
 
         const fileMentionRegex = /@file:([^\s]+)/gi;

@@ -3,13 +3,16 @@
 > **차세대 자율형 AI 코딩 스튜디오 & 엔진 (Next-Gen Autonomous AI Coding Studio & Engine)**
 > **Zed의 속도 × Cline의 자율성 × Goose의 레시피 × Cursor의 탭 예측 × OpenCode의 터미널 에이전트**
 
-[![상태](https://img.shields.io/badge/상태-Production%20Ready%20v2.0-10b981)](#)
+[![상태](https://img.shields.io/badge/상태-Production%20Ready%20v2.5-10b981)](#)
 [![LLM 라우터](https://img.shields.io/badge/LLM%20라우터-Zero--Key%20%2B%207대%20프로바이더%20%2B%20자동우회-3b82f6)](#2-7대-유니버설-llm-라우터--스마트-자동-우회-auto-failover)
-[![자율 도구](https://img.shields.io/badge/자율%20도구-17종%20도구%20%2B%20eGovFrame%20253%20컴포넌트-f59e0b)](#4-17종-자율-에이전트-도구--전자정부eGovFrame-4대-전용-도구)
-[![테스트](https://img.shields.io/badge/통합%20테스트-10%2F10%20스위트%20통과%20(100%25)-22c55e)](#5-통합-검증-테스트-스위트-1010-전수-통과)
+[![공식 레포지토리](https://img.shields.io/badge/전자정부-공식%2024대%20GitHub%20레포%20전영역%20반영-a855f7)](https://github.com/eGovFramework)
+[![Vercel agent-browser](https://img.shields.io/badge/Browser%20AI-Vercel%20agent--browser%20통합-f43f5e)](https://github.com/vercel-labs/agent-browser)
+[![자율 도구](https://img.shields.io/badge/자율%20도구-33종%20도구%20%2B%20eGovFrame%20253%20컴포넌트-f59e0b)](#4-33종-자율-에이전트-도구--전자정부eGovFrame-전용-도구)
+[![테스트](https://img.shields.io/badge/통합%20테스트-16%2F16%20스위트%20통과%20(100%25)-22c55e)](#5-통합-검증-테스트-스위트-1616-전수-통과)
 
-📄 **상세 제품 요구사항 정의서 (PRD v2.0)**: [PRD.md](./PRD.md)
-📘 **하이퍼에이전트 기술 아키텍처 상세 가이드**: [HYPERAGENT_README.md](./HYPERAGENT_README.md)
+📄 **상세 제품 요구사항 정의서 (PRD v2.5)**: [PRD.md](./PRD.md)  
+📘 **하이퍼에이전트 기술 아키텍처 상세 가이드**: [HYPERAGENT_README.md](./HYPERAGENT_README.md)  
+🤝 **누구나 쉽게 참여하는 오픈소스 기여 가이드**: [CONTRIBUTING.md](./CONTRIBUTING.md)
 
 ---
 
@@ -96,7 +99,7 @@
 
 ---
 
-### 4) 13종 자율 에이전트 도구 & 4대 서브 에이전트 스웜 (`agentCore.js`)
+### 4) 33종 자율 에이전트 도구 & 5대 서브 에이전트 스웜 (`agentCore.js`)
 
 | 번호 | 도구명 (`tool_name`) | 기능 설명 |
 |:---:|---|---|
@@ -104,21 +107,41 @@
 | 2 | `write_file` | 새 파일 생성 또는 전체 덮어쓰기 (수정 전 타임머신 자동 백업 및 디렉토리 자동 생성) |
 | 3 | `edit_file` | `SEARCH/REPLACE` 기반 정밀 코드 패치 (줄바꿈 정규화 및 **들여쓰기 무시 Fuzzy 매칭** 지원) |
 | 4 | `multi_edit_file` | 단일 파일 내 여러 영역을 **원자적(Atomic)으로 동시 패치** (중간 실패 시 100% 자동 롤백) |
-| 5 | `list_files` | 디렉토리 구조 및 파일 목록 탐색 |
+| 5 | `list_directory` | 디렉토리 구조 및 파일 목록 탐색 |
 | 6 | `grep_search` | 정규식/키워드 기반 초고속 전체 코드베이스 검색 (파일명, 라인 번호, 코드 스니펫 반환) |
 | 7 | `get_diagnostics` | **VS Code LSP 실시간 컴파일/린트 에러·경고 수집 (Self-Healing 자가 치유 루프 연동)** |
-| 8 | `run_command` | 워크스페이스 경로 검증 및 위험 명령어 차단 샌드박스를 통과한 안전한 터미널 실행 |
-| 9 | `open_multi_buffer` | 여러 파일의 핵심 라인들을 단일 Zed 스타일 가상 캔버스로 합성 |
-| 10 | `delegate_subagent` | **`architect` / `coder` / `reviewer` / `tester` 전문 서브 에이전트에게 하위 작업 위임** |
-| 11 | `mcp_memory_store` | 프로젝트 아키텍처 결정사항·컨벤션을 영구 지식 그래프(`.hyperagent/memory/knowledge-graph.json`)에 저장 |
-| 12 | `mcp_memory_query` | 저장된 프로젝트 지식 그래프 메모리 검색 |
-| 13 | `mcp_sequential_thinking` | 복잡한 시스템 설계 및 디버깅을 위한 다단계 구조화 추론 체인 실행 |
-| 14 | `egov_search_component` | **🏛️ 전자정부 표준프레임워크 253개 공통컴포넌트(로그인, 권한, 게시판, 공통코드, 파일 등) 검색 및 실제 소스 경로 조회** |
-| 15 | `egov_scaffold_crud` | **🏛️ 전자정부 4.x 표준 풀스택 CRUD 9종(`DefaultVO`, `VO`, `Service`, `ServiceImpl`, `Mapper`, `Controller`, `SQL XML`, `DDL`, `JSP`) 자동 생성** |
-| 16 | `egov_import_component` | **📦 `egovframe-common-components`의 실제 컴포넌트 소스를 현재 프로젝트(`egov-imported/`)로 원클릭 복사·이식** |
-| 17 | `egov_security_audit` | **🛡️ 행정안전부 시큐어코딩(47개 항목: `${}` SQL 삽입, XSS, 하드코딩 암호키 등) 및 전자정부 표준 상속(`EgovAbstractServiceImpl`) 자동 감사** |
+| 8 | `delegate_subagent` | **`architect` / `coder` / `reviewer` / `tester` / `browser` 전문 서브 에이전트에게 하위 작업 위임** |
+| 9 | `run_terminal_command` | 워크스페이스 경로 검증 및 위험 명령어 차단 샌드박스를 통과한 안전한 터미널 실행 |
+| 10 | `egov_search_component` | **🏛️ 전자정부 표준프레임워크 253개 공통컴포넌트(로그인, 권한, 게시판, 공통코드, 파일 등) 검색 및 실제 소스 경로 조회** |
+| 11 | `egov_scaffold_crud` | **🏛️ 전자정부 4.x 표준 풀스택 CRUD 9종(`DefaultVO`, `VO`, `Service`, `ServiceImpl`, `Mapper`, `Controller`, `SQL XML`, `DDL`, `JSP`) 자동 생성** |
+| 12 | `egov_import_component` | **📦 `egovframe-common-components`의 실제 컴포넌트 소스를 현재 프로젝트(`egov-imported/`)로 원클릭 복사·이식** |
+| 13 | `egov_security_audit` | **🛡️ 행정안전부 시큐어코딩(47개 항목: `${}` SQL 삽입, XSS, 하드코딩 암호키 등) 및 전자정부 표준 상속(`EgovAbstractServiceImpl`) 자동 감사** |
+| 14 | `egov_scaffold_msa` | **☁️ 전자정부 클라우드 네이티브 MSA 14종(Spring Boot 3 + Gateway + Feign + CircuitBreaker + Kafka Saga + K-PaaS Helm) 자동 생성** |
+| 15 | `egov_monolith_to_msa` | **🔄 기존 전자정부 모놀리식 소스를 Bounded Context 및 Strangler-Fig 패턴으로 자동 분리 진단** |
+| 16 | `analyze_code_graph` | **🕸️ AST / Repo-Map 기반 코드 의존성 그래프 및 허브 컴포넌트 Mermaid 시각화 분석** |
+| 17 | `egov_auto_heal_security` | **🩺 행안부 시큐어코딩 취약점 자동 치유 (MyBatis `#{}` 교체, printStackTrace 제거, eGov 4.2 / Boot 3 Jakarta 마이그레이션)** |
+| 18 | `egov_generate_deliverables` | **📄 공공 SI 감리 제출용 5대 표준 산출물(프로그램목록·클래스설계·테이블정의·API명세·MSA설계도) 자동 생성** |
+| 19 | `egov_scaffold_msa_cluster` | **☸️ 전자정부 MSA 멀티서비스 클러스터 및 K-PaaS 공식 Helm 차트·Prometheus 모니터링 일괄 생성** |
+| 20 | `egov_generate_msa_tests` | **🧪 전자정부 MSA용 JUnit 5 + Spring Boot 3 MockMvc + Mockito 단위·통합 테스트 & 감리 제출용 테스트 결과서 생성** |
+| 21 | `egov_list_official_repos` | **🌐 eGovFramework 공식 24대 GitHub 레포지토리 전 영역 탐색 및 기술 스택 조회** |
+| 22 | `egov_init_official_repo` | **🚀 공식 레포지토리 기반 최신 풀스택 스타터 1-클릭 생성 (React 18 SPA, Spring AI RAG, Istio/OTel, Flutter, Cloud Data Stream)** |
+| 23 | `browser_open` | **🌐 Vercel agent-browser 실행 및 웹 사이트/전자정부 시뮬레이션 포털 이동** |
+| 24 | `browser_snapshot` | **📸 초경량 접근성 트리 추출 및 인터랙티브 요소 `@ref`(@e1, @e2) 식별자 자동 부여 (토큰 90% 절약)** |
+| 25 | `browser_click` | **🖱️ `@ref` 식별자 또는 셀렉터 기반 요소 클릭 조작** |
+| 26 | `browser_fill` | **⌨️ `@ref` 식별자 대상 폼 입력 필드 자동 작성** |
+| 27 | `browser_screenshot` | **🖼️ 현재 브라우저 화면 스크린샷 이미지 아티팩트 캡처** |
+| 28 | `browser_read` | **📖 웹 페이지 시맨틱 마크다운 콘텐츠 추출** |
+| 29 | `browser_close` | **🔒 브라우저 자동화 세션 안전 종료** |
+| 30 | `mcp_workspace_stats` | 프로젝트 워크스페이스 파일 및 언어 통계 분석 |
+| 31 | `mcp_fetch_remote_resource` | MCP 프로토콜 기반 원격 리소스 수집 |
+| 32 | `mcp_memory_store` | 프로젝트 아키텍처 결정사항·컨벤션을 영구 지식 그래프에 저장 |
+| 33 | `mcp_memory_query` | 저장된 프로젝트 지식 그래프 메모리 검색 |
 
 #### 💬 실시간 `@Context` 멘션 자동 주입
+- `@repos`: 전자정부 24대 공식 GitHub 레포지토리 메타데이터 및 스타터 지원 현황 자동 주입
+- `@browser`: Vercel agent-browser 활성 브라우저 상태 및 `@ref` 접근성 트리 스냅샷 자동 주입
+- `@msa`: 전자정부 클라우드 네이티브 MSA Bounded Context 및 K-PaaS 인프라 현황 자동 주입
+- `@graph`: AST / Repo-Map 코드 의존성 그래프 및 허브 모듈 분석 데이터 자동 주입
 - `@egov`: 전자정부 표준프레임워크 4.x 아키텍처 규칙 및 253개 공통컴포넌트 인덱스 현황 자동 첨부
 - `@editor`: 현재 활성 에디터의 파일 경로, 선택된 코드 블록, 커서 주변 컨텍스트 자동 첨부
 - `@problems`: 현재 워크스페이스의 LSP 컴파일/린트 에러 및 경고 목록 자동 첨부
@@ -290,6 +313,8 @@ node test-hyperagent-full.cjs
 - **[Suite 12]** **🚀 헤드리스 CLI 클라우드 MSA 플래그(`--egov-msa`, `--egov-crud`, `--egov-audit`, `--egov-monolith-to-msa`, `--code-graph`), 명령 팔레트 단축키(`Ctrl+Alt+M` / `Ctrl+Alt+E`), GitHub Actions CI 파이프라인(`.github/workflows/hyperagent-ci.yml`) 검증 (`PASS`)**
 - **[Suite 13]** **🩺 행안부 시큐어코딩 & eGov 4.2 자동 치유기(`egov_auto_heal_security`), 공공 SI 5대 감리 산출물 자동 생성기(`egov_generate_deliverables`), K-PaaS MSA 클러스터 & 공식 Helm 차트 생성기(`egov_scaffold_msa_cluster`) 검증 (`PASS`)**
 - **[Suite 14]** **🧪 JUnit 5 + MockMvc + Mockito 단위·통합 테스트 & 감리 결과서 생성기(`egov_generate_msa_tests`, `--egov-test`) 및 풀스택 레퍼런스 쇼케이스(`examples/egov-cloud-msa-showcase/`, 보안감사 100/100점) 검증 (`PASS`)**
+- **[Suite 15]** **🌐 전자정부 공식 24대 GitHub 레포지토리 생태계 레지스트리 & 멀티도메인 원클릭 Initializr (`egov_list_official_repos`, `egov_init_official_repo`, React 18 SPA, Spring AI RAG, Istio/OTel MSA, Flutter 모바일 디바이스 API, Cloud Data Stream) 검증 (`PASS`)**
+- **[Suite 16]** **🌐 Vercel agent-browser (`vercel-labs/agent-browser`) 통합, 초경량 접근성 트리(@ref) 파서, 폼 자동화 & 대민복지포털·React E2E 시나리오 자율 검증 (`PASS`)**
 
 ---
 
@@ -342,6 +367,19 @@ node bin/hyperagent-cli.js --egov-msa-cluster egov-kpaas-cluster
 
 # 8. AST / Repo-Map 코드 의존성 그래프 추출
 node bin/hyperagent-cli.js --code-graph hyperagent-data/extensions/hyperagent-core
+
+# 9. 전자정부 공식 24대 GitHub 레포지토리 전 영역 탐색 및 조회
+node bin/hyperagent-cli.js --egov-repos react
+
+# 10. 공식 24대 레포지토리 기반 멀티도메인 풀스택 스타터 1-클릭 생성 (React 18 SPA + Spring Boot)
+node bin/hyperagent-cli.js --egov-init egovframe-template-simple-react:Welfare:대민복지포털
+
+# 11. Vercel agent-browser 대민복지포털 E2E 자동화 시나리오 검증
+node bin/hyperagent-cli.js --browser-test welfare
+
+# 12. Vercel agent-browser 웹 페이지 열기 및 초경량 접근성 스냅샷(@ref) 수집
+node bin/hyperagent-cli.js --browser-open http://localhost:3000
+node bin/hyperagent-cli.js --browser-snapshot
 ```
 
 ---

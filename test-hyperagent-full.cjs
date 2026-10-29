@@ -455,6 +455,96 @@ async function runTests() {
     assert.ok(showcaseAudit.includes('100/100점'), `Showcase must score 100/100 on MOIS audit: ${showcaseAudit}`);
     console.log('  ✔ Verified JUnit 5 + MockMvc + Mockito Test Generator & Live Reference Showcase (100/100 MOIS Grade A).\n');
 
+    // Suite 15: Official 24-Repository Ecosystem Registry & Multi-Domain Initializr Verification
+    console.log('[SUITE 15] Official 24-Repository Ecosystem Registry & Multi-Domain Initializr...');
+    const repoSearchAll = await agent.executeTool('egov_list_official_repos', { query: '', category: '전체' });
+    assert.ok(repoSearchAll.includes('Total: 24'), 'Must list all 24 official eGovFramework repositories');
+    assert.ok(repoSearchAll.includes('egovframe-template-simple-react') && repoSearchAll.includes('egovframe-ai-rag'), 'Must include top repositories');
+
+    const repoSearchReact = await agent.executeTool('egov_list_official_repos', { query: 'react', category: 'template' });
+    assert.ok(repoSearchReact.includes('egovframe-template-simple-react') && repoSearchReact.includes('262★'), 'Must filter React template with 262 stars');
+
+    // Test Scaffolding 3 Multi-Domain Starters
+    const testStartersDir = 'egov-starters-test-tmp';
+    const initReactRes = await agent.executeTool('egov_init_official_repo', {
+        repo_name: 'egovframe-template-simple-react',
+        domain_name: 'CitizenPortal',
+        korean_title: '국민참여포털'
+    });
+    assert.ok(initReactRes.includes('Successfully initialized official eGovFramework repository [egovframe-template-simple-react]'), 'React starter must initialize');
+    assert.ok(fs.existsSync(path.join(workspaceRoot, 'egov-starters/egovframe-template-simple-react-citizenPortal/frontend-react/src/pages/EgovCitizenPortalPage.jsx')), 'React Page.jsx must exist');
+    assert.ok(fs.existsSync(path.join(workspaceRoot, 'egov-starters/egovframe-template-simple-react-citizenPortal/backend-boot/src/main/java/egovframework/let/citizenPortal/web/EgovCitizenPortalSimpleApiController.java')), 'Spring Boot backend controller must exist');
+
+    const initRagRes = await agent.executeTool('egov_init_official_repo', {
+        repo_name: 'egovframe-ai-rag',
+        domain_name: 'PolicyChat',
+        korean_title: '정책상담AI'
+    });
+    assert.ok(initRagRes.includes('Successfully initialized official eGovFramework repository [egovframe-ai-rag]'), 'AI RAG starter must initialize');
+    assert.ok(fs.existsSync(path.join(workspaceRoot, 'egov-starters/egovframe-ai-rag-policyChat/src/main/java/egovframework/ai/policyChat/service/impl/EgovPolicyChatAiRagServiceImpl.java')), 'AI RAG ServiceImpl must exist');
+
+    const initIstioRes = await agent.executeTool('egov_init_official_repo', {
+        repo_name: 'egovframe-operating-environment-msa',
+        domain_name: 'GovMesh',
+        korean_title: '전자정부서비스메시'
+    });
+    assert.ok(initIstioRes.includes('egovframe-operating-environment-msa'), 'Istio/OTel MSA starter must initialize');
+    assert.ok(fs.existsSync(path.join(workspaceRoot, 'egov-starters/egovframe-operating-environment-msa-govMesh/istio/istio-service-mesh-govMesh.yaml')), 'Istio YAML must exist');
+    assert.ok(fs.existsSync(path.join(workspaceRoot, 'egov-starters/egovframe-operating-environment-msa-govMesh/opentelemetry/otel-collector-egov.yaml')), 'OTel YAML must exist');
+
+    // Clean up test starter directory
+    fs.rmSync(path.join(workspaceRoot, 'egov-starters'), { recursive: true, force: true });
+    console.log('  ✔ Verified Official 24-Repository Ecosystem Registry & Multi-Domain Initializr (React, Spring AI RAG, Istio/OTel).\n');
+
+    // Suite 16: Vercel agent-browser Integration & Token-Efficient Accessibility Snapshot Engine
+    console.log('[SUITE 16] Vercel agent-browser Integration & Token-Efficient Accessibility Engine...');
+    const { getAgentBrowser } = require('./hyperagent-data/extensions/hyperagent-core/agentBrowser');
+    const browser = getAgentBrowser(workspaceRoot);
+
+    // 1. Open Synthetic eGov Welfare Portal
+    const openRes = await browser.open('egov://welfare');
+    assert.strictEqual(openRes.status, 'success', 'Browser open must succeed');
+    assert.ok(browser.refMap.size >= 10, `Must detect >= 10 interactive accessibility elements, got ${browser.refMap.size}`);
+
+    // 2. Token-Efficient Snapshot
+    const snap = await browser.snapshot();
+    assert.ok(snap.tree.includes('ref=@e1') && snap.tree.includes('ref=@e2'), 'Snapshot tree must include @ref references');
+    assert.ok(snap.tree.includes('- document') && snap.tree.includes('- heading'), 'Snapshot tree must be token-efficient accessibility tree');
+
+    // 3. Fill by Ref & Click by Ref
+    const fillRes = await browser.fill('@e8', '김정부');
+    assert.strictEqual(fillRes.status, 'success', 'Fill by ref must succeed');
+    assert.strictEqual(fillRes.value, '김정부', 'Value must match filled text');
+
+    // 4. Click Checkbox & Submit Button
+    const clickCheck = await browser.click('@e11');
+    assert.strictEqual(clickCheck.status, 'success', 'Checkbox click must succeed');
+    const clickSubmit = await browser.click('@e6');
+    assert.strictEqual(clickSubmit.status, 'success', 'Submit button click must succeed');
+
+    // 5. Screenshot Capture Artifact
+    const testShotPath = 'temp-browser-shot.png';
+    const shotRes = await browser.screenshot(testShotPath);
+    assert.ok(fs.existsSync(path.join(workspaceRoot, testShotPath)), 'Screenshot artifact file must be written');
+    fs.unlinkSync(path.join(workspaceRoot, testShotPath));
+
+    // 6. Semantic Read
+    const readRes = await browser.read();
+    assert.ok(readRes.content.includes('전자정부 복지포털'), 'Read must return cleaned semantic content');
+
+    // 7. Full Automated eGov E2E Verification Workflow
+    const e2eWelfare = await browser.runEgovVerification('welfare');
+    assert.strictEqual(e2eWelfare.verified, true, 'Welfare scenario E2E verification must pass');
+    assert.ok(e2eWelfare.executionLog.length >= 4, 'Welfare verification must complete all steps');
+
+    const e2eReact = await browser.runEgovVerification('react');
+    assert.strictEqual(e2eReact.verified, true, 'React SPA scenario E2E verification must pass');
+
+    // 8. Close Browser
+    const closeRes = await browser.close();
+    assert.strictEqual(closeRes.status, 'closed', 'Browser session must close');
+    console.log('  ✔ Verified Vercel agent-browser Integration, Accessibility Trees (@ref), Form Automation & eGov E2E Workflows.\n');
+
     const totalMs = Date.now() - startTime;
     console.log('╔══════════════════════════════════════════════════════════════════════╗');
     console.log(`║  🎉 ALL NEXT-GEN SUITES PASSED IN ${String(totalMs + 'ms').padEnd(10)} (100% INTEGRITY)       ║`);

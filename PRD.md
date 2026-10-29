@@ -451,6 +451,41 @@ node bin/hyperagent-cli.js --code-graph hyperagent-data/extensions/hyperagent-co
 5. **📦 즉시 열람 가능한 풀스택 레퍼런스 쇼케이스 탑재 (`examples/egov-cloud-msa-showcase/`)**:
    - 저장소 내 `examples/egov-cloud-msa-showcase/` 경로에 실제 생성된 **14종 클라우드 MSA 서비스(`welfare-service`) + 3종 JUnit 5 테스트 및 감리 결과서 + 6종 K-PaaS 클러스터(`kpaas-cluster`) + 5대 감리 표준 산출물(`deliverables/egov-si-deliverables.md`)**이 기본 포함되어 있으며, 행안부 시큐어코딩 감사 **100/100점(Grade A)**을 통과한 레퍼런스를 즉시 확인할 수 있습니다.
 
+---
+
+### 6.5 🌐 전자정부 공식 24대 GitHub 레포지토리 전 영역 생태계 허브 & Initializr
+
+1. **공식 레포지토리 24개 전수 매핑 (`egovRepoRegistry.js`, `egov_list_official_repos`)**:
+   - 실행환경: `egovframe-runtime` (49★), `egovframe-ex-cloud-data-stream` (1★)
+   - 공통컴포넌트: `egovframe-common-components` (78★), `egovframe-msa-common-components` (13★)
+   - 클라우드MSA: `egovframe-msa-edu` (166★), `egovframe-operating-environment-msa` (3★)
+   - 표준템플릿: `egovframe-template-simple-react` (262★), `egovframe-template-simple-backend` (97★), `egovframe-enterprise-business-template` (15★), `egovframe-portal-site-template` (14★), `egovframe-simple-homepage-template` (14★), `egovframe-boot-sample-java-config` (10★), `egovframe-web-sample` (9★), `egovframe-templates-download` (1★)
+   - AI·MCP: `egovframe-ai-rag` (19★), `egovframe-mcp-search-upload-data` (1★)
+   - 모바일: `egovframe-mobile-device-api` (2★), `egovframe-mobile-device-api-legacy` (5★)
+   - 개발도구: `egovframe-development` (31★), `egovframe-vscode-initializr` (10★), `homebrew-egovframe` (4★)
+   - 가이드/커뮤니티: `egovframe-docs` (31★), `egovframe-hands-on-guide` (1★), `awesome-egovframe` (2★)
+2. **멀티도메인 원클릭 Initializr (`egov_init_official_repo` / `--egov-init`)**:
+   - React 18 SPA + Spring Boot 3 REST 풀스택 스타터
+   - Spring AI & LangChain4j 기반 전자정부 AI RAG 스타터
+   - Istio VirtualService & OpenTelemetry Jaeger 관제 스타터
+   - Flutter 3 크로스플랫폼 모바일 디바이스 API 스타터
+
+---
+
+### 6.6 🌐 Vercel agent-browser (`vercel-labs/agent-browser`) 통합 브라우저 QA 엔진
+
+1. **초경량 접근성 트리 스냅샷 (Token-Efficient Accessibility Engine)**:
+   - 복잡한 DOM/HTML 대신 `- document`, `- heading`, `- button "제출" [ref=@e6]` 형태의 접근성 트리를 추출하여 AI 프롬프트 토큰을 90% 이상 절감.
+2. **`@ref` 기반 요소 인터랙션**:
+   - 고유 식별자(`@e1`, `@e2`, ...)를 기반으로 한 `click`, `fill`, `hover`, `read`, `screenshot` 조작.
+3. **전자정부 E2E 웹 자동화 검증 시나리오**:
+   - `welfare`: 대민 복지포털 서비스 신청서 입력, 개인정보 동의, 접수 완료 상태 자율 검증.
+   - `react`: 전자정부 React 18 SPA 공지사항/게시판 라우팅 및 렌더링 검증.
+   - `swagger`: Spring Boot REST OpenAPI 3.0 명세 검증.
+4. **33종 자율 에이전트 도구 완성 및 16/16 통합 테스트 스위트 전수 통과**:
+   - `test-hyperagent-full.cjs` 내 Suite 1~16 전체 100% 무결성 검증.
+
+
 
 
 

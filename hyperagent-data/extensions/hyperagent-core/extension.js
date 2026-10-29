@@ -7,6 +7,7 @@ const recipeEngine = require('./recipeEngine');
 const multiBufferEngine = require('./multiBufferEngine');
 const HyperAgentInlineCompletionProvider = require('./inlineCompletionProvider');
 const mcpHub = require('./mcpHub');
+const { getAgentBrowser } = require('./agentBrowser');
 
 let statusBarItem;
 let agentInstance = new HyperAgentCore();
@@ -465,6 +466,66 @@ class HyperAgentChatViewProvider {
 					webviewView.webview.postMessage({ type: 'egovMsaTestsGenerated', result: res });
 					webviewView.webview.postMessage({ type: 'checkpointsLoaded', checkpoints: shadowGit.getHistory(rootPath) });
 					vscode.window.showInformationMessage(`🧪 [${res.koreanTitle}] JUnit 5 + MockMvc 테스트 & 감리 결과서 ${res.generatedCount}종 생성 완료!`);
+					break;
+				}
+
+				case 'egovSearchOfficialRepos': {
+					if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
+					const res = agentInstance.egovEngine.listOfficialRepos(data.query || '', data.category || '전체');
+					webviewView.webview.postMessage({ type: 'egovOfficialReposResult', result: res });
+					break;
+				}
+
+				case 'egovInitOfficialRepo': {
+					if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
+					const res = await agentInstance.egovEngine.initOfficialRepoTemplate(data.options || {});
+					webviewView.webview.postMessage({ type: 'egovInitOfficialRepoResult', result: res });
+					webviewView.webview.postMessage({ type: 'checkpointsLoaded', checkpoints: shadowGit.getHistory(rootPath) });
+					vscode.window.showInformationMessage(`🚀 전자정부 공식 레포 [${res.repoName}] 기반 스타터 프로젝트 생성 완료!`);
+					break;
+				}
+
+				case 'browserOpen': {
+					const browser = getAgentBrowser(rootPath);
+					const res = await browser.open(data.url || 'egov://welfare');
+					webviewView.webview.postMessage({ type: 'browserStateUpdate', result: res });
+					break;
+				}
+
+				case 'browserSnapshot': {
+					const browser = getAgentBrowser(rootPath);
+					const res = await browser.snapshot();
+					webviewView.webview.postMessage({ type: 'browserStateUpdate', result: { url: browser.currentUrl, title: browser.pageTitle, snapshot: res } });
+					break;
+				}
+
+				case 'browserClick': {
+					const browser = getAgentBrowser(rootPath);
+					const res = await browser.click(data.target);
+					webviewView.webview.postMessage({ type: 'browserStateUpdate', result: res });
+					break;
+				}
+
+				case 'browserFill': {
+					const browser = getAgentBrowser(rootPath);
+					const res = await browser.fill(data.target, data.text);
+					webviewView.webview.postMessage({ type: 'browserStateUpdate', result: res });
+					break;
+				}
+
+				case 'browserScreenshot': {
+					const browser = getAgentBrowser(rootPath);
+					const res = await browser.screenshot();
+					webviewView.webview.postMessage({ type: 'browserScreenshotResult', result: res });
+					vscode.window.showInformationMessage(`📸 agent-browser 스크린샷 캡처 완료: ${path.basename(res.path)}`);
+					break;
+				}
+
+				case 'browserRunEgovTest': {
+					const browser = getAgentBrowser(rootPath);
+					const res = await browser.runEgovVerification(data.scenario || 'welfare');
+					webviewView.webview.postMessage({ type: 'browserEgovTestResult', result: res });
+					vscode.window.showInformationMessage(`🌐 agent-browser 전자정부 E2E 검증 통과: ${res.scenario}`);
 					break;
 				}
 

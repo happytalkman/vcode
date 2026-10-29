@@ -2,7 +2,7 @@
 
 - **대상 마이크로서비스**: `welfare-service` (`egovframework.msa.welfare`)
 - **테스트 프레임워크**: JUnit 5 (Jupiter) · Spring Boot 3 `@WebMvcTest` (`MockMvc`) · Mockito (`@ExtendWith(MockitoExtension.class)`)
-- **검증 일시**: 2026-10-29T09:51:35.412Z
+- **검증 일시**: 2026-10-29T10:59:57.642Z
 
 ---
 

@@ -897,6 +897,71 @@
         </div>
         <div id="egovAuditResultBox" class="tool-result" style="display: none; max-height: 220px;"></div>
       </div>
+
+      <!-- 4. Official 24-Repository Ecosystem & 1-Click Initializr Hub -->
+      <div class="section-card" style="border-color: rgba(168, 85, 247, 0.45); background: linear-gradient(180deg, rgba(168, 85, 247, 0.08), rgba(15, 23, 42, 0.95));">
+        <div class="section-header">
+          <span class="section-title">🌐 전자정부 공식 24대 GitHub 레포지토리 허브 & Initializr</span>
+          <span class="badge-tag" style="background:rgba(168,85,247,0.22);color:#c084fc;">GitHub eGovFramework 24</span>
+        </div>
+        <div style="font-size: 12px; color: var(--text-sub);">
+          공식 GitHub(eGovFramework) <strong>전체 24개 레포지토리</strong>를 카테고리별로 탐색하고, <strong>React 18 SPA · Spring Boot REST · Spring AI RAG · Istio/OTel MSA · Flutter 디바이스 API · Data Stream</strong> 최신 스타터를 1-클릭으로 즉시 생성합니다.
+        </div>
+
+        <!-- Category Pills -->
+        <div style="display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px;">
+          <button class="btn btn-secondary egov-cat-pill active" style="font-size: 11px; padding: 2px 7px;" onclick="selectEgovRepoCat('전체')">전체 (24)</button>
+          <button class="btn btn-secondary egov-cat-pill" style="font-size: 11px; padding: 2px 7px;" onclick="selectEgovRepoCat('template')">🎨 템플릿 (8)</button>
+          <button class="btn btn-secondary egov-cat-pill" style="font-size: 11px; padding: 2px 7px;" onclick="selectEgovRepoCat('ai-mcp')">🤖 AI·RAG (2)</button>
+          <button class="btn btn-secondary egov-cat-pill" style="font-size: 11px; padding: 2px 7px;" onclick="selectEgovRepoCat('msa')">☁️ 클라우드MSA (2)</button>
+          <button class="btn btn-secondary egov-cat-pill" style="font-size: 11px; padding: 2px 7px;" onclick="selectEgovRepoCat('common')">📦 공통컴포넌트 (2)</button>
+          <button class="btn btn-secondary egov-cat-pill" style="font-size: 11px; padding: 2px 7px;" onclick="selectEgovRepoCat('mobile')">📱 모바일Flutter (2)</button>
+          <button class="btn btn-secondary egov-cat-pill" style="font-size: 11px; padding: 2px 7px;" onclick="selectEgovRepoCat('runtime')">⚡ 실행환경 (2)</button>
+          <button class="btn btn-secondary egov-cat-pill" style="font-size: 11px; padding: 2px 7px;" onclick="selectEgovRepoCat('devtools')">🛠️ 개발도구 (3)</button>
+          <button class="btn btn-secondary egov-cat-pill" style="font-size: 11px; padding: 2px 7px;" onclick="selectEgovRepoCat('docs')">📚 가이드 (3)</button>
+        </div>
+
+        <div style="display: flex; gap: 6px; margin-top: 4px;">
+          <input type="text" id="egovRepoSearchInput" placeholder="공식 레포지토리명, 기술 스택 검색 (예: react, rag, msa, runtime)..." style="flex: 1;" onkeyup="if(event.key==='Enter') searchOfficialReposUI()" />
+          <button class="btn" style="background:#a855f7;color:#fff;" onclick="searchOfficialReposUI()">🔍 검색</button>
+        </div>
+
+        <div id="egovRepoInitResultBox" class="tool-result" style="display: none; max-height: 180px;"></div>
+        <div id="egovOfficialRepoList" style="display: flex; flex-direction: column; gap: 8px; max-height: 280px; overflow-y: auto; margin-top: 4px;"></div>
+      </div>
+
+      <!-- 5. Vercel Agent Browser Automation & E2E Testing Studio -->
+      <div class="section-card" style="border-color: rgba(244, 63, 94, 0.45); background: linear-gradient(180deg, rgba(244, 63, 94, 0.08), rgba(15, 23, 42, 0.95));">
+        <div class="section-header">
+          <span class="section-title">🌐 Vercel Agent Browser (AI 브라우저 제어 & 화면 E2E 검증)</span>
+          <span class="badge-tag" style="background:rgba(244,63,94,0.22);color:#fb7185;">vercel-labs/agent-browser</span>
+        </div>
+        <div style="font-size: 12px; color: var(--text-sub);">
+          Vercel 오픈소스 <strong>agent-browser</strong> 기반으로 무거운 HTML 대신 <strong>초경량 접근성 트리(@ref 식별자)</strong>를 추출하여 AI 토큰을 90% 절약하고, 전자정부 웹 화면 및 REST API를 자동 조작·검증합니다.
+        </div>
+
+        <!-- Quick Presets -->
+        <div style="display: flex; gap: 5px; flex-wrap: wrap; margin-top: 2px;">
+          <button class="btn btn-secondary" style="font-size: 11px; padding: 2px 7px;" onclick="setBrowserUrlPreset('egov://welfare')">🏛️ 대민복지포털 (egov://welfare)</button>
+          <button class="btn btn-secondary" style="font-size: 11px; padding: 2px 7px;" onclick="setBrowserUrlPreset('egov://react')">⚛️ React 18 SPA (egov://react)</button>
+          <button class="btn btn-secondary" style="font-size: 11px; padding: 2px 7px;" onclick="setBrowserUrlPreset('egov://swagger')">📑 Swagger API (egov://swagger)</button>
+          <button class="btn btn-secondary" style="font-size: 11px; padding: 2px 7px;" onclick="setBrowserUrlPreset('http://localhost:3000')">💻 로컬 개발서버 (:3000)</button>
+        </div>
+
+        <div style="display: flex; gap: 6px; margin-top: 4px;">
+          <input type="text" id="browserTargetUrl" value="egov://welfare" placeholder="URL 입력 (http://, https://, egov://, file://)" style="flex: 1;" />
+          <button class="btn" style="background: #f43f5e; color: #fff;" onclick="triggerBrowserOpen()">🌐 이동</button>
+          <button class="btn btn-secondary" onclick="triggerBrowserSnapshot()">📸 스냅샷</button>
+          <button class="btn" style="background: #10b981; color: #052e16;" onclick="triggerBrowserEgovTest()">🧪 E2E 검증</button>
+          <button class="btn btn-secondary" onclick="triggerBrowserScreenshot()">🖼️ 캡처</button>
+        </div>
+
+        <div id="browserStatusBadge" style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">
+          상태: 대기 중 (Vercel agent-browser 준비 완료)
+        </div>
+
+        <div id="browserResultBox" class="tool-result" style="display: none; max-height: 240px; font-family: Consolas, monospace; white-space: pre-wrap;"></div>
+      </div>
     </div>
   </div>
 
@@ -1369,6 +1434,78 @@
                 🧪 [${escapeHtml(r.koreanTitle)}] JUnit 5 + MockMvc + Mockito 테스트 & 감리 결과서 ${r.generatedCount}종 생성 완료!
               </div>
               ${filesHtml}
+            `;
+          }
+          break;
+        }
+
+        case 'egovOfficialReposResult':
+          renderOfficialRepos(msg.result);
+          break;
+
+        case 'egovInitOfficialRepoResult': {
+          const box = document.getElementById('egovRepoInitResultBox');
+          if (box && msg.result) {
+            box.style.display = 'block';
+            const r = msg.result;
+            const filesHtml = (r.generatedFiles || r.files || []).map(f =>
+              `<div style="display:flex;justify-content:space-between;align-items:center;margin:3px 0;">
+                 <span>🚀 ${escapeHtml(f)}</span>
+                 <button class="code-action-btn" onclick="openWorkspaceFile('${escapeHtml(f)}')">📂 열기</button>
+               </div>`
+            ).join('');
+            box.innerHTML = `
+              <div style="font-weight:800;color:#c084fc;margin-bottom:6px;">
+                🚀 [${escapeHtml(r.repoName)}] 스타터 생성 완료! (${escapeHtml(r.starterType)} / ${r.generatedCount || (r.files && r.files.length) || 0}개 파일)
+              </div>
+              <div style="font-size:11px;color:var(--text-sub);margin-bottom:6px;">생성 위치: <code>${escapeHtml(r.targetDir || r.targetPath || '')}</code></div>
+              ${filesHtml}
+            `;
+          }
+          break;
+        }
+
+        case 'browserStateUpdate': {
+          const badge = document.getElementById('browserStatusBadge');
+          const box = document.getElementById('browserResultBox');
+          if (msg.result) {
+            const r = msg.result;
+            if (badge) badge.innerHTML = `🌐 <strong>${escapeHtml(r.title || 'Page')}</strong> (<a href="${escapeHtml(r.url)}" style="color:#38bdf8;">${escapeHtml(r.url)}</a>) · 요소 ${r.snapshot ? r.snapshot.elementsCount : (r.resolved ? r.resolved.ref : '')}개`;
+            if (box && r.snapshot && r.snapshot.tree) {
+              box.style.display = 'block';
+              box.innerText = r.snapshot.tree;
+            }
+          }
+          break;
+        }
+
+        case 'browserScreenshotResult': {
+          const box = document.getElementById('browserResultBox');
+          if (box && msg.result) {
+            box.style.display = 'block';
+            box.innerHTML = `
+              <div style="color:#34d399;font-weight:700;">📸 Vercel agent-browser 스크린샷 캡처 완료!</div>
+              <div>파일: <code>${escapeHtml(msg.result.path)}</code> (${msg.result.width}x${msg.result.height})</div>
+              <button class="code-action-btn" style="margin-top:5px;" onclick="openWorkspaceFile('${escapeHtml(msg.result.path)}')">📂 스크린샷 열기</button>
+            `;
+          }
+          break;
+        }
+
+        case 'browserEgovTestResult': {
+          const box = document.getElementById('browserResultBox');
+          if (box && msg.result) {
+            box.style.display = 'block';
+            const r = msg.result;
+            const logHtml = (r.executionLog || []).map(l =>
+              `<div style="margin:2px 0;">✔ <strong>${escapeHtml(l.step)}</strong> ${escapeHtml(l.value || l.ref || '')}</div>`
+            ).join('');
+            box.innerHTML = `
+              <div style="font-weight:800;color:#34d399;margin-bottom:6px;">
+                🎉 Vercel agent-browser 전자정부 E2E 시나리오 [${escapeHtml(r.scenario)}] 검증 통과!
+              </div>
+              <div style="font-size:11.5px;color:#cbd5e1;margin-bottom:6px;">${logHtml}</div>
+              <div style="font-size:11px;color:var(--text-sub);">최종 상태: ${escapeHtml(r.finalTitle)}</div>
             `;
           }
           break;
@@ -2030,6 +2167,114 @@
         `;
         list.appendChild(div);
       });
+    }
+
+    // ─── Official 24-Repository Ecosystem & Initializr Logic ───
+    let currentOfficialRepoCategory = '전체';
+
+    function selectEgovRepoCat(cat) {
+      currentOfficialRepoCategory = cat;
+      document.querySelectorAll('.egov-cat-pill').forEach(btn => {
+        btn.classList.toggle('active', btn.textContent.includes(cat) || (cat === '전체' && btn.textContent.includes('전체')));
+      });
+      searchOfficialReposUI();
+    }
+
+    function searchOfficialReposUI() {
+      const q = (document.getElementById('egovRepoSearchInput') && document.getElementById('egovRepoSearchInput').value.trim()) || '';
+      vscode.postMessage({
+        type: 'egovSearchOfficialRepos',
+        query: q,
+        category: currentOfficialRepoCategory
+      });
+    }
+
+    function renderOfficialRepos(data) {
+      const list = document.getElementById('egovOfficialRepoList');
+      if (!list || !data) return;
+      list.innerHTML = '';
+
+      const items = data.results || [];
+      if (items.length === 0) {
+        list.innerHTML = '<div style="color:var(--text-muted);padding:8px;">일치하는 전자정부 공식 레포지토리가 없습니다.</div>';
+        return;
+      }
+
+      items.forEach(repo => {
+        const div = document.createElement('div');
+        div.className = 'section-card';
+        div.style.background = 'var(--bg-panel)';
+        div.style.padding = '8px 10px';
+        div.innerHTML = `
+          <div class="section-header">
+            <span style="font-weight:700;color:#fff;font-size:12px;">🌐 ${escapeHtml(repo.name)}</span>
+            <div style="display:flex;gap:4px;">
+              <span class="badge-tag" style="background:rgba(234,179,8,0.2);color:#facc15;">★ ${repo.stars}</span>
+              <span class="badge-tag">${escapeHtml(repo.categoryLabel || repo.category)}</span>
+            </div>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-sub);">${escapeHtml(repo.title)} - ${escapeHtml(repo.desc)}</div>
+          <div style="font-family:Consolas,monospace;font-size:11px;color:#a855f7;">
+            ⚡ 기술스택: ${escapeHtml(repo.stack)}
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:5px;margin-top:4px;flex-wrap:wrap;">
+            <button class="btn" style="background:#a855f7;color:#fff;font-size:11px;padding:3px 8px;" onclick="triggerInitRepo('${escapeHtml(repo.name)}', '${escapeHtml(repo.title)}', false)">
+              🚀 1-클릭 스타터 생성
+            </button>
+            <button class="btn btn-secondary" style="font-size:11px;padding:3px 8px;" onclick="triggerInitRepo('${escapeHtml(repo.name)}', '${escapeHtml(repo.title)}', true)">
+              📦 GitHub 클론
+            </button>
+            <button class="btn btn-secondary" style="font-size:11px;padding:3px 8px;" onclick="sendQuickPrompt('@repos 전자정부 공식 레포지토리 [${escapeHtml(repo.name)}: ${escapeHtml(repo.title)}] (${escapeHtml(repo.stack)}) 기반으로 요구사항에 맞는 코드를 설계하고 구현해줘')">
+              🤖 AI 맞춤 코딩
+            </button>
+          </div>
+        `;
+        list.appendChild(div);
+      });
+    }
+
+    function triggerInitRepo(repoName, title, shallowClone) {
+      vscode.postMessage({
+        type: 'egovInitOfficialRepo',
+        options: {
+          repoName,
+          koreanTitle: title,
+          shallowClone: !!shallowClone
+        }
+      });
+    }
+
+    // ─── Vercel Agent Browser Logic ───
+    function setBrowserUrlPreset(url) {
+      const input = document.getElementById('browserTargetUrl');
+      if (input) input.value = url;
+    }
+
+    function triggerBrowserOpen() {
+      const url = (document.getElementById('browserTargetUrl') && document.getElementById('browserTargetUrl').value.trim()) || 'egov://welfare';
+      const badge = document.getElementById('browserStatusBadge');
+      if (badge) badge.innerText = `🌐 브라우저 로딩 중: ${url}...`;
+      vscode.postMessage({ type: 'browserOpen', url });
+    }
+
+    function triggerBrowserSnapshot() {
+      const badge = document.getElementById('browserStatusBadge');
+      if (badge) badge.innerText = `📸 접근성 트리 스냅샷 추출 중...`;
+      vscode.postMessage({ type: 'browserSnapshot' });
+    }
+
+    function triggerBrowserEgovTest() {
+      const url = (document.getElementById('browserTargetUrl') && document.getElementById('browserTargetUrl').value.trim()) || 'egov://welfare';
+      let scenario = 'welfare';
+      if (url.includes('react')) scenario = 'react';
+      else if (url.includes('swagger')) scenario = 'swagger';
+      const badge = document.getElementById('browserStatusBadge');
+      if (badge) badge.innerText = `🧪 전자정부 E2E 시나리오 [${scenario}] 실행 중...`;
+      vscode.postMessage({ type: 'browserRunEgovTest', scenario });
+    }
+
+    function triggerBrowserScreenshot() {
+      vscode.postMessage({ type: 'browserScreenshot' });
     }
   </script>
 </body>

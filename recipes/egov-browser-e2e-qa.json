@@ -1,0 +1,23 @@
+{
+  "id": "egov-browser-e2e-qa",
+  "title": "🌐 Vercel agent-browser 전자정부 웹 UI 자동화 및 E2E 무결성 검증",
+  "category": "eGovFrame Browser QA",
+  "description": "Vercel agent-browser의 초경량 접근성 트리(@ref 식별자)를 추출하여 전자정부 React 프론트엔드 및 대민복지 포털 신청 화면의 E2E 무결성을 자동 조작·검증합니다.",
+  "steps": [
+    {
+      "name": "전자정부 대민복지 포털 접근성 스냅샷 수집",
+      "action": "ai_prompt",
+      "prompt": "@browser browser_open 도구로 'egov://welfare'를 열고, browser_snapshot 도구로 @ref 접근성 트리를 분석해줘."
+    },
+    {
+      "name": "신청서 양식 자동 입력 및 제출 E2E 시나리오 실행",
+      "action": "ai_prompt",
+      "prompt": "@browser browser_fill 도구로 신청인 성명 및 주민번호를 입력하고, browser_click 도구로 개인정보 동의 및 제출하기 버튼을 클릭하여 접수 완료 상태를 검증해줘."
+    },
+    {
+      "name": "화면 스크린샷 아티팩트 캡처",
+      "action": "ai_prompt",
+      "prompt": "@browser browser_screenshot 도구를 호출하여 최종 검증 화면의 스크린샷 아티팩트를 저장해줘."
+    }
+  ]
+}
