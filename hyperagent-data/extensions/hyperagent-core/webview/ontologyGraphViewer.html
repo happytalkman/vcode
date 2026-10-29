@@ -278,6 +278,40 @@
       stroke: #fff;
       transform: scale(1.15);
     }
+
+    /* Sub-header category pills */
+    .cat-pill {
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #94a3b8;
+      font-size: 10px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .cat-pill:hover { background: #334155; color: #fff; }
+    .cat-pill.active {
+      background: #0284c7;
+      border-color: #38bdf8;
+      color: #fff;
+      font-weight: 700;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.4);
+    }
+
+    /* Floating HUD Button */
+    .hud-btn {
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #cbd5e1;
+      padding: 3px 7px;
+      border-radius: 4px;
+      font-size: 11px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .hud-btn:hover { background: #334155; color: #fff; border-color: #38bdf8; }
     .node text {
       font-size: 11px;
       fill: #f1f5f9;
@@ -581,6 +615,16 @@
   <div id="main-container">
     <svg id="graph-canvas"></svg>
 
+    <!-- Sub-Header Quick Filter Bar -->
+    <div id="sub-filter-bar" style="position:absolute; top:12px; left:20px; display:flex; align-items:center; gap:6px; background:rgba(15,23,42,0.92); border:1px solid #334155; padding:4px 10px; border-radius:8px; z-index:15; backdrop-filter:blur(8px); box-shadow:0 4px 14px rgba(0,0,0,0.5);">
+      <span style="font-size:10px; color:#94a3b8; font-weight:700;">🏷️ 컴포넌트 필터:</span>
+      <button class="cat-pill active" onclick="filterCategory('all', this)">전체</button>
+      <button class="cat-pill" onclick="filterCategory('msa', this)">☁️ 클라우드 MSA</button>
+      <button class="cat-pill" onclick="filterCategory('cop', this)">👥 협업/게시판(cop)</button>
+      <button class="cat-pill" onclick="filterCategory('uat', this)">🔐 보안/인증(uat)</button>
+      <button class="cat-pill" onclick="filterCategory('sym', this)">⚙️ 시스템(sym)</button>
+    </div>
+
     <!-- Navigation Minimap -->
     <div id="minimap-container">
       <div class="minimap-header">
@@ -591,6 +635,15 @@
         <svg id="minimap-svg"></svg>
         <div id="minimap-viewport"></div>
       </div>
+    </div>
+
+    <!-- Floating Zoom & Pan HUD -->
+    <div id="zoom-hud" style="position:absolute; bottom:20px; left:240px; display:flex; align-items:center; gap:4px; background:rgba(15,23,42,0.92); border:1px solid #334155; padding:4px 8px; border-radius:8px; z-index:15; box-shadow:0 6px 20px rgba(0,0,0,0.6); backdrop-filter:blur(8px);">
+      <button class="hud-btn" onclick="zoomIn()" title="확대 (+)">➕</button>
+      <button class="hud-btn" onclick="zoomOut()" title="축소 (-)">➖</button>
+      <button class="hud-btn" onclick="recenterGraph()" title="중앙 정렬">🎯 중앙</button>
+      <button class="hud-btn" onclick="resetZoom()" title="화면 맞춤">🔄 맞춤</button>
+      <span style="font-size:10px; color:#38bdf8; font-family:monospace; margin-left:4px;" id="zoom-level-text">100%</span>
     </div>
 
     <!-- Side Sheet: SPO Inspector & Source Viewer -->
@@ -668,6 +721,20 @@
               • 행안부 시큐어코딩 47개 규정: 100% 준수 (Grade A+)
             </div>
           </div>
+
+          <!-- 1-Click Architecture Auto-Healing & Scaffolding -->
+          <div id="egov-healing-card" style="margin-top:2px; background:linear-gradient(135deg, #13271f, #0f172a); border:1px solid #10b981; border-radius:8px; padding:12px;">
+            <div style="font-size:11px; font-weight:700; color:#34d399; display:flex; align-items:center; gap:6px; margin-bottom:6px;">
+              <span>🩺</span> 전자정부 아키텍처 자동 치유 & 누락 티어 보완
+            </div>
+            <div style="font-size:10px; color:#cbd5e1; margin-bottom:8px; line-height:1.4;" id="healing-desc">
+              현재 선택된 도메인의 5-Tier 완전성을 점검하고 결손된 티어(DAO, Service, Controller, JSP)를 전자정부 표준 규격으로 1-클릭 자동 보완합니다.
+            </div>
+            <button class="btn" style="width:100%; background:linear-gradient(135deg, #059669, #10b981); color:#fff; font-weight:700; justify-content:center; padding:7px; border:none;" onclick="triggerArchitectureHealing()">
+              ⚡ 선택 도메인 전자정부 4.x 5-Tier 자동 치유 및 동기화
+            </button>
+            <div id="healing-result" style="margin-top:8px; font-size:11px; color:#6ee7b7; display:none; background:#022c22; padding:6px; border-radius:4px; border:1px solid #059669;"></div>
+          </div>
         </div>
 
         <!-- TAB 3: Source Code Snippet -->
@@ -689,6 +756,16 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
 
         <!-- TAB 4: SPARQL / Cypher / Mermaid Generator -->
         <div id="tab-query-content" style="display:none; flex-direction:column; gap:10px;">
+          <div style="background:#0f172a; border:1px solid #334155; padding:8px; border-radius:6px;">
+            <label style="font-size:10px; color:#94a3b8; font-weight:700; display:block; margin-bottom:4px;">🔍 엔터프라이즈 온톨로지 쿼리 프리셋</label>
+            <select id="query-preset-select" onchange="applyQueryPreset(this.value)" style="width:100%; background:#0b0f19; border:1px solid #334155; color:#38bdf8; font-size:10px; padding:5px; border-radius:4px;">
+              <option value="mutations">🔥 1. DB 변경을 유발하는 모든 비즈니스 액션 (Kinetic Mutations)</option>
+              <option value="unprotected">🛡️ 2. 보안 인증/인가 경계를 거치는 Dynamic 웹 엔드포인트</option>
+              <option value="blast">💥 3. DTO 수정 시 전파되는 3계층 Blast Radius 경로</option>
+              <option value="5tier">🏛️ 4. 전자정부 5-Tier 전체 인과체인 (Controller→Table)</option>
+            </select>
+          </div>
+
           <div style="display:flex; justify-content:space-between; align-items:center;">
             <span style="font-size:11px; color:#94a3b8;">Neo4j Cypher & W3C SPARQL</span>
             <button class="btn" style="padding:3px 8px; font-size:10px;" onclick="copyActiveQuery()">📋 쿼리 복사</button>
@@ -893,6 +970,9 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
         .on('zoom', (event) => {
           g.attr('transform', event.transform);
           updateMinimapViewport(event.transform);
+          const pct = Math.round(event.transform.k * 100);
+          const zEl = document.getElementById('zoom-level-text');
+          if (zEl) zEl.textContent = `${pct}%`;
         });
       svg.call(zoomBehavior);
 
@@ -1609,6 +1689,169 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
         zoomBehavior.transform,
         d3.zoomIdentity.translate(container.clientWidth / 2, container.clientHeight / 2).scale(0.85)
       );
+    }
+
+    function zoomIn() {
+      svg.transition().duration(250).call(zoomBehavior.scaleBy, 1.3);
+    }
+
+    function zoomOut() {
+      svg.transition().duration(250).call(zoomBehavior.scaleBy, 0.77);
+    }
+
+    function recenterGraph() {
+      const container = document.getElementById('main-container');
+      svg.transition().duration(400).call(
+        zoomBehavior.transform,
+        d3.zoomIdentity.translate(container.clientWidth / 2 - 200, container.clientHeight / 2 - 150).scale(1)
+      );
+    }
+
+    let currentCategoryFilter = 'all';
+    function filterCategory(cat, btn) {
+      currentCategoryFilter = cat;
+      document.querySelectorAll('.cat-pill').forEach(p => p.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+
+      if (cat === 'all') {
+        resetHighlights();
+        document.getElementById('kpi-status').textContent = '상태: 전체 온톨로지 컴포넌트 표시 중';
+        return;
+      }
+
+      const keywords = {
+        msa: ['msa', 'cloud', 'calculator', 'circuit', 'feign', 'kafka'],
+        cop: ['cop', 'bbs', 'article', 'board', 'comment'],
+        uat: ['uat', 'sec', 'login', 'auth', 'user', 'role'],
+        sym: ['sym', 'sys', 'code', 'log', 'menu', 'author']
+      }[cat] || [];
+
+      const matchedNodeIds = new Set();
+      ontologyData.nodes.forEach(n => {
+        const text = (n.name + ' ' + (n.file || '') + ' ' + (n.kind || '') + ' ' + (n.id || '')).toLowerCase();
+        if (keywords.some(kw => text.includes(kw))) {
+          matchedNodeIds.add(n.id);
+        }
+      });
+
+      nodeElements.each(function(d) {
+        const matched = matchedNodeIds.has(d.id);
+        d3.select(this)
+          .transition().duration(300)
+          .style('opacity', matched ? 1 : 0.15);
+        if (matched) {
+          d3.select(this).select('circle')
+            .style('stroke', '#38bdf8')
+            .style('stroke-width', '4px')
+            .style('filter', 'drop-shadow(0 0 10px #38bdf8)');
+        }
+      });
+
+      linkElements.each(function(d) {
+        const sId = typeof d.source === 'object' ? d.source.id : d.source;
+        const tId = typeof d.target === 'object' ? d.target.id : d.target;
+        const matched = matchedNodeIds.has(sId) && matchedNodeIds.has(tId);
+        d3.select(this)
+          .transition().duration(300)
+          .style('opacity', matched ? 1 : 0.08)
+          .style('stroke-width', matched ? '3.5px' : '1.5px');
+      });
+
+      document.getElementById('kpi-status').innerHTML = `<span style="color:#38bdf8;font-weight:700;">🏷️ [${cat.toUpperCase()}] 카테고리 필터: ${matchedNodeIds.size}개 온톨로지 노드 식별</span>`;
+    }
+
+    function triggerArchitectureHealing() {
+      const node = selectedNode;
+      const rawName = node ? (node.name || node.id) : 'Calculator';
+      const domainName = rawName.replace(/(Controller|Service|ServiceImpl|Mapper|Dto|VO)$/, '') || 'Calculator';
+
+      if (vscode) {
+        vscode.postMessage({
+          type: 'healArchitecture',
+          domainName: domainName
+        });
+      }
+
+      const resEl = document.getElementById('healing-result');
+      if (resEl) {
+        resEl.style.display = 'block';
+        resEl.innerHTML = `✔ 도메인 [<b>${domainName}</b>] 5-Tier 표준 아키텍처 치유 및 동기화 명령이 전달되었습니다.`;
+      }
+      setTimeout(() => {
+        fetchLiveOntology();
+      }, 1000);
+    }
+
+    function applyQueryPreset(preset) {
+      const node = selectedNode || (ontologyData && ontologyData.nodes && ontologyData.nodes[0]) || { name: 'Calculator' };
+      const queryPreview = document.getElementById('node-query-preview');
+      const mermaidPreview = document.getElementById('node-mermaid-preview');
+
+      if (!queryPreview || !mermaidPreview) return;
+
+      if (preset === 'mutations') {
+        queryPreview.value = 
+          "// [SPARQL / Cypher: Kinetic DB Mutations]\n" +
+          "MATCH (a:PalantirAction)-[:TRIGGERS]->(k:KineticService)-[:EXECUTES_QUERY]->(q:MyBatisQuery)-[:ACCESSES_TABLE]->(t:DatabaseTable)\n" +
+          "WHERE q.queryType IN ['INSERT', 'UPDATE', 'DELETE']\n" +
+          "RETURN a.name AS Action, k.name AS Service, q.id AS SqlId, t.name AS TargetTable;";
+        mermaidPreview.value =
+          "graph LR\n" +
+          "  Dynamic[HTTP Action / Controller] -->|mutates| Kinetic[EgovServiceImpl]\n" +
+          "  Kinetic -->|executes SQL| MyBatis[MyBatis <insert/update>]\n" +
+          "  MyBatis -->|modifies| DB[(Database Table TB_CALCULATOR)]";
+      } else if (preset === 'unprotected') {
+        queryPreview.value =
+          "// [SPARQL / Cypher: Dynamic API Endpoints with Security Audit]\n" +
+          "MATCH (d:DynamicLayer)-[:ROUTES_TO]->(c:Controller)\n" +
+          "OPTIONAL MATCH (c)-[:PROTECTED_BY]->(sec:SpringSecurity)\n" +
+          "RETURN c.name, c.apiPath, coalesce(sec.role, 'PUBLIC_PERMIT_ALL');";
+        mermaidPreview.value =
+          "graph TD\n" +
+          "  Client[Web Browser / Swagger] --> Gateway[Spring Cloud Gateway :8080]\n" +
+          "  Gateway -->|JWT / OAuth2| Dynamic[EgovCalculatorMsaApiController]\n" +
+          "  Dynamic --> CircuitBreaker{Resilience4j Circuit Breaker}";
+      } else if (preset === 'blast') {
+        queryPreview.value =
+          `// [SPARQL / Cypher: Blast Radius from ${node.name || 'Calculator'}]\n` +
+          `MATCH path = (start:OntologyNode {name: '${node.name || 'Calculator'}'})-[*1..3]-(neighbor)\n` +
+          "RETURN path, length(path) AS HopDistance ORDER BY HopDistance;";
+        mermaidPreview.value =
+          "graph LR\n" +
+          `  Root[${node.name || 'Calculator'} (Origin)] --> Hop1[1-Hop Direct Neighbor]\n` +
+          "  Hop1 --> Hop2[2-Hop Affected Services]\n" +
+          "  Hop2 --> Hop3[3-Hop Database & DTO Impact]";
+      } else {
+        queryPreview.value =
+          "// [SPARQL / Cypher: eGovFrame 5-Tier Full Causality Chain]\n" +
+          "MATCH (c:Controller)-[:CALLS]->(s:Service)<-[:IMPLEMENTS]-(si:ServiceImpl)\n" +
+          "MATCH (si)-[:INVOKES]->(m:Mapper)-[:DEFINED_IN]->(q:MyBatisQuery)-[:MAPS_TO]->(t:DatabaseTable)\n" +
+          "RETURN c.name, si.name, m.name, q.id, t.name;";
+        mermaidPreview.value =
+          "flowchart TD\n" +
+          "  Tier1[1. Controller (Dynamic)] --> Tier2[2. Service (Kinetic)]\n" +
+          "  Tier2 --> Tier3[3. Mapper Interface (Semantic)]\n" +
+          "  Tier3 --> Tier4[4. MyBatis XML Query]\n" +
+          "  Tier4 --> Tier5[5. Database Table & VO]";
+      }
+    }
+
+    // Message listener for VS Code host extension
+    if (window.addEventListener) {
+      window.addEventListener('message', event => {
+        const message = event.data;
+        if (!message) return;
+        if (message.type === 'ontologyData' && message.data) {
+          ontologyData = message.data;
+          renderGraph();
+        } else if (message.type === 'architectureHealed') {
+          const resEl = document.getElementById('healing-result');
+          if (resEl) {
+            resEl.style.display = 'block';
+            resEl.innerHTML = `✅ [치유 완료] ${message.result.koreanTitle || '도메인'} 5-Tier 표준 CRUD 9종 완벽 동기화!`;
+          }
+        }
+      });
     }
   </script>
 </body>

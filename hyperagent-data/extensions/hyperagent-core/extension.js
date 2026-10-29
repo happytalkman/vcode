@@ -588,6 +588,12 @@ class HyperAgentChatViewProvider {
 								const engine = getOntologyEngine(rootPath);
 								const data = engine.bridgeEgovFrameToOntology();
 								panel.webview.postMessage({ type: 'egovBridgeData', data });
+							} else if (msg.type === 'healArchitecture') {
+								const domainName = msg.domainName || 'Calculator';
+								if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
+								const res = agentInstance.egovEngine.scaffoldCrud({ domainName, koreanTitle: domainName + '관리' });
+								vscode.window.showInformationMessage(`🩺 [전자정부 5-Tier 자동 치유] ${domainName} 표준 CRUD 9종 완벽 동기화 완료!`);
+								panel.webview.postMessage({ type: 'architectureHealed', result: res });
 							}
 						});
 					} catch (e) {
@@ -1004,6 +1010,12 @@ function activate(context) {
 				const engine = getOntologyEngine(rootPath);
 				const bridgeData = engine.bridgeEgovFrameToOntology(msg.projectPath || '');
 				panel.webview.postMessage({ type: 'egovBridgeData', bridgeData });
+			} else if (msg.type === 'healArchitecture') {
+				const domainName = msg.domainName || 'Calculator';
+				if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
+				const res = agentInstance.egovEngine.scaffoldCrud({ domainName, koreanTitle: domainName + '관리' });
+				vscode.window.showInformationMessage(`🩺 [전자정부 5-Tier 자동 치유] ${domainName} 표준 CRUD 9종 완벽 동기화 완료!`);
+				panel.webview.postMessage({ type: 'architectureHealed', result: res });
 			}
 		});
 	});
