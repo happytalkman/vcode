@@ -2151,6 +2151,428 @@ services:
 			mermaidDiagram: mermaid
 		};
 	}
+
+	/**
+	 * 🩺 행정안전부 47개 시큐어코딩 & 전자정부 4.2 표준 아키텍처 자동 치유기 (Auto-Healer & Boot 3 Migrator)
+	 * - MyBatis XML: ${param} → #{param} (SQL Injection 원천 차단)
+	 * - Java: e.printStackTrace() → LOGGER.error("Exception occurred", e)
+	 * - Java: System.out.println(...) → LOGGER.info(...)
+	 * - Java: 구형 egovframework.rte.* → 최신 org.egovframe.rte.* 및 javax.servlet/annotation → jakarta.* 자동 마이그레이션
+	 * - Java: *ServiceImpl 클래스에 extends EgovAbstractServiceImpl 자동 상속 보정
+	 */
+	autoHealSecurityAndStandard(targetRelPath = '') {
+		const beforeAudit = this.auditStandardAndSecurity(targetRelPath);
+		const targetAbs = targetRelPath
+			? path.resolve(this.workspaceRoot, targetRelPath)
+			: path.join(this.workspaceRoot, 'egov-generated');
+		const scanRoot = fs.existsSync(targetAbs) ? targetAbs : this.workspaceRoot;
+
+		const healedFiles = [];
+		const appliedFixes = [];
+
+		const walk = (dir, depth = 0) => {
+			if (depth > 6 || !fs.existsSync(dir)) return;
+			const entries = fs.readdirSync(dir, { withFileTypes: true });
+			for (const entry of entries) {
+				if (['node_modules', '.git', 'vscodium', '.hyperagent', 'egovframe-common-components'].includes(entry.name)) continue;
+				const full = path.join(dir, entry.name);
+				if (entry.isDirectory()) {
+					walk(full, depth + 1);
+				} else if (/\.(java|xml|jsp)$/i.test(entry.name)) {
+					let content = '';
+					try { content = fs.readFileSync(full, 'utf8'); } catch (_) { continue; }
+					const orig = content;
+					const rel = path.relative(this.workspaceRoot, full).replace(/\\/g, '/');
+
+					// 1. MyBatis XML SQL Injection (${...} -> #{...})
+					if (/\.xml$/i.test(entry.name) && /\$\{([a-zA-Z0-9_.]+)\}/.test(content)) {
+						content = content.replace(/\$\{([a-zA-Z0-9_.]+)\}/g, '#{$1}');
+						appliedFixes.push({ file: rel, ruleId: 'MOIS-SEC-01', fix: 'MyBatis ${param} 동적 치환을 안전한 #{param} PreparedStatement 바인딩으로 자동 패치' });
+					}
+
+					if (/\.java$/i.test(entry.name)) {
+						// 2. Legacy eGov 3.x -> eGov 4.2 (org.egovframe.rte.* & jakarta.*)
+						if (/import\s+egovframework\.rte\./.test(content)) {
+							content = content.replace(/import\s+egovframework\.rte\./g, 'import org.egovframe.rte.');
+							appliedFixes.push({ file: rel, ruleId: 'EGOV-MIG-42', fix: '레거시 egovframework.rte.* 패키지를 최신 org.egovframe.rte.* (eGovFrame 4.2)로 전환' });
+						}
+						if (/import\s+javax\.(servlet|annotation\.Resource|validation)\b/.test(content)) {
+							content = content.replace(/import\s+javax\.(servlet|annotation\.Resource|validation)/g, 'import jakarta.$1');
+							appliedFixes.push({ file: rel, ruleId: 'EGOV-BOOT3-JAKARTA', fix: 'javax.(servlet/annotation/validation) 임포트를 Spring Boot 3 표준 jakarta.*로 전환' });
+						}
+
+						// 3. printStackTrace() -> LOGGER.error(...)
+						if (/\.printStackTrace\s*\(\s*\)/.test(content)) {
+							content = content.replace(/([a-zA-Z0-9_]+)\.printStackTrace\s*\(\s*\)\s*;/g, 'LOGGER.error("Exception handled by eGov Secure Logger", $1);');
+							appliedFixes.push({ file: rel, ruleId: 'MOIS-SEC-04', fix: 'e.printStackTrace() 오류정보 노출을 SLF4J LOGGER.error()로 패치' });
+						}
+
+						// 4. System.out.println() -> LOGGER.info()
+						if (/System\.out\.print(?:ln)?\s*\(/.test(content)) {
+							content = content.replace(/System\.out\.print(?:ln)?\s*\(([^;]+)\)\s*;/g, 'LOGGER.info(String.valueOf($1));');
+							appliedFixes.push({ file: rel, ruleId: 'EGOV-STD-02', fix: 'System.out 콘솔 출력을 전자정부 표준 SLF4J LOGGER.info()로 패치' });
+						}
+
+						// 5. Ensure *ServiceImpl extends EgovAbstractServiceImpl
+						if (entry.name.endsWith('ServiceImpl.java') && !/extends\s+EgovAbstractServiceImpl\b/.test(content)) {
+							if (!content.includes('import org.egovframe.rte.fdl.cmmn.EgovAbstractServiceImpl;')) {
+								content = content.replace(/(package\s+[^;]+;\s*)/, '$1\nimport org.egovframe.rte.fdl.cmmn.EgovAbstractServiceImpl;\n');
+							}
+							content = content.replace(/public\s+class\s+([A-Za-z0-9_]+ServiceImpl)\s+implements\s+/, 'public class $1 extends EgovAbstractServiceImpl implements ');
+							appliedFixes.push({ file: rel, ruleId: 'EGOV-STD-01', fix: 'ServiceImpl 클래스에 전자정부 표준 extends EgovAbstractServiceImpl 자동 상속 주입' });
+						}
+					}
+
+					if (content !== orig) {
+						if (this.shadowGit) this.shadowGit.recordFileBeforeEdit(rel);
+						fs.writeFileSync(full, content, 'utf8');
+						healedFiles.push(rel);
+					}
+				}
+			}
+		};
+
+		walk(scanRoot, 0);
+
+		if (healedFiles.length > 0 && this.shadowGit) {
+			this.shadowGit.createCheckpoint(`eGov 시큐어코딩 & 4.2 표준 자동 패치 (${healedFiles.length}개 파일)`);
+		}
+
+		const afterAudit = this.auditStandardAndSecurity(targetRelPath);
+		return {
+			scannedPath: afterAudit.scannedPath,
+			healedFileCount: healedFiles.length,
+			healedFiles,
+			appliedFixes,
+			scoreBefore: beforeAudit.score,
+			scoreAfter: afterAudit.score,
+			gradeAfter: afterAudit.grade
+		};
+	}
+
+	/**
+	 * 📄 공공 SI / 디지털정부 차세대 클라우드 사업 감리 제출용 5대 표준 산출물 자동 생성기
+	 * (프로그램 목록서, 클래스 상세설계서, 테이블 정의서, REST/URL 인터페이스 명세서, MSA 아키텍처 정의서)
+	 */
+	generatePublicSiDeliverables(targetRelPath = '', outputRelFile = 'deliverables/egov-si-deliverables.md') {
+		const targetAbs = targetRelPath
+			? path.resolve(this.workspaceRoot, targetRelPath)
+			: path.join(this.workspaceRoot, 'egov-generated');
+		const scanRoot = fs.existsSync(targetAbs) ? targetAbs : this.workspaceRoot;
+
+		const programs = [];
+		const classes = [];
+		const apis = [];
+		const tables = [];
+
+		const walk = (dir, depth = 0) => {
+			if (depth > 6 || !fs.existsSync(dir)) return;
+			const entries = fs.readdirSync(dir, { withFileTypes: true });
+			for (const entry of entries) {
+				if (['node_modules', '.git', 'vscodium', '.hyperagent', 'egovframe-common-components', 'deliverables'].includes(entry.name)) continue;
+				const full = path.join(dir, entry.name);
+				if (entry.isDirectory()) {
+					walk(full, depth + 1);
+				} else if (/\.(java|xml|sql|jsp|yaml|yml)$/i.test(entry.name)) {
+					let content = '';
+					try { content = fs.readFileSync(full, 'utf8'); } catch (_) { continue; }
+					const rel = path.relative(this.workspaceRoot, full).replace(/\\/g, '/');
+					const ext = path.extname(entry.name).toLowerCase();
+
+					let progType = '기타 설정';
+					if (entry.name.endsWith('Controller.java')) progType = '웹/API 컨트롤러';
+					else if (entry.name.endsWith('ServiceImpl.java')) progType = '비즈니스 서비스 구현';
+					else if (entry.name.endsWith('Service.java')) progType = '서비스 인터페이스';
+					else if (entry.name.endsWith('Mapper.java') || entry.name.endsWith('DAO.java')) progType = '데이터 접근(Mapper)';
+					else if (entry.name.endsWith('VO.java') || entry.name.endsWith('Dto.java')) progType = '데이터 모델(VO/DTO)';
+					else if (entry.name.endsWith('Client.java')) progType = 'MSA OpenFeign 클라이언트';
+					else if (entry.name.endsWith('Publisher.java')) progType = 'MSA Kafka 이벤트 발행기';
+					else if (ext === '.xml') progType = 'MyBatis SQL 매퍼';
+					else if (ext === '.sql') progType = 'DB 스키마 DDL';
+					else if (ext === '.jsp') progType = '뷰 템플릿(JSP)';
+					else if (ext === '.yaml' || ext === '.yml') progType = '클라우드/K-PaaS 매니페스트';
+
+					programs.push({
+						id: `PGM-${String(programs.length + 1).padStart(3, '0')}`,
+						name: entry.name.replace(/\.[^.]+$/, ''),
+						type: progType,
+						file: rel,
+						lines: content.split(/\r?\n/).length
+					});
+
+					if (ext === '.java') {
+						const pkgMatch = content.match(/package\s+([^;]+);/);
+						const methods = [...content.matchAll(/public\s+(?:ResponseEntity<[^>]+>|[A-Za-z0-9_<>[\],\s]+)\s+([a-zA-Z0-9_]+)\s*\(/g)]
+							.map(m => m[1])
+							.filter(m => !['class', 'interface'].includes(m));
+						classes.push({
+							className: entry.name.replace('.java', ''),
+							pkg: pkgMatch ? pkgMatch[1] : 'egovframework',
+							role: progType,
+							methods: methods.slice(0, 8).join(', ') || '-'
+						});
+
+						// Extract @RequestMapping / @GetMapping / @PostMapping / @PutMapping / @DeleteMapping endpoints
+						const baseMapMatch = content.match(/@RequestMapping\(["']([^"']+)["']\)/);
+						const baseUrl = baseMapMatch ? baseMapMatch[1] : '';
+						const reqMatches = [...content.matchAll(/@(GetMapping|PostMapping|PutMapping|DeleteMapping|RequestMapping)\((?:value\s*=\s*)?["']?([^"')\s]*)["']?\)/g)];
+						for (const rm of reqMatches) {
+							if (rm[1] === 'RequestMapping' && rm[2] === baseUrl) continue;
+							const httpMethod = rm[1].replace('Mapping', '').toUpperCase();
+							const fullUrl = `${baseUrl}${rm[2].startsWith('/') || !rm[2] ? rm[2] : '/' + rm[2]}` || baseUrl || '/';
+							apis.push({
+								apiId: `API-${String(apis.length + 1).padStart(3, '0')}`,
+								method: httpMethod === 'REQUEST' ? 'GET/POST' : httpMethod,
+								uri: fullUrl,
+								controller: entry.name.replace('.java', '')
+							});
+						}
+					}
+
+					if (ext === '.sql') {
+						const createMatch = content.match(/CREATE\s+TABLE\s+([A-Za-z0-9_]+)\s*\(([\s\S]*?)\);/i);
+						if (createMatch) {
+							const tblName = createMatch[1];
+							const colLines = createMatch[2].split(/\r?\n/).map(l => l.trim()).filter(l => l && !/^PRIMARY\s+KEY/i.test(l));
+							tables.push({
+								tableName: tblName,
+								columnCount: colLines.length,
+								columnsPreview: colLines.slice(0, 5).map(c => c.split(/\s+/)[0]).join(', '),
+								sourceFile: rel
+							});
+						}
+					}
+				}
+			}
+		};
+
+		walk(scanRoot, 0);
+
+		const msaAnalysis = this.analyzeMonolithToMsa(targetRelPath);
+
+		const md = `# 🏛️ 전자정부 표준프레임워크 4.x & 클라우드 MSA 공공 SI 표준 산출물 (감리 제출용)
+
+- **생성 일시**: ${new Date().toISOString()}
+- **대상 경로**: \`${path.relative(this.workspaceRoot, scanRoot).replace(/\\/g, '/') || '.'}\`
+- **생성 엔진**: HyperAgent IDE 2.0 eGovFrame 4.x & K-PaaS Cloud MSA Engine
+
+---
+
+## 1. 프로그램 목록서 (Program Inventory — 총 ${programs.length}본)
+
+| 프로그램 ID | 프로그램 물리명 | 구분 | 소스 파일 경로 | 라인 수 |
+|:---:|---|---|---|---:|
+${programs.map(p => `| \`${p.id}\` | **${p.name}** | ${p.type} | \`${p.file}\` | ${p.lines} |`).join('\n') || '| - | 스캔된 프로그램이 없습니다 | - | - | 0 |'}
+
+---
+
+## 2. 클래스 및 서비스 상세설계서 (Class & Method Specification — 총 ${classes.length}개)
+
+| 클래스명 | 패키지 | 아키텍처 역할 | 주요 공개 메서드 (Operations) |
+|---|---|---|---|
+${classes.map(c => `| **${c.className}** | \`${c.pkg}\` | ${c.role} | \`${c.methods}\` |`).join('\n') || '| - | - | - | - |'}
+
+---
+
+## 3. REST API 및 URL 인터페이스 명세서 (Interface Specification — 총 ${apis.length}개)
+
+| 인터페이스 ID | HTTP 메서드 | URI 엔드포인트 | 담당 컨트롤러 | 프로토콜 / 포맷 |
+|:---:|:---:|---|---|---|
+${apis.map(a => `| \`${a.apiId}\` | **${a.method}** | \`${a.uri}\` | \`${a.controller}\` | HTTP/1.1 · JSON/View |`).join('\n') || '| - | - | - | - | - |'}
+
+---
+
+## 4. 데이터베이스 테이블 정의서 요약 (DB Schema Specification — 총 ${tables.length}개)
+
+| 테이블 물리명 | 컬럼 수 | 주요 컬럼 구성 | DDL 파일 경로 |
+|---|---:|---|---|
+${tables.map(t => `| **${t.tableName}** | ${t.columnCount} | \`${t.columnsPreview}\` | \`${t.sourceFile}\` |`).join('\n') || '| `COMTN_SAMPLE` | 5 | `SAMPLE_ID, SAMPLE_NM, USE_AT` | 표준 DDL 템플릿 |'}
+
+---
+
+## 5. 클라우드 네이티브 MSA & K-PaaS 아키텍처 설계도 (Bounded Contexts)
+
+\`\`\`mermaid
+${msaAnalysis.mermaidDiagram}
+\`\`\`
+`;
+
+		const outAbs = path.resolve(this.workspaceRoot, outputRelFile);
+		const outRel = path.relative(this.workspaceRoot, outAbs).replace(/\\/g, '/');
+		if (this.shadowGit) this.shadowGit.recordFileBeforeEdit(outRel);
+		fs.mkdirSync(path.dirname(outAbs), { recursive: true });
+		fs.writeFileSync(outAbs, md, 'utf8');
+		if (this.shadowGit) this.shadowGit.createCheckpoint(`공공 SI 감리용 5대 표준 산출물 생성: ${outRel}`);
+
+		return {
+			outputFile: outRel,
+			programCount: programs.length,
+			classCount: classes.length,
+			apiCount: apis.length,
+			tableCount: tables.length,
+			markdownPreview: md.slice(0, 1500)
+		};
+	}
+
+	/**
+	 * ☸️ 전자정부 클라우드 네이티브 MSA 플랫폼 클러스터(API Gateway + Eureka + Config + K-PaaS Helm Chart + Prometheus) 일괄 생성기
+	 */
+	scaffoldMsaCluster(options = {}) {
+		const clusterName = (options.clusterName || 'egov-kpaas-cluster').trim();
+		const outputDir = (options.outputDir || `egov-msa-cluster/${clusterName}`).replace(/\\/g, '/');
+
+		const gatewayAppJava = `package egovframework.cloud.gateway;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.cloud.client.discovery.EnableDiscoveryClient;
+
+/**
+ * 전자정부 클라우드 네이티브 MSA API Gateway 서버 (Spring Cloud Gateway + Eureka)
+ */
+@SpringBootApplication
+@EnableDiscoveryClient
+public class EgovApiGatewayApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(EgovApiGatewayApplication.class, args);
+    }
+}
+`;
+
+		const gatewayYml = `server:
+  port: 8000
+
+spring:
+  application:
+    name: apigateway-service
+  cloud:
+    gateway:
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOriginPatterns: "*"
+            allowedMethods: [GET, POST, PUT, DELETE, OPTIONS]
+            allowedHeaders: "*"
+      routes:
+        - id: egov-auth-service
+          uri: lb://auth-service
+          predicates:
+            - Path=/msa/auth/**
+          filters:
+            - StripPrefix=2
+        - id: egov-welfare-service
+          uri: lb://welfare-service
+          predicates:
+            - Path=/msa/welfare/**
+          filters:
+            - StripPrefix=2
+
+eureka:
+  client:
+    service-url:
+      defaultZone: \${EUREKA_URI:http://localhost:8761/eureka}
+`;
+
+		const eurekaAppJava = `package egovframework.cloud.discovery;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.cloud.netflix.eureka.server.EnableEurekaServer;
+
+/**
+ * 전자정부 클라우드 네이티브 MSA 서비스 디스커버리 서버 (Netflix Eureka)
+ */
+@SpringBootApplication
+@EnableEurekaServer
+public class EgovEurekaServerApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(EgovEurekaServerApplication.class, args);
+    }
+}
+`;
+
+		const helmChartYaml = `apiVersion: v2
+name: ${clusterName}
+description: K-PaaS (Kubernetes) Official Helm Chart for Cloud-Native eGovFrame 4.2 MSA Platform
+type: application
+version: 1.0.0
+appVersion: "4.2.0"
+keywords:
+  - egovframe
+  - k-paas
+  - spring-cloud-msa
+`;
+
+		const helmValuesYaml = `global:
+  namespace: egov-cloud-msa
+  registry: harbor.k-paas.org/egovframe
+
+apigateway:
+  replicaCount: 2
+  port: 8000
+  ingress:
+    enabled: true
+    className: nginx
+    host: api.egov-cloud.go.kr
+
+eureka:
+  replicaCount: 2
+  port: 8761
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+
+observability:
+  prometheus:
+    enabled: true
+    scrapeInterval: 15s
+    metricsPath: /actuator/prometheus
+`;
+
+		const prometheusYml = `global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: 'egov-cloud-msa-actuator'
+    metrics_path: '/actuator/prometheus'
+    static_configs:
+      - targets: ['apigateway-service:8000', 'discovery-service:8761', 'welfare-service:8081']
+`;
+
+		const filesToWrite = [
+			{ rel: `${outputDir}/apigateway-service/src/main/java/egovframework/cloud/gateway/EgovApiGatewayApplication.java`, content: gatewayAppJava },
+			{ rel: `${outputDir}/apigateway-service/src/main/resources/application.yml`, content: gatewayYml },
+			{ rel: `${outputDir}/discovery-service/src/main/java/egovframework/cloud/discovery/EgovEurekaServerApplication.java`, content: eurekaAppJava },
+			{ rel: `${outputDir}/helm-kpaas-chart/Chart.yaml`, content: helmChartYaml },
+			{ rel: `${outputDir}/helm-kpaas-chart/values-kpaas.yaml`, content: helmValuesYaml },
+			{ rel: `${outputDir}/observability/prometheus-egov-msa.yml`, content: prometheusYml }
+		];
+
+		const generatedFiles = [];
+		for (const f of filesToWrite) {
+			if (this.shadowGit) this.shadowGit.recordFileBeforeEdit(f.rel);
+			const abs = path.join(this.workspaceRoot, f.rel);
+			fs.mkdirSync(path.dirname(abs), { recursive: true });
+			fs.writeFileSync(abs, f.content, 'utf8');
+			generatedFiles.push(f.rel);
+		}
+
+		if (this.shadowGit) {
+			this.shadowGit.createCheckpoint(`eGov 클라우드 MSA 클러스터 & K-PaaS Helm 차트 생성 (${clusterName})`);
+		}
+
+		return {
+			clusterName,
+			outputDir,
+			generatedCount: generatedFiles.length,
+			generatedFiles
+		};
+	}
 }
 
 module.exports = { EgovEngine, EGOV_KNOWN_COMPONENTS };

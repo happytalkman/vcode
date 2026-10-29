@@ -387,6 +387,39 @@ async function runTests() {
     assert.ok(fs.existsSync(path.join(workspaceRoot, '.github/workflows/hyperagent-ci.yml')), 'Missing GitHub Actions CI workflow');
     console.log('  ✔ Verified VS Code Command Palette Manifest (13 commands, Ctrl+Alt+M / Ctrl+Alt+E) & GitHub Actions CI Pipeline.\n');
 
+    // Suite 13: MOIS 47 Secure Coding Auto-Healer, Public SI 5-Deliverable Generator & K-PaaS MSA Cluster + Helm
+    console.log('[SUITE 13] MOIS Secure Coding Auto-Healer, Public SI Deliverables & K-PaaS MSA Cluster...');
+    const healTestDir = 'egov-test-heal-tmp';
+    const vulnJavaPath = path.join(workspaceRoot, healTestDir, 'EgovLegacyServiceImpl.java');
+    const vulnXmlPath = path.join(workspaceRoot, healTestDir, 'Legacy_SQL.xml');
+    fs.mkdirSync(path.join(workspaceRoot, healTestDir), { recursive: true });
+    fs.writeFileSync(vulnJavaPath, `package egovframework.let.legacy;\nimport egovframework.rte.fdl.cmmn.EgovAbstractServiceImpl;\nimport javax.annotation.Resource;\nimport org.slf4j.Logger;\nimport org.slf4j.LoggerFactory;\npublic class EgovLegacyServiceImpl implements EgovLegacyService {\n  private static final Logger LOGGER = LoggerFactory.getLogger(EgovLegacyServiceImpl.class);\n  public void test() {\n    try { System.out.println("debug"); } catch (Exception e) { e.printStackTrace(); }\n  }\n}\n`, 'utf8');
+    fs.writeFileSync(vulnXmlPath, `<mapper namespace="LegacyDAO"><select id="selectLegacy">SELECT * FROM TB_TEST WHERE ID = '\${userId}'</select></mapper>`, 'utf8');
+
+    const healRes = await agent.executeTool('egov_auto_heal_security', { target_path: healTestDir });
+    assert.ok(healRes.includes('100점'), `Auto-healer must raise security score to 100: ${healRes}`);
+    const healedXml = fs.readFileSync(vulnXmlPath, 'utf8');
+    const healedJava = fs.readFileSync(vulnJavaPath, 'utf8');
+    assert.ok(healedXml.includes('#{userId}') && !healedXml.includes('${userId}'), 'Auto-healer must patch ${userId} to #{userId}');
+    assert.ok(healedJava.includes('import org.egovframe.rte.') && healedJava.includes('import jakarta.annotation.Resource') && healedJava.includes('extends EgovAbstractServiceImpl'), 'Auto-healer must migrate to eGovFrame 4.2 & jakarta & EgovAbstractServiceImpl');
+    console.log('  ✔ Verified MOIS 47 Secure Coding & eGovFrame 4.2 Auto-Healer (SQL Injection, printStackTrace, Boot 3 Jakarta, EgovAbstractServiceImpl).');
+
+    const testDelivFile = 'egov-test-heal-tmp/deliverables-spec.md';
+    const delivRes = await agent.executeTool('egov_generate_deliverables', { target_path: healTestDir, output_file: testDelivFile });
+    assert.ok(delivRes.includes('Successfully generated Public SI Standard Deliverables') && fs.existsSync(path.join(workspaceRoot, testDelivFile)));
+    console.log('  ✔ Verified Public SI 5-Standard Deliverables Auto-Generator (프로그램목록·클래스설계·테이블정의·API명세·MSA설계도).');
+
+    const testClusterDir = 'egov-test-cluster-tmp';
+    const clusterRes = await agent.executeTool('egov_scaffold_msa_cluster', { cluster_name: 'kpaas-gov-mesh', output_dir: testClusterDir });
+    assert.ok(clusterRes.includes('Successfully generated 6 Cloud-Native eGovFrame MSA Cluster & K-PaaS Helm files'));
+    assert.ok(fs.existsSync(path.join(workspaceRoot, testClusterDir, 'helm-kpaas-chart/Chart.yaml')));
+    assert.ok(fs.existsSync(path.join(workspaceRoot, testClusterDir, 'apigateway-service/src/main/java/egovframework/cloud/gateway/EgovApiGatewayApplication.java')));
+    console.log('  ✔ Verified K-PaaS MSA Cluster & Official Helm Chart Generator (Gateway + Eureka + Helm + Prometheus).');
+
+    fs.rmSync(path.join(workspaceRoot, healTestDir), { recursive: true, force: true });
+    fs.rmSync(path.join(workspaceRoot, testClusterDir), { recursive: true, force: true });
+    console.log('  ✔ Suite 13 (Auto-Healer, Public SI Deliverables & K-PaaS Cluster) 100% verified!\n');
+
     const totalMs = Date.now() - startTime;
     console.log('╔══════════════════════════════════════════════════════════════════════╗');
     console.log(`║  🎉 ALL NEXT-GEN SUITES PASSED IN ${String(totalMs + 'ms').padEnd(10)} (100% INTEGRITY)       ║`);

@@ -834,6 +834,9 @@
           <button class="btn" style="flex: 1.4; background: #0ea5e9; color: #082f49;" onclick="triggerEgovMsaScaffold()">
             ☁️ 클라우드 MSA + K-PaaS 14종 즉시 생성
           </button>
+          <button class="btn btn-secondary" style="flex: 1;" onclick="triggerEgovMsaCluster()">
+            ☸️ K-PaaS 클러스터(Gateway·Eureka·Helm)
+          </button>
           <button class="btn btn-secondary" style="flex: 1;" onclick="triggerEgovMsaAnalyze()">
             🔄 모놀리식 → MSA 전환 설계도
           </button>
@@ -874,18 +877,20 @@
         <div id="egovComponentList" style="display: flex; flex-direction: column; gap: 8px; max-height: 310px; overflow-y: auto; margin-top: 4px;"></div>
       </div>
 
-      <!-- 3. MOIS 47 Secure Coding & Standard Architecture Auditor -->
+      <!-- 3. MOIS 47 Secure Coding, Auto-Healer & Public SI Deliverables Studio -->
       <div class="section-card" style="border-color: rgba(245, 158, 11, 0.45);">
         <div class="section-header">
-          <span class="section-title">🛡️ 행안부 시큐어코딩(47개 항목) & 표준 감사</span>
-          <span class="badge-tag" style="background:rgba(245,158,11,0.18);color:#fbbf24;">MOIS 보안가이드</span>
+          <span class="section-title">🛡️ 행안부 시큐어코딩 감사 · 자동 치유 & 공공 SI 감리 산출물</span>
+          <span class="badge-tag" style="background:rgba(245,158,11,0.18);color:#fbbf24;">MOIS 보안 · 감리</span>
         </div>
         <div style="font-size: 12px; color: var(--text-sub);">
-          MyBatis <code>${}</code> SQL 삽입, JSP XSS, 하드코딩된 암호키, 취약 해시(MD5/SHA1), <code>EgovAbstractServiceImpl</code> 표준 상속 여부를 자동 검사합니다.
+          MyBatis <code>${}</code> SQL 삽입, <code>printStackTrace</code>, 레거시 <code>egovframework.rte.*</code>를 1-Click 자동 치유하고, 공공 SI 감리 제출용 <strong>5대 표준 산출물(프로그램목록·클래스설계·테이블정의·API명세·MSA설계도)</strong>을 생성합니다.
         </div>
-        <div style="display: flex; gap: 6px;">
-          <input type="text" id="egovAuditPath" placeholder="검사할 폴더/파일 경로 (비워두면 egov-generated 전체 검사)" style="flex: 1;" />
+        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+          <input type="text" id="egovAuditPath" placeholder="대상 폴더 경로 (비워두면 egov-generated 전체)" style="flex: 1; min-width: 180px;" />
           <button class="btn" style="background: #f59e0b; color: #1c1917;" onclick="runEgovSecurityAudit()">🛡️ 보안·표준 진단</button>
+          <button class="btn" style="background: #10b981; color: #052e16;" onclick="triggerEgovAutoHeal()">🩺 취약점·4.2 자동 치유</button>
+          <button class="btn btn-secondary" onclick="triggerEgovDeliverables()">📄 감리 5대 산출물 생성</button>
         </div>
         <div id="egovAuditResultBox" class="tool-result" style="display: none; max-height: 220px;"></div>
       </div>
@@ -1283,6 +1288,63 @@
               </div>
               ${hubsHtml}
               <pre style="margin-top:6px;background:#020617;padding:6px;border-radius:6px;color:#e9d5ff;overflow-x:auto;">${escapeHtml(r.mermaidGraph || '')}</pre>
+            `;
+          }
+          break;
+        }
+
+        case 'egovAutoHealed': {
+          const box = document.getElementById('egovAuditResultBox');
+          if (box && msg.result) {
+            box.style.display = 'block';
+            const r = msg.result;
+            const fixesHtml = (r.appliedFixes || []).map(f =>
+              `<div style="margin:3px 0;">• <strong style="color:#34d399;">[${escapeHtml(f.ruleId)}]</strong> ${escapeHtml(f.file)}: ${escapeHtml(f.fix)}</div>`
+            ).join('');
+            box.innerHTML = `
+              <div style="font-weight:800;color:#34d399;margin-bottom:5px;">
+                🩺 행안부 시큐어코딩 & eGovFrame 4.2 자동 치유 완료 (${r.scoreBefore}점 → ${r.scoreAfter}점 / ${escapeHtml(r.gradeAfter)})
+              </div>
+              ${fixesHtml || '<div style="color:#6ee7b7;">✅ 이미 모든 파일이 시큐어코딩 및 표준 규격을 준수하고 있습니다!</div>'}
+            `;
+          }
+          break;
+        }
+
+        case 'egovDeliverablesGenerated': {
+          const box = document.getElementById('egovAuditResultBox');
+          if (box && msg.result) {
+            box.style.display = 'block';
+            const r = msg.result;
+            box.innerHTML = `
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+                <strong style="color:#38bdf8;">📄 공공 SI 감리 5대 표준 산출물 생성 완료!</strong>
+                <button class="code-action-btn" onclick="openWorkspaceFile('${escapeHtml(r.outputFile)}')">📂 ${escapeHtml(r.outputFile)} 열기</button>
+              </div>
+              <div style="color:#cbd5e1;font-size:11.5px;">
+                • 프로그램 목록서: ${r.programCount}본 · 클래스 상세설계서: ${r.classCount}개 · REST/URL 명세서: ${r.apiCount}개 · 테이블 정의서: ${r.tableCount}개
+              </div>
+            `;
+          }
+          break;
+        }
+
+        case 'egovMsaClusterScaffolded': {
+          const box = document.getElementById('egovMsaResultBox');
+          if (box && msg.result) {
+            box.style.display = 'block';
+            const r = msg.result;
+            const filesHtml = (r.generatedFiles || []).map(f =>
+              `<div style="display:flex;justify-content:space-between;align-items:center;margin:3px 0;">
+                 <span>☸️ ${escapeHtml(f)}</span>
+                 <button class="code-action-btn" onclick="openWorkspaceFile('${escapeHtml(f)}')">📂 열기</button>
+               </div>`
+            ).join('');
+            box.innerHTML = `
+              <div style="font-weight:800;color:#38bdf8;margin-bottom:6px;">
+                ☸️ K-PaaS 클라우드 MSA 클러스터(Gateway · Eureka · Helm · Prometheus) ${r.generatedCount}종 생성 완료!
+              </div>
+              ${filesHtml}
             `;
           }
           break;
@@ -1875,6 +1937,20 @@
     function triggerCodeGraphAnalyze() {
       const targetPath = (document.getElementById('egovAuditPath') && document.getElementById('egovAuditPath').value.trim()) || '.';
       vscode.postMessage({ type: 'analyzeCodeGraph', targetPath });
+    }
+
+    function triggerEgovAutoHeal() {
+      const targetPath = (document.getElementById('egovAuditPath') && document.getElementById('egovAuditPath').value.trim()) || '';
+      vscode.postMessage({ type: 'egovAutoHeal', targetPath });
+    }
+
+    function triggerEgovDeliverables() {
+      const targetPath = (document.getElementById('egovAuditPath') && document.getElementById('egovAuditPath').value.trim()) || '';
+      vscode.postMessage({ type: 'egovGenerateDeliverables', targetPath, outputFile: 'deliverables/egov-si-deliverables.md' });
+    }
+
+    function triggerEgovMsaCluster() {
+      vscode.postMessage({ type: 'egovScaffoldMsaCluster', options: { clusterName: 'egov-kpaas-cluster' } });
     }
 
     function renderEgovComponents(payload) {

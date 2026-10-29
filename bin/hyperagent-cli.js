@@ -149,6 +149,36 @@ async function main() {
         return;
     }
 
+    // Handle --egov-heal flag (MOIS Secure Coding & eGov 4.2 Auto-Healer)
+    const healIndex = args.indexOf('--egov-heal');
+    if (healIndex !== -1) {
+        const targetPath = (args[healIndex + 1] && !args[healIndex + 1].startsWith('--')) ? args[healIndex + 1] : '';
+        const out = await agent.executeTool('egov_auto_heal_security', { target_path: targetPath });
+        console.log(colors.cyan(`\n🩺 [MOIS 47 Secure Coding & eGovFrame 4.2 Auto-Healer]`));
+        console.log(colors.green(out));
+        return;
+    }
+
+    // Handle --egov-deliverables flag (Public SI 5 Standard Deliverables Generator)
+    const delivIndex = args.indexOf('--egov-deliverables');
+    if (delivIndex !== -1) {
+        const targetPath = (args[delivIndex + 1] && !args[delivIndex + 1].startsWith('--')) ? args[delivIndex + 1] : '';
+        const out = await agent.executeTool('egov_generate_deliverables', { target_path: targetPath });
+        console.log(colors.cyan(`\n📄 [Public SI Standard Deliverables Generator]`));
+        console.log(colors.green(out));
+        return;
+    }
+
+    // Handle --egov-msa-cluster flag (K-PaaS MSA Cluster & Helm Chart Generator)
+    const clusterIndex = args.indexOf('--egov-msa-cluster');
+    if (clusterIndex !== -1) {
+        const clusterName = (args[clusterIndex + 1] && !args[clusterIndex + 1].startsWith('--')) ? args[clusterIndex + 1] : 'egov-kpaas-cluster';
+        const out = await agent.executeTool('egov_scaffold_msa_cluster', { cluster_name: clusterName });
+        console.log(colors.cyan(`\n☸️ [Cloud-Native eGovFrame MSA Cluster & K-PaaS Helm Generator]`));
+        console.log(colors.green(out));
+        return;
+    }
+
     const isInteractive = args.includes('--interactive') || args.includes('--tui') || args.length === 0;
 
     // Zero-Key Live Cloud LLM or API Key Routing

@@ -428,6 +428,37 @@ class HyperAgentChatViewProvider {
 					break;
 				}
 
+				case 'egovAutoHeal': {
+					if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
+					const res = agentInstance.egovEngine.autoHealSecurityAndStandard(data.targetPath || '');
+					webviewView.webview.postMessage({ type: 'egovAutoHealed', result: res });
+					webviewView.webview.postMessage({ type: 'checkpointsLoaded', checkpoints: shadowGit.getHistory(rootPath) });
+					vscode.window.showInformationMessage(`🩺 행안부 시큐어코딩 & eGov 4.2 자동 치유 완료: ${res.scoreBefore}점 → ${res.scoreAfter}점 (${res.healedFileCount}개 파일 패치)`);
+					break;
+				}
+
+				case 'egovGenerateDeliverables': {
+					if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
+					const res = agentInstance.egovEngine.generatePublicSiDeliverables(data.targetPath || '', data.outputFile || 'deliverables/egov-si-deliverables.md');
+					webviewView.webview.postMessage({ type: 'egovDeliverablesGenerated', result: res });
+					vscode.window.showInformationMessage(`📄 공공 SI 감리 5대 표준 산출물 생성 완료: ${res.outputFile}`);
+					const abs = path.resolve(rootPath, res.outputFile);
+					if (fs.existsSync(abs)) {
+						const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(abs));
+						await vscode.window.showTextDocument(doc, { preview: false });
+					}
+					break;
+				}
+
+				case 'egovScaffoldMsaCluster': {
+					if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
+					const res = agentInstance.egovEngine.scaffoldMsaCluster(data.options || {});
+					webviewView.webview.postMessage({ type: 'egovMsaClusterScaffolded', result: res });
+					webviewView.webview.postMessage({ type: 'checkpointsLoaded', checkpoints: shadowGit.getHistory(rootPath) });
+					vscode.window.showInformationMessage(`☸️ K-PaaS 클라우드 MSA 클러스터(Gateway+Eureka+Helm+Prometheus) ${res.generatedCount}종 생성 완료!`);
+					break;
+				}
+
 				case 'runPrompt': {
 					try {
 						const finalResult = await agentInstance.runUserMessage(data.prompt, {

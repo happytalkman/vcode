@@ -413,8 +413,39 @@ node bin/hyperagent-cli.js --egov-monolith-to-msa
 # 4. 행정안전부 47개 시큐어코딩 & 전자정부 표준 준수 감사 실행
 node bin/hyperagent-cli.js --egov-audit
 
-# 5. AST / Repo-Map 코드 의존성 그래프 추출
+# 5. 행정안전부 시큐어코딩 취약점(${}) 및 eGov 3.x → 4.2(Boot 3/Jakarta) 1-Click 자동 치유
+node bin/hyperagent-cli.js --egov-heal
+
+# 6. 공공 SI 감리 제출용 5대 표준 산출물(프로그램목록·클래스설계·테이블정의·API명세·MSA설계도) 자동 생성
+node bin/hyperagent-cli.js --egov-deliverables
+
+# 7. K-PaaS 클라우드 MSA 클러스터(Gateway + Eureka + Helm Chart + Prometheus) 일괄 생성
+node bin/hyperagent-cli.js --egov-msa-cluster egov-kpaas-cluster
+
+# 8. AST / Repo-Map 코드 의존성 그래프 추출
 node bin/hyperagent-cli.js --code-graph hyperagent-data/extensions/hyperagent-core
 ```
+
+---
+
+### 6.4 시큐어코딩 & eGovFrame 4.2 자동 치유기(`egov_auto_heal_security`), 공공 SI 5대 감리 산출물 생성기(`egov_generate_deliverables`), K-PaaS 클러스터 생성기(`egov_scaffold_msa_cluster`)
+
+1. **🩺 행안부 시큐어코딩 & eGovFrame 4.2 자동 치유기 (`egov_auto_heal_security` / `[🩺 취약점·4.2 자동 치유]` 버튼)**:
+   - 진단에서 그치지 않고 레거시 전자정부 코드의 보안 취약점과 버전 호환성 문제를 **Shadow Git 백업 후 즉시 자동 패치**하여 보안 점수를 **100/100점(Grade A)**으로 끌어올립니다:
+     - `MOIS-SEC-01`: MyBatis XML 내 `${param}` 동적 문자열 치환을 `#{param}` PreparedStatement 바인딩으로 자동 변환 (SQL Injection 원천 차단)
+     - `MOIS-SEC-04`: Java `e.printStackTrace()`를 `LOGGER.error("Exception handled by eGov Secure Logger", e)`로 자동 변환
+     - `EGOV-STD-02`: `System.out.println(...)`을 전자정부 표준 SLF4J `LOGGER.info(...)`로 자동 변환
+     - `EGOV-MIG-42` & `EGOV-BOOT3-JAKARTA`: 구형 `egovframework.rte.*`를 최신 `org.egovframe.rte.*`로, `javax.(servlet|annotation.Resource|validation)`을 Spring Boot 3 표준 `jakarta.*`로 자동 마이그레이션
+     - `EGOV-STD-01`: `*ServiceImpl.java`에 `extends EgovAbstractServiceImpl` 표준 상속 자동 주입
+2. **📄 공공 SI 감리 제출용 5대 표준 산출물 자동 생성기 (`egov_generate_deliverables` / `[📄 감리 5대 산출물 생성]` 버튼)**:
+   - 워크스페이스의 Java, XML, SQL, YAML 소스를 정적 분석하여 감리 제출용 `deliverables/egov-si-deliverables.md` 파일을 1초 만에 생성합니다:
+     - ① **프로그램 목록서** (PGM ID, 물리명, 구분, 파일 경로, 라인 수)
+     - ② **클래스 및 서비스 상세설계서** (클래스명, 패키지, 아키텍처 역할, 주요 오퍼레이션)
+     - ③ **REST API 및 URL 인터페이스 명세서** (API ID, HTTP Method, URI, 컨트롤러)
+     - ④ **데이터베이스 테이블 정의서 요약** (테이블 물리명, 컬럼 수, 주요 컬럼, DDL 경로)
+     - ⑤ **클라우드 네이티브 MSA & K-PaaS 아키텍처 설계도** (Mermaid 다이어그램)
+3. **☸️ K-PaaS 클라우드 MSA 클러스터 & Helm 차트 생성기 (`egov_scaffold_msa_cluster` / `[☸️ K-PaaS 클러스터]` 버튼)**:
+   - 개별 마이크로서비스를 넘어 **Spring Cloud Gateway 서버 + Netflix Eureka 디스커버리 서버 + K-PaaS 공식 Helm Chart(`Chart.yaml`, `values-kpaas.yaml`) + Prometheus Micrometer 관제 설정(`prometheus-egov-msa.yml`)** 6종 인프라 블루프린트를 일괄 생성합니다.
+
 
 

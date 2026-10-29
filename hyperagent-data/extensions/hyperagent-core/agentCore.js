@@ -337,6 +337,47 @@ const TOOLS_SCHEMA = [
                 }
             }
         }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'egov_auto_heal_security',
+            description: '행정안전부(MOIS) 47개 시큐어코딩 취약점(MyBatis ${param} SQL 삽입, printStackTrace 오류노출 등) 및 레거시 전자정부 3.x 패키지(egovframework.rte.*, javax.*)를 eGovFrame 4.2(org.egovframe.rte.*, jakarta.*, extends EgovAbstractServiceImpl) 표준으로 자동 패치(자가 치유)하고 전후 보안 점수를 반환합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    target_path: { type: 'string', description: '자동 패치할 대상 상대 경로 (비워두면 egov-generated 전체 패치)' }
+                }
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'egov_generate_deliverables',
+            description: '공공 정보화/차세대 클라우드 MSA 구축 사업 감리 제출용 5대 표준 산출물(프로그램 목록서, 클래스 상세설계서, DB 테이블 정의서, REST API 명세서, 클라우드 MSA 아키텍처 정의서)을 마크다운 파일로 자동 생성합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    target_path: { type: 'string', description: '분석할 소스 상대 경로 (비워두면 워크스페이스 전체)' },
+                    output_file: { type: 'string', description: '산출물 저장 경로 (기본값: deliverables/egov-si-deliverables.md)' }
+                }
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'egov_scaffold_msa_cluster',
+            description: '전자정부 클라우드 네이티브 MSA 플랫폼 클러스터(Spring Cloud Gateway 서버, Netflix Eureka 디스커버리 서버, K-PaaS 공식 Helm Chart, Prometheus 관제 설정)를 일괄 생성합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    cluster_name: { type: 'string', description: '클러스터명 (기본값: egov-kpaas-cluster)' },
+                    output_dir: { type: 'string', description: '출력 디렉토리 경로 (기본값: egov-msa-cluster/egov-kpaas-cluster)' }
+                }
+            }
+        }
     }
 ];
 
@@ -696,7 +737,7 @@ class HyperAgentCore {
 
     async executeTool(name, args = {}) {
         // Enforce Plan Mode write guardrails
-        if (this.mode === 'Plan Mode' && ['write_file', 'edit_file', 'multi_edit_file', 'egov_scaffold_crud', 'egov_scaffold_msa', 'egov_import_component'].includes(name)) {
+        if (this.mode === 'Plan Mode' && ['write_file', 'edit_file', 'multi_edit_file', 'egov_scaffold_crud', 'egov_scaffold_msa', 'egov_scaffold_msa_cluster', 'egov_auto_heal_security', 'egov_generate_deliverables', 'egov_import_component'].includes(name)) {
             return `Blocked by Plan Mode: File modification tool [${name}] is disabled in Plan Mode. Switch to Act Mode to modify files.`;
         }
 
@@ -938,6 +979,34 @@ class HyperAgentCore {
                     `- 스캔 경로: ${res.scannedPath} (노드 ${res.totalNodes}개, 의존성 엣지 ${res.totalEdges}개)\n` +
                     `- 핵심 허브 컴포넌트 Top ${res.hubs.length}:\n${hubLines || 'N/A'}\n` +
                     `\n\`\`\`mermaid\n${res.mermaidGraph}\n\`\`\``;
+            }
+
+            case 'egov_auto_heal_security': {
+                const res = this.egovEngine.autoHealSecurityAndStandard(args.target_path || '');
+                const fixLines = res.appliedFixes.map(f => `• [${f.ruleId}] ${f.file}: ${f.fix}`).join('\n');
+                return `[행안부 시큐어코딩 & 전자정부 4.2 표준 자동 패치(Auto-Heal) 리포트]\n` +
+                    `- 패치된 파일 수: ${res.healedFileCount}개\n` +
+                    `- 보안·표준 점수 변화: ${res.scoreBefore}점 → ${res.scoreAfter}점 (${res.gradeAfter})\n` +
+                    (fixLines ? `\n적용된 자동 패치 내역:\n${fixLines}` : '\n✅ 이미 모든 파일이 시큐어코딩 및 표준 규격을 준수하고 있습니다.');
+            }
+
+            case 'egov_generate_deliverables': {
+                const res = this.egovEngine.generatePublicSiDeliverables(args.target_path || '', args.output_file || 'deliverables/egov-si-deliverables.md');
+                return `Successfully generated Public SI Standard Deliverables (${res.outputFile}):\n` +
+                    `- 프로그램 목록서: ${res.programCount}본\n` +
+                    `- 클래스 상세설계서: ${res.classCount}개\n` +
+                    `- REST/URL 인터페이스 명세서: ${res.apiCount}개\n` +
+                    `- DB 테이블 정의서: ${res.tableCount}개\n` +
+                    `- 클라우드 MSA 아키텍처 정의서(Mermaid) 포함`;
+            }
+
+            case 'egov_scaffold_msa_cluster': {
+                const res = this.egovEngine.scaffoldMsaCluster({
+                    clusterName: args.cluster_name || 'egov-kpaas-cluster',
+                    outputDir: args.output_dir || ''
+                });
+                return `Successfully generated ${res.generatedCount} Cloud-Native eGovFrame MSA Cluster & K-PaaS Helm files in [${res.outputDir}]:\n` +
+                    res.generatedFiles.map(f => `- ${f}`).join('\n');
             }
 
             default:
