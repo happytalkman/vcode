@@ -964,6 +964,81 @@ function activate(context) {
 	});
 	context.subscriptions.push(analyzeCodeGraphCmd);
 
+	// 17. Palantir Foundry 3-Layer Ontology Knowledge Graph Visualizer Command (Ctrl+Alt+O)
+	let openOntologyGraphCmd = vscode.commands.registerCommand('hyperagent.openOntologyGraph', async () => {
+		const workspaceFolders = vscode.workspace.workspaceFolders;
+		const rootPath = workspaceFolders ? workspaceFolders[0].uri.fsPath : process.cwd();
+		const viewerPath = path.join(__dirname, 'webview', 'ontologyGraphViewer.html');
+		if (!fs.existsSync(viewerPath)) {
+			vscode.window.showErrorMessage('온톨로지 뷰어 파일을 찾을 수 없습니다: ' + viewerPath);
+			return;
+		}
+		const panel = vscode.window.createWebviewPanel(
+			'hyperagentOntologyViewer',
+			'🌐 Palantir Foundry 온톨로지 지식그래프',
+			vscode.ViewColumn.Beside,
+			{ enableScripts: true, retainContextWhenHidden: true }
+		);
+		panel.webview.html = fs.readFileSync(viewerPath, 'utf8');
+
+		panel.webview.onDidReceiveMessage(async (msg) => {
+			if (msg.type === 'openFile' && msg.file) {
+				const targetAbs = path.isAbsolute(msg.file) ? msg.file : path.resolve(rootPath, msg.file);
+				if (fs.existsSync(targetAbs)) {
+					const doc = await vscode.workspace.openTextDocument(targetAbs);
+					const editor = await vscode.window.showTextDocument(doc, vscode.ViewColumn.One);
+					const line = Math.max(0, (msg.line || 1) - 1);
+					const pos = new vscode.Position(line, 0);
+					editor.selection = new vscode.Selection(pos, pos);
+					editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
+				} else {
+					vscode.window.showWarningMessage(`파일을 찾을 수 없습니다: ${msg.file}`);
+				}
+			} else if (msg.type === 'requestOntologyData') {
+				const { getOntologyEngine } = require('./ontologyGraph');
+				const engine = getOntologyEngine(rootPath);
+				const data = engine.buildOntology();
+				panel.webview.postMessage({ type: 'ontologyData', data });
+			} else if (msg.type === 'requestEgovBridge') {
+				const { getOntologyEngine } = require('./ontologyGraph');
+				const engine = getOntologyEngine(rootPath);
+				const bridgeData = engine.bridgeEgovFrameToOntology(msg.projectPath || '');
+				panel.webview.postMessage({ type: 'egovBridgeData', bridgeData });
+			}
+		});
+	});
+	context.subscriptions.push(openOntologyGraphCmd);
+
+	// 18. eGovFrame 4.x & Palantir Ontology Bridge Architecture Audit Command
+	let runEgovOntologyBridgeCmd = vscode.commands.registerCommand('hyperagent.runEgovOntologyBridge', async () => {
+		const workspaceFolders = vscode.workspace.workspaceFolders;
+		const rootPath = workspaceFolders ? workspaceFolders[0].uri.fsPath : process.cwd();
+		const { getOntologyEngine } = require('./ontologyGraph');
+		const engine = getOntologyEngine(rootPath);
+		const report = engine.generateOntologyGovernanceReport();
+		const doc = await vscode.workspace.openTextDocument({ content: report, language: 'markdown' });
+		await vscode.window.showTextDocument(doc, { preview: false });
+		const action = await vscode.window.showInformationMessage(
+			'🏛️ 전자정부 4.x ↔ Palantir 온톨로지 연계 감사가 완료되었습니다! D3 온톨로지 그래프를 여시겠습니까?',
+			'온톨로지 그래프 열기'
+		);
+		if (action === '온톨로지 그래프 열기') {
+			vscode.commands.executeCommand('hyperagent.openOntologyGraph');
+		}
+	});
+	context.subscriptions.push(runEgovOntologyBridgeCmd);
+
+	// 19. Local Server Runner & Web Browser Launcher Command (Ctrl+Alt+S)
+	let startLocalServerCmd = vscode.commands.registerCommand('hyperagent.startLocalServer', async () => {
+		const workspaceFolders = vscode.workspace.workspaceFolders;
+		const rootPath = workspaceFolders ? workspaceFolders[0].uri.fsPath : process.cwd();
+		const { getLocalServerRunner } = require('./localServerRunner');
+		const runner = getLocalServerRunner(rootPath);
+		const res = await runner.startServer({ port: 8080, openBrowser: true });
+		vscode.window.showInformationMessage(`🚀 [로컬 서버 실행] ${res.url} 에서 실행 중입니다. 브라우저가 열렸습니다!`);
+	});
+	context.subscriptions.push(startLocalServerCmd);
+
 	console.log('HyperAgent Core Studio 2.0 with Next-Gen AI Feature Suite successfully activated!');
 	setTimeout(() => {
 		vscode.commands.executeCommand('workbench.view.extension.hyperagent-activitybar').then(() => {}, () => {});

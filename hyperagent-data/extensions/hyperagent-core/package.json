@@ -100,8 +100,35 @@
         "command": "hyperagent.analyzeCodeGraph",
         "title": "HyperAgent [코드그래프]: Extract AST / Repo-Map Dependency Graph",
         "icon": "$(graph)"
+      },
+      {
+        "command": "hyperagent.openOntologyGraph",
+        "title": "HyperAgent [Palantir 온톨로지]: Open 3-Layer SPO Knowledge Graph (D3.js)",
+        "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "hyperagent.runEgovOntologyBridge",
+        "title": "HyperAgent [전자정부 4.x 온톨로지 연계]: Run 5-Tier Architecture Audit & Bridge",
+        "icon": "$(organization)"
+      },
+      {
+        "command": "hyperagent.startLocalServer",
+        "title": "HyperAgent [로컬 실행]: Start Local Dev Server & Open Browser (Port 8080)",
+        "icon": "$(globe)"
       }
     ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "hyperagent.openOntologyGraph",
+          "group": "navigation@1"
+        },
+        {
+          "command": "hyperagent.startLocalServer",
+          "group": "navigation@2"
+        }
+      ]
+    },
     "keybindings": [
       {
         "command": "hyperagent.inlineAiCode",
@@ -115,6 +142,14 @@
       {
         "command": "hyperagent.egovScaffoldCrud",
         "key": "ctrl+alt+e"
+      },
+      {
+        "command": "hyperagent.openOntologyGraph",
+        "key": "ctrl+alt+o"
+      },
+      {
+        "command": "hyperagent.startLocalServer",
+        "key": "ctrl+alt+s"
       }
     ]
   }
