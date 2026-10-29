@@ -7,6 +7,7 @@ const terminalSandbox = require('./terminalSandbox');
 const { EgovEngine } = require('./egovEngine');
 const { getAgentBrowser } = require('./agentBrowser');
 const { getLocalServerRunner } = require('./localServerRunner');
+const { getOntologyEngine } = require('./ontologyGraph');
 
 let vscode = null;
 try {
@@ -544,6 +545,20 @@ const TOOLS_SCHEMA = [
                 type: 'object',
                 properties: {
                     port: { type: 'number', description: '종료할 포트 번호 (기본값: 8080)' }
+                }
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'analyze_ontology_graph',
+            description: '팔란티어 파운드리(Palantir Foundry) 온톨로지 지식그래프 모델을 기반으로 소스코드를 시멘틱(Semantic), 키네틱(Kinetic), 다이나믹(Dynamic) 3계층으로 자동 분류하고 문장과 로직을 SPO(Subject-Predicate-Object) 노드-엣지-액션 트리플 형태로 정밀 분석하여 D3.js 대화형 시각화 뷰어 및 온톨로지 모델을 제공합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    target_path: { type: 'string', description: '분석 대상 소스 디렉토리 또는 파일 경로 (기본값: 현재 워크스페이스)' },
+                    layer_filter: { type: 'string', description: '특정 계층 필터 (semantic, kinetic, dynamic 또는 all, 기본값: all)' }
                 }
             }
         }
@@ -1278,6 +1293,25 @@ class HyperAgentCore {
                 return `[Local Dev Server Stopped] 포트 ${res.port} 로컬 개발 서버가 종료되었습니다 (${res.status}).`;
             }
 
+            case 'analyze_ontology_graph': {
+                const engine = getOntologyEngine(this.workspaceRoot);
+                const res = engine.buildOntology(args.target_path || '');
+                const sampleTriples = (res.triples || []).slice(0, 10).map(t =>
+                    `• [${t.layer.toUpperCase()}] ${t.subject} ➔ [${t.predicate}] ➔ ${t.object} (액션: ${t.action.name})`
+                ).join('\n');
+                const hubs = (res.stats.hubs || []).map(h =>
+                    `• ${h.label} (${h.layer}/${h.kind}) — 연결도(Degree): ${h.degree}`
+                ).join('\n');
+
+                return `[Palantir Foundry 온톨로지 3계층 & SPO 지식그래프 분석 결과]\n` +
+                    `- 스캔 대상: ${res.scannedPath}\n` +
+                    `- 온톨로지 노드: 총 ${res.stats.totalNodes}개 (🟣 시멘틱: ${res.stats.byLayer.semantic}개, 🟢 키네틱: ${res.stats.byLayer.kinetic}개, 🟠 다이나믹: ${res.stats.byLayer.dynamic}개)\n` +
+                    `- SPO(Subject-Predicate-Object) 링크: 총 ${res.stats.totalTriples}개\n` +
+                    `- 핵심 온톨로지 허브 Top 5:\n${hubs}\n\n` +
+                    `[주요 SPO 트리플 샘플 (Top 10)]:\n${sampleTriples}\n\n` +
+                    `💡 D3.js 대화형 시각화 뷰어: 브라우저에서 http://localhost:8080/ontology 에 접속하시면 3계층 스윔레인 뷰, D3 물리 포스 시뮬레이션, 실시간 코드 및 Palantir 액션 시뮬레이션을 조작하실 수 있습니다.`;
+            }
+
             default:
                 if (name.startsWith('mcp_')) {
                     return await mcpHub.executeMcpTool(this.workspaceRoot, name, args);
@@ -1585,6 +1619,12 @@ Directives:
         if (/egov_security_audit|시큐어코딩|보안.*감사/i.test(p)) {
             const res = await runToolWithCallbacks('egov_security_audit', { target_path: '' });
             return `✅ **[행정안전부 시큐어코딩 & 전자정부 표준 감사 완료]**\n\n${res}`;
+        }
+
+        // 5.5 Check for Palantir Ontology Knowledge Graph intent
+        if (/analyze_ontology_graph|온톨로지|지식\s*그래프|팔란티어|ontology|spo/i.test(p)) {
+            const res = await runToolWithCallbacks('analyze_ontology_graph', { target_path: '' });
+            return `✅ **[Palantir Foundry 3계층 온톨로지 & SPO 지식그래프 분석 완료]**\n\n${res}`;
         }
 
         // 6. Check for Code Dependency Graph intent

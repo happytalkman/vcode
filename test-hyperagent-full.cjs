@@ -549,7 +549,7 @@ async function runTests() {
     console.log('[SUITE 17] Instant Local Dev Server & Live Web Preview Runner ("실행시켜줘" Engine)...');
     const { getLocalServerRunner } = require('./hyperagent-data/extensions/hyperagent-core/localServerRunner');
     const suite17Tools = agent.getAllTools();
-    assert.strictEqual(suite17Tools.length, 35, 'Total autonomous tools must be exactly 35 (31 core + 4 MCP)');
+    assert.strictEqual(suite17Tools.length, 36, 'Total autonomous tools must be exactly 36 (32 core + 4 MCP)');
 
     const serverRunner = getLocalServerRunner(workspaceRoot);
     const testPort = 8999;
@@ -609,6 +609,53 @@ async function runTests() {
     assert.ok(toolStopResult.includes('8998') && toolStopResult.includes('종료되었습니다'), 'stop_local_server tool output must confirm shutdown');
 
     console.log('  ✔ Verified Instant Local Dev Server (Port binding, Actuator health, Live REST API, Swagger UI & Autonomous Tool).\n');
+
+    // Suite 18: Palantir Foundry 3-Layer (Semantic/Kinetic/Dynamic) Ontology Knowledge Graph & SPO D3.js Engine
+    console.log('[SUITE 18] Palantir Foundry 3-Layer Ontology & SPO Knowledge Graph (D3.js Engine)...');
+    const { getOntologyEngine } = require('./hyperagent-data/extensions/hyperagent-core/ontologyGraph');
+    const ontologyEngine = getOntologyEngine(workspaceRoot);
+    const ontologyResult = ontologyEngine.buildOntology('egov-msa-generated/calculator-service');
+
+    // 1. Verify 3-Layer Model Presence
+    assert.ok(ontologyResult.nodes.length >= 10, `Expected >= 10 ontology nodes, got ${ontologyResult.nodes.length}`);
+    assert.ok(ontologyResult.triples.length >= 10, `Expected >= 10 SPO triples, got ${ontologyResult.triples.length}`);
+    assert.ok(ontologyResult.stats.byLayer.semantic > 0, 'Semantic layer must have nodes');
+    assert.ok(ontologyResult.stats.byLayer.kinetic > 0, 'Kinetic layer must have nodes');
+    assert.ok(ontologyResult.stats.byLayer.dynamic > 0, 'Dynamic layer must have nodes');
+
+    // 2. Verify SPO Triples Structure & Palantir Action Model
+    const firstTriple = ontologyResult.triples[0];
+    assert.ok(firstTriple.subject && firstTriple.predicate && firstTriple.object, 'Triple must have Subject, Predicate, Object');
+    assert.ok(firstTriple.action && firstTriple.action.name && firstTriple.action.type, 'Triple must encapsulate Palantir Executable Action');
+
+    // 3. Verify Autonomous Tool 'analyze_ontology_graph'
+    const ontologyToolRes = await agent.executeTool('analyze_ontology_graph', { target_path: 'egov-msa-generated/calculator-service' });
+    assert.ok(ontologyToolRes.includes('Palantir Foundry'), 'Tool output must confirm Palantir Foundry analysis');
+    assert.ok(ontologyToolRes.includes('시멘틱') && ontologyToolRes.includes('키네틱') && ontologyToolRes.includes('다이나믹'), 'Tool output must report 3 layers');
+
+    // 4. Verify Local Server Ontology Endpoints (/ontology & /api/v1/ontology)
+    await serverRunner.startServer({ port: 8997, openBrowser: false });
+    const ontologyHtml = await new Promise((resolve, reject) => {
+        http.get('http://localhost:8997/ontology', res => {
+            let data = '';
+            res.on('data', chunk => { data += chunk; });
+            res.on('end', () => resolve(data));
+        }).on('error', reject);
+    });
+    assert.ok(ontologyHtml.includes('Palantir Foundry') && ontologyHtml.includes('d3.v7') && ontologyHtml.includes('graph-canvas'), 'Webview HTML must contain Palantir Foundry D3 viewer');
+
+    const ontologyApiData = await new Promise((resolve, reject) => {
+        http.get('http://localhost:8997/api/v1/ontology', res => {
+            let data = '';
+            res.on('data', chunk => { data += chunk; });
+            res.on('end', () => resolve(JSON.parse(data)));
+        }).on('error', reject);
+    });
+    assert.ok(ontologyApiData.nodes && ontologyApiData.nodes.length >= 10, 'Ontology API must return nodes');
+    assert.ok(ontologyApiData.stats && ontologyApiData.stats.byLayer, 'Ontology API must return stats by layer');
+
+    await serverRunner.stopServer(8997);
+    console.log('  ✔ Verified Palantir Foundry 3-Layer Ontology (Semantic/Kinetic/Dynamic), SPO Triples, D3.js Viewer & REST API.\n');
 
     const totalMs = Date.now() - startTime;
     console.log('╔══════════════════════════════════════════════════════════════════════╗');

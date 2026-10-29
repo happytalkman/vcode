@@ -16,6 +16,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const cp = require('child_process');
+const { getOntologyEngine } = require('./ontologyGraph');
 
 class LocalServerRunner {
     constructor(workspaceRoot = process.cwd()) {
@@ -87,8 +88,10 @@ class LocalServerRunner {
                     serviceType,
                     endpoints: [
                         `${liveUrl}/ (웹 대화형 UI)`,
+                        `${liveUrl}/ontology (Palantir 3계층 온톨로지 지식그래프)`,
                         `${liveUrl}/swagger-ui.html (Swagger REST 명세서)`,
                         `${liveUrl}/api/v1/calculate (연산 REST API)`,
+                        `${liveUrl}/api/v1/ontology (SPO 온톨로지 REST API)`,
                         `${liveUrl}/actuator/health (상태 점검)`
                     ],
                     message: `로컬 개발 서버가 포트 ${port}에서 정상 실행되었습니다. 웹 브라우저가 자동으로 열립니다.`
@@ -158,6 +161,22 @@ class LocalServerRunner {
                 framework: 'eGovFrame 4.x / Spring Boot 3 MSA',
                 timestamp: new Date().toISOString()
             }, null, 2));
+        }
+
+        // 1.5 Palantir Foundry 3-Layer Ontology D3 Viewer & REST API
+        if (url === '/ontology' || url === '/ontology-graph') {
+            const viewerPath = path.join(__dirname, 'webview', 'ontologyGraphViewer.html');
+            if (fs.existsSync(viewerPath)) {
+                res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+                return res.end(fs.readFileSync(viewerPath, 'utf8'));
+            }
+        }
+
+        if (url === '/api/v1/ontology') {
+            const engine = getOntologyEngine(this.workspaceRoot);
+            const data = engine.buildOntology(targetDir);
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            return res.end(JSON.stringify(data, null, 2));
         }
 
         // 2. Swagger OpenAPI 3.0 Documentation Page

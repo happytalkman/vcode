@@ -727,6 +727,7 @@
     <!-- Bottom Input Composer -->
     <div class="composer-dock">
       <div class="context-pills-bar">
+        <span class="ctx-pill" style="border-color:rgba(129,140,248,0.7);background:rgba(99,102,241,0.18);color:#a5b4fc;font-weight:700;" onclick="openOntologyViewer()" title="팔란티어 파운드리 온톨로지 3계층(시멘틱·키네틱·다이나믹) 및 SPO D3.js 지식그래프를 엽니다">🌐 Palantir 온톨로지 지식그래프</span>
         <span class="ctx-pill" style="border-color:rgba(16,185,129,0.7);background:rgba(16,185,129,0.18);color:#34d399;font-weight:700;" onclick="sendQuickPrompt('방금 개발한 서비스를 로컬 포트 8080을 열어서 즉시 실행해줘')" title="로컬 포트 8080을 열어 웹 화면과 REST API를 즉시 실행하고 브라우저를 띄웁니다">🚀 실행시켜줘 (로컬 포트 8080)</span>
         <span class="ctx-pill" style="border-color:rgba(16,185,129,0.5);color:#34d399;" onclick="insertMention('@egov ')" title="전자정부 표준프레임워크 4.x 및 253개 공통컴포넌트 컨텍스트 첨부">+ 🏛️ 전자정부(@egov)</span>
         <span class="ctx-pill" style="border-color:rgba(56,189,248,0.5);color:#38bdf8;" onclick="insertMention('@msa ')" title="전자정부 클라우드 네이티브 MSA & K-PaaS 컨텍스트 첨부">+ ☁️ 클라우드MSA(@msa)</span>
@@ -1002,6 +1003,28 @@
         </div>
 
         <div id="localServerResultBox" class="tool-result" style="display: none; max-height: 180px;"></div>
+      </div>
+
+      <!-- Card 7: Palantir Foundry 3-Layer Ontology & SPO Knowledge Graph -->
+      <div class="feature-card" style="border-left: 3px solid #818cf8;">
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <span class="section-title">🌐 팔란티어 파운드리 온톨로지 지식그래프 (SPO 3계층 분석기)</span>
+          <span class="badge-tag" style="background:rgba(129,140,248,0.22);color:#a5b4fc;">Palantir Ontology & D3.js</span>
+        </div>
+        <div style="font-size: 12px; color: var(--text-sub);">
+          소스를 <strong>시멘틱(객체·데이터)</strong> / <strong>키네틱(연산·비즈니스 로직)</strong> / <strong>다이나믹(이벤트·액션)</strong> 3계층으로 분류하고, 문장과 로직을 <strong>SPO (Subject-Predicate-Object)</strong> 노드-엣지-액션 형태로 D3.js 지식그래프로 탐색합니다.
+        </div>
+
+        <div style="display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap;">
+          <button class="btn" style="background: linear-gradient(135deg, #4338ca, #6366f1); color: #fff; font-weight: 700;" onclick="openOntologyViewer()">
+            🌐 D3 온톨로지 지식그래프 열기
+          </button>
+          <button class="btn btn-secondary" onclick="runOntologyAnalysis()">
+            🔍 현재 소스 온톨로지 분석
+          </button>
+        </div>
+
+        <div id="ontologyAnalysisResultBox" class="tool-result" style="display: none; max-height: 200px;"></div>
       </div>
     </div>
   </div>
@@ -2374,6 +2397,15 @@
         type: 'openBrowserUrl',
         url
       });
+    }
+
+    // ─── Palantir Foundry 3-Layer Ontology Handlers ───
+    function openOntologyViewer() {
+      vscode.postMessage({ type: 'openOntologyGraph' });
+    }
+
+    function runOntologyAnalysis() {
+      sendQuickPrompt('현재 워크스페이스의 소스코드를 팔란티어 파운드리 3계층(시멘틱·키네틱·다이나믹) 온톨로지 지식그래프로 분석하고 주요 SPO(Subject-Predicate-Object) 트리플과 핵심 액션을 정리해줘');
     }
   </script>
 </body>

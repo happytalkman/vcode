@@ -276,6 +276,16 @@ async function main() {
         return;
     }
 
+    // Handle --ontology flag (Palantir Foundry 3-Layer Ontology SPO Knowledge Graph)
+    const ontologyIndex = args.indexOf('--ontology');
+    if (ontologyIndex !== -1) {
+        const targetPath = (args[ontologyIndex + 1] && !args[ontologyIndex + 1].startsWith('--')) ? args[ontologyIndex + 1] : '';
+        const out = await agent.executeTool('analyze_ontology_graph', { target_path: targetPath });
+        console.log(colors.cyan(`\n🌐 [Palantir Foundry 3-Layer Ontology & SPO Knowledge Graph]`));
+        console.log(colors.green(out));
+        return;
+    }
+
     const isInteractive = args.includes('--interactive') || args.includes('--tui') || args.length === 0;
 
     // Zero-Key Live Cloud LLM or API Key Routing

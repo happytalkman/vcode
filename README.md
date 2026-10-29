@@ -7,9 +7,10 @@
 [![LLM 라우터](https://img.shields.io/badge/LLM%20라우터-Zero--Key%20%2B%207대%20프로바이더%20%2B%20자동우회-3b82f6)](#2-7대-유니버설-llm-라우터--스마트-자동-우회-auto-failover)
 [![공식 레포지토리](https://img.shields.io/badge/전자정부-공식%2024대%20GitHub%20레포%20전영역%20반영-a855f7)](https://github.com/eGovFramework)
 [![Vercel agent-browser](https://img.shields.io/badge/Browser%20AI-Vercel%20agent--browser%20통합-f43f5e)](https://github.com/vercel-labs/agent-browser)
-[![로컬 서버 러너](https://img.shields.io/badge/실행시켜줘-즉시%20포트%208080%20웹%20실행-06b6d4)](#-즉시-로컬-서버-러너-및-실시간-웹-프리뷰-실행시켜줘)
-[![자율 도구](https://img.shields.io/badge/자율%20도구-35종%20도구%20%2B%20eGovFrame%20253%20컴포넌트-f59e0b)](#4-35종-자율-에이전트-도구--전자정부egovframe-전용-도구)
-[![테스트](https://img.shields.io/badge/통합%20테스트-17%2F17%20스위트%20통과%20(100%25)-22c55e)](#-통합-검증-테스트-스위트-1717-전수-통과)
+[![Palantir 온톨로지](https://img.shields.io/badge/Ontology-Palantir%20Foundry%203계층%20SPO%20지식그래프%20(D3.js)-6366f1)](#-67-palantir-foundry-3계층-온톨로지-지식그래프-d3js-spo-분석기)
+[![로컬 서버 러너](https://img.shields.io/badge/실행시켜줘-즉시%20포트%208080%20웹%20실행-06b6d4)](#-66-즉시-로컬-서버-러너-및-실시간-웹-프리뷰-실행시켜줘)
+[![자율 도구](https://img.shields.io/badge/자율%20도구-36종%20도구%20%2B%20eGovFrame%20253%20컴포넌트-f59e0b)](#4-36종-자율-에이전트-도구--전자정부egovframe-전용-도구)
+[![테스트](https://img.shields.io/badge/통합%20테스트-18%2F18%20스위트%20통과%20(100%25)-22c55e)](#-통합-검증-테스트-스위트-1818-전수-통과)
 
 📄 **상세 제품 요구사항 정의서 (PRD v2.5)**: [PRD.md](./PRD.md)  
 📘 **하이퍼에이전트 기술 아키텍처 상세 가이드**: [HYPERAGENT_README.md](./HYPERAGENT_README.md)  
@@ -384,6 +385,9 @@ node bin/hyperagent-cli.js --browser-snapshot
 
 # 13. [신규] 코딩 결과 즉시 로컬 포트 열고 브라우저 띄워 실행 ("실행시켜줘" 포트 러너)
 node bin/hyperagent-cli.js --serve 8080
+
+# 14. [신규] 팔란티어 파운드리 3계층 온톨로지 & SPO 지식그래프 분석
+node bin/hyperagent-cli.js --ontology egov-msa-generated/calculator-service
 ```
 
 ---
@@ -402,6 +406,28 @@ node bin/hyperagent-cli.js --serve 8080
    - 시스템 기본 웹 브라우저(`http://localhost:8080`)를 자동으로 열어 화면에서 버튼을 누르고 계산/데이터를 즉시 확인 및 조작할 수 있습니다.
 3. **종료 방법**:
    - 채팅창에 "로컬 서버 종료해줘" 또는 카드 6의 `[⏹️ 포트 종료]` 버튼 클릭 시 즉시 포트가 해제됩니다.
+
+---
+
+## 🌐 6.7 [신규] Palantir Foundry 3계층 온톨로지 지식그래프 & D3.js SPO 분석기
+
+소스코드를 팔란티어 파운드리(Palantir Foundry)의 3계층 온톨로지 아키텍처로 자동 분류하고, 문장과 로직을 **SPO (Subject-Predicate-Object)** 노드-엣지-액션 트리플 형태로 분석하는 D3.js 대화형 뷰어입니다.
+
+1. **3계층 온톨로지 분류 모델 (`ontologyGraph.js`)**:
+   - 🟣 **Semantic Layer (시멘틱 계층 / 의미·데이터 모델)**: Class, Interface, DTO, Entity, Database Table 등 시스템에 존재하는 비즈니스 객체.
+   - 🟢 **Kinetic Layer (키네틱 계층 / 연산·동작 파이프라인)**: Method, Function, Calculation, Business Logic, Mapper, Event Publisher 등 데이터를 이동하고 변환하는 연산 로직.
+   - 🟠 **Dynamic Layer (다이나믹 계층 / 런타임 이벤트·액션)**: RestEndpoint, HTTP Route, CircuitBreaker, Kafka Saga Event, State Transition 등 상태를 전이시키는 트리거 및 의사결정.
+2. **SPO (Subject-Predicate-Object) & Palantir Action 모델**:
+   - `(POST /api/v1/calculators/calculate) --[triggers_action]--> (calculateCalculator())`
+   - `(EgovCalculatorApiController) --[injects_dependency]--> (EgovCalculatorMsaService)`
+   - `(calculateCalculator()) --[produces_result]--> (CalculatorDto)`
+   - `(calculateCalculator()) --[guarded_by]--> (CircuitBreaker:calculatorCircuitBreaker)`
+   - `(publishCalculateEvent()) --[publishes_saga_event]--> (KafkaTopic:calculator-events)`
+   - 각 트리플마다 **실행 가능한 Palantir Action(액션명, 타입, 소스 스니펫, 라인 번호)**이 캡슐화되어 있습니다.
+3. **D3.js 대화형 뷰어 (`http://localhost:8080/ontology`)**:
+   - **자유 물리 포스 시뮬레이션** 및 **3계층 스윔레인 뷰(Dynamic - Kinetic - Semantic)** 실시간 전환.
+   - 노드 및 엣지 클릭 시 **SPO Inspector 사이드 시트**에서 주어-술어-목적어 분해, Palantir Action 시뮬레이션 실행, 원본 소스 코드 및 해당 라인 실시간 확인.
+   - 실시간 계층 필터(🟣/🟢/🟠 토글) 및 노드/메서드 라이브 검색.
 
 ---
 

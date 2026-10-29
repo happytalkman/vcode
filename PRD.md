@@ -494,9 +494,25 @@ node bin/hyperagent-cli.js --code-graph hyperagent-data/extensions/hyperagent-co
    - `http://localhost:8080/swagger-ui.html`: Springdoc OpenAPI 3.0 명세서 및 실시간 API 테스트.
    - `http://localhost:8080/api/v1/calculator/calculate`: 실제 JSON DTO 연산 REST API (`POST`).
    - `http://localhost:8080/actuator/health`: Spring Boot 3 / eGovFrame 4.x 마이크로서비스 헬스체크 (`UP`).
-3. **자율 도구 및 통합 테스트 100% 검증**:
-   - 자율 도구 2종 추가: `run_local_server`, `stop_local_server` (**총 35종 자율 도구 체계 완성**).
-   - `test-hyperagent-full.cjs`: **17/17 통합 테스트 스위트 전수 통과 (100% 무결성 검증, 5,072ms)**.
+
+---
+
+### 6.8 🌐 Palantir Foundry 3계층 온톨로지 지식그래프 & D3.js SPO 분석기
+
+1. **팔란티어 파운드리 온톨로지 3계층 아키텍처 (`ontologyGraph.js`)**:
+   - **Semantic Layer (시멘틱)**: 객체, 모델, DTO, VO, 엔티티, 데이터베이스 테이블 (What exists)
+   - **Kinetic Layer (키네틱)**: 함수, 메서드, 비즈니스 로직, 수학 연산, 매퍼, 이벤트 발행기 (How things move/operate)
+   - **Dynamic Layer (다이나믹)**: 엔드포인트, 서킷브레이커, 런타임 이벤트, 상태 전이, 사용자 액션 (When/Why actions trigger)
+2. **SPO (Subject-Predicate-Object) & Palantir Executable Action 모델**:
+   - 소스코드의 모든 의존 관계와 실행 로직을 `(Subject) --[Predicate]--> (Object)` 트리플로 구조화.
+   - 각 링크 및 노드에 실행 가능한 액션 페이로드(`action: { id, name, type, file, line, codeSnippet }`) 탑재.
+3. **대화형 D3.js v7 시각화 뷰어 (`webview/ontologyGraphViewer.html`)**:
+   - D3 forceSimulation 기반 물리 엔진 및 3계층 스윔레인(Swimlane) 뷰 모드 지원.
+   - 노드 및 엣지 클릭 시 SPO 사이드 시트에서 원본 코드, 라인 번호, Palantir Action 시뮬레이션 실행.
+   - `GET /ontology` 및 `GET /api/v1/ontology` 로컬 서버 및 VS Code 패널 연동.
+4. **자율 도구 및 통합 테스트 100% 검증**:
+   - 신규 자율 도구: `analyze_ontology_graph` (**총 36종 자율 도구 체계 완성**).
+   - `test-hyperagent-full.cjs`: **18/18 통합 테스트 스위트 전수 통과 (100% 무결성 검증, 14.6초)**.
 
 
 

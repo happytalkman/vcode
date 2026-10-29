@@ -553,6 +553,22 @@ class HyperAgentChatViewProvider {
 					break;
 				}
 
+				case 'openOntologyGraph': {
+					try {
+						const viewerPath = path.join(__dirname, 'webview', 'ontologyGraphViewer.html');
+						const panel = vscode.window.createWebviewPanel(
+							'hyperagentOntologyViewer',
+							'🌐 Palantir Foundry 온톨로지 지식그래프',
+							vscode.ViewColumn.Beside,
+							{ enableScripts: true, retainContextWhenHidden: true }
+						);
+						panel.webview.html = fs.readFileSync(viewerPath, 'utf8');
+					} catch (e) {
+						vscode.env.openExternal(vscode.Uri.parse('http://localhost:8080/ontology'));
+					}
+					break;
+				}
+
 				case 'openBrowserUrl': {
 					const targetUrl = data.url || 'http://localhost:8080';
 					vscode.env.openExternal(vscode.Uri.parse(targetUrl));
