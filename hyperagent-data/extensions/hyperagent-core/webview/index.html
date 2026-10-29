@@ -840,6 +840,9 @@
           <button class="btn btn-secondary" style="flex: 1;" onclick="triggerEgovMsaAnalyze()">
             🔄 모놀리식 → MSA 전환 설계도
           </button>
+          <button class="btn btn-secondary" style="flex: 1;" onclick="triggerEgovMsaTests()">
+            🧪 JUnit5·MockMvc 테스트 & 결과서
+          </button>
           <button class="btn btn-secondary" style="padding: 6px 10px;" onclick="triggerCodeGraphAnalyze()" title="AST/Repo-Map 의존성 그래프 추출">
             🕸️ 코드그래프
           </button>
@@ -1343,6 +1346,27 @@
             box.innerHTML = `
               <div style="font-weight:800;color:#38bdf8;margin-bottom:6px;">
                 ☸️ K-PaaS 클라우드 MSA 클러스터(Gateway · Eureka · Helm · Prometheus) ${r.generatedCount}종 생성 완료!
+              </div>
+              ${filesHtml}
+            `;
+          }
+          break;
+        }
+
+        case 'egovMsaTestsGenerated': {
+          const box = document.getElementById('egovMsaResultBox');
+          if (box && msg.result) {
+            box.style.display = 'block';
+            const r = msg.result;
+            const filesHtml = (r.generatedFiles || []).map(f =>
+              `<div style="display:flex;justify-content:space-between;align-items:center;margin:3px 0;">
+                 <span>🧪 ${escapeHtml(f)}</span>
+                 <button class="code-action-btn" onclick="openWorkspaceFile('${escapeHtml(f)}')">📂 열기</button>
+               </div>`
+            ).join('');
+            box.innerHTML = `
+              <div style="font-weight:800;color:#34d399;margin-bottom:6px;">
+                🧪 [${escapeHtml(r.koreanTitle)}] JUnit 5 + MockMvc + Mockito 테스트 & 감리 결과서 ${r.generatedCount}종 생성 완료!
               </div>
               ${filesHtml}
             `;
@@ -1951,6 +1975,12 @@
 
     function triggerEgovMsaCluster() {
       vscode.postMessage({ type: 'egovScaffoldMsaCluster', options: { clusterName: 'egov-kpaas-cluster' } });
+    }
+
+    function triggerEgovMsaTests() {
+      const domainName = (document.getElementById('egovMsaDomain') && document.getElementById('egovMsaDomain').value.trim()) || 'WelfareOrder';
+      const koreanTitle = (document.getElementById('egovMsaTitle') && document.getElementById('egovMsaTitle').value.trim()) || '대민복지바우처신청';
+      vscode.postMessage({ type: 'egovGenerateMsaTests', options: { domainName, koreanTitle } });
     }
 
     function renderEgovComponents(payload) {

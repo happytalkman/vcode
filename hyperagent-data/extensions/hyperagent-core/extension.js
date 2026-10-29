@@ -459,6 +459,15 @@ class HyperAgentChatViewProvider {
 					break;
 				}
 
+				case 'egovGenerateMsaTests': {
+					if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
+					const res = agentInstance.egovEngine.generateMsaUnitTests(data.options || {});
+					webviewView.webview.postMessage({ type: 'egovMsaTestsGenerated', result: res });
+					webviewView.webview.postMessage({ type: 'checkpointsLoaded', checkpoints: shadowGit.getHistory(rootPath) });
+					vscode.window.showInformationMessage(`🧪 [${res.koreanTitle}] JUnit 5 + MockMvc 테스트 & 감리 결과서 ${res.generatedCount}종 생성 완료!`);
+					break;
+				}
+
 				case 'runPrompt': {
 					try {
 						const finalResult = await agentInstance.runUserMessage(data.prompt, {

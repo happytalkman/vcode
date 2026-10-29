@@ -1,0 +1,15 @@
+# Spring Cloud Gateway (apigateway-service) 라우팅 및 JWT 인가 필터 설정
+spring:
+  cloud:
+    gateway:
+      routes:
+        - id: welfareorder-service-route
+          uri: lb://welfareorder-service
+          predicates:
+            - Path=/msa/welfare/**
+          filters:
+            - RewritePath=/msa/welfare/(?<segment>.*), /api/v1/welfares/${segment}
+            - name: CircuitBreaker
+              args:
+                name: welfareorder-serviceGatewayCB
+                fallbackUri: forward:/fallback/welfare

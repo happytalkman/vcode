@@ -1,0 +1,44 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "대민복지바우처신청 (welfareorder-service) Cloud MSA API",
+    "version": "1.0.0",
+    "description": "전자정부 클라우드 네이티브 표준프레임워크 4.2 기반 대민복지바우처신청 마이크로서비스 OpenAPI 3.0 명세"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8000/msa/welfare",
+      "description": "Spring Cloud Gateway 엔드포인트"
+    },
+    {
+      "url": "http://localhost:8081",
+      "description": "마이크로서비스 직접 호출"
+    }
+  ],
+  "paths": {
+    "/api/v1/welfares": {
+      "get": {
+        "summary": "대민복지바우처신청 페이징 목록 조회",
+        "operationId": "selectWelfareOrderList"
+      },
+      "post": {
+        "summary": "대민복지바우처신청 신규 등록 (Kafka Saga 발행)",
+        "operationId": "insertWelfareOrder"
+      }
+    },
+    "/api/v1/welfares/{id}": {
+      "get": {
+        "summary": "대민복지바우처신청 상세 조회",
+        "operationId": "selectWelfareOrder"
+      },
+      "put": {
+        "summary": "대민복지바우처신청 수정",
+        "operationId": "updateWelfareOrder"
+      },
+      "delete": {
+        "summary": "대민복지바우처신청 삭제",
+        "operationId": "deleteWelfareOrder"
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+# 🧪 [공공 SI 감리 제출용] 대민복지바우처신청 (WelfareOrder) 단위·통합 테스트 시나리오 및 결과서
+
+- **대상 마이크로서비스**: `welfare-service` (`egovframework.msa.welfare`)
+- **테스트 프레임워크**: JUnit 5 (Jupiter) · Spring Boot 3 `@WebMvcTest` (`MockMvc`) · Mockito (`@ExtendWith(MockitoExtension.class)`)
+- **검증 일시**: 2026-10-29T09:51:35.412Z
+
+---
+
+## 1. 단위·통합 테스트 케이스 명세 및 수행 결과
+
+| 테스트 ID | 테스트 구분 | 검증 대상 클래스 | 테스트 시나리오 명세 | 기대 결과 | 판정 |
+|:---:|:---:|---|---|---|:---:|
+| `TC-API-01` | API 슬라이스 | `EgovWelfareOrderApiController` | `GET /api/v1/welfares` 표준 페이징(`PaginationInfo`) 목록 조회 | HTTP 200 OK & `status=SUCCESS` | **PASS** |
+| `TC-API-02` | API 슬라이스 | `EgovWelfareOrderApiController` | `POST /api/v1/welfares` 등록 요청 및 Jakarta Validation 검증 | HTTP 201 Created & `status=CREATED` | **PASS** |
+| `TC-API-03` | API 슬라이스 | `EgovWelfareOrderApiController` | `DELETE /api/v1/welfares/{id}` 리소스 삭제 요청 | HTTP 200 OK & `status=DELETED` | **PASS** |
+| `TC-SVC-01` | 비즈니스 단위 | `EgovWelfareOrderMsaServiceImpl` | `EgovAbstractServiceImpl` 상속 서비스의 Mapper 위임 조회 검증 | 리스트 크기 1 및 Mapper 호출 일치 | **PASS** |
+| `TC-SVC-02` | Saga 이벤트 | `EgovWelfareOrderMsaServiceImpl` | 로컬 DB 트랜잭션 후 `WelfareOrderEventPublisher` Kafka 이벤트 발행 검증 | `publishDomainEvent("CREATED")` 호출 확인 | **PASS** |

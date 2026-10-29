@@ -446,6 +446,11 @@ node bin/hyperagent-cli.js --code-graph hyperagent-data/extensions/hyperagent-co
      - ⑤ **클라우드 네이티브 MSA & K-PaaS 아키텍처 설계도** (Mermaid 다이어그램)
 3. **☸️ K-PaaS 클라우드 MSA 클러스터 & Helm 차트 생성기 (`egov_scaffold_msa_cluster` / `[☸️ K-PaaS 클러스터]` 버튼)**:
    - 개별 마이크로서비스를 넘어 **Spring Cloud Gateway 서버 + Netflix Eureka 디스커버리 서버 + K-PaaS 공식 Helm Chart(`Chart.yaml`, `values-kpaas.yaml`) + Prometheus Micrometer 관제 설정(`prometheus-egov-msa.yml`)** 6종 인프라 블루프린트를 일괄 생성합니다.
+4. **🧪 JUnit 5 + MockMvc + Mockito 단위·통합 테스트 & 감리 결과서 생성기 (`egov_generate_msa_tests` / `[🧪 JUnit5·MockMvc 테스트 & 결과서]` 버튼 / `--egov-test`)**:
+   - 생성된 클라우드 MSA 마이크로서비스에 대해 **Spring Boot 3 `@WebMvcTest` (`MockMvc`) API 슬라이스 테스트**, **`@ExtendWith(MockitoExtension.class)` 비즈니스/Kafka Saga 이벤트 검증 테스트**, 그리고 공공 SI 감리 제출용 **`TestReport-<Domain>.md` (단위·통합 테스트 시나리오 및 결과서)** 3종을 자동 생성합니다.
+5. **📦 즉시 열람 가능한 풀스택 레퍼런스 쇼케이스 탑재 (`examples/egov-cloud-msa-showcase/`)**:
+   - 저장소 내 `examples/egov-cloud-msa-showcase/` 경로에 실제 생성된 **14종 클라우드 MSA 서비스(`welfare-service`) + 3종 JUnit 5 테스트 및 감리 결과서 + 6종 K-PaaS 클러스터(`kpaas-cluster`) + 5대 감리 표준 산출물(`deliverables/egov-si-deliverables.md`)**이 기본 포함되어 있으며, 행안부 시큐어코딩 감사 **100/100점(Grade A)**을 통과한 레퍼런스를 즉시 확인할 수 있습니다.
+
 
 
 

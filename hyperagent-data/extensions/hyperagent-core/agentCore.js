@@ -378,6 +378,23 @@ const TOOLS_SCHEMA = [
                 }
             }
         }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'egov_generate_msa_tests',
+            description: '전자정부 클라우드 네이티브 MSA 마이크로서비스의 JUnit 5 + Spring Boot 3 MockMvc API 테스트, Mockito 서비스/Saga 이벤트 단위 테스트 및 공공 SI 감리 제출용 단위·통합 테스트 결과서(TestReport.md)를 자동 생성합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    domain_name: { type: 'string', description: '영문 도메인명 (예: WelfareOrder)' },
+                    korean_title: { type: 'string', description: '한글 서비스명 (예: 대민복지바우처신청)' },
+                    sub_package: { type: 'string', description: '하위 패키지명 (예: welfare)' },
+                    output_dir: { type: 'string', description: '대상 마이크로서비스 경로 (기본값: egov-msa-generated/<sub_package>-service)' }
+                },
+                required: ['domain_name']
+            }
+        }
     }
 ];
 
@@ -737,7 +754,7 @@ class HyperAgentCore {
 
     async executeTool(name, args = {}) {
         // Enforce Plan Mode write guardrails
-        if (this.mode === 'Plan Mode' && ['write_file', 'edit_file', 'multi_edit_file', 'egov_scaffold_crud', 'egov_scaffold_msa', 'egov_scaffold_msa_cluster', 'egov_auto_heal_security', 'egov_generate_deliverables', 'egov_import_component'].includes(name)) {
+        if (this.mode === 'Plan Mode' && ['write_file', 'edit_file', 'multi_edit_file', 'egov_scaffold_crud', 'egov_scaffold_msa', 'egov_scaffold_msa_cluster', 'egov_generate_msa_tests', 'egov_auto_heal_security', 'egov_generate_deliverables', 'egov_import_component'].includes(name)) {
             return `Blocked by Plan Mode: File modification tool [${name}] is disabled in Plan Mode. Switch to Act Mode to modify files.`;
         }
 
@@ -1006,6 +1023,17 @@ class HyperAgentCore {
                     outputDir: args.output_dir || ''
                 });
                 return `Successfully generated ${res.generatedCount} Cloud-Native eGovFrame MSA Cluster & K-PaaS Helm files in [${res.outputDir}]:\n` +
+                    res.generatedFiles.map(f => `- ${f}`).join('\n');
+            }
+
+            case 'egov_generate_msa_tests': {
+                const res = this.egovEngine.generateMsaUnitTests({
+                    domainName: args.domain_name || 'WelfareOrder',
+                    koreanTitle: args.korean_title || '대민복지바우처신청',
+                    subPackage: args.sub_package || '',
+                    outputDir: args.output_dir || ''
+                });
+                return `Successfully generated ${res.generatedCount} JUnit 5 + MockMvc + Mockito Test & Public SI Test Report files for [${res.koreanTitle} (${res.domainName})]:\n` +
                     res.generatedFiles.map(f => `- ${f}`).join('\n');
             }
 

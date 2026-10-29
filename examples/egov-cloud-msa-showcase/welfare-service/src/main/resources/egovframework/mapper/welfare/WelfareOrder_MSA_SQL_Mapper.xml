@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="egovframework.msa.welfare.service.impl.WelfareOrderMsaMapper">
+
+    <resultMap id="welfareOrderDtoResult" type="egovframework.msa.welfare.service.WelfareOrderDto">
+        <result property="orderId" column="ORDER_ID"/>
+        <result property="citizenId" column="CITIZEN_ID"/>
+        <result property="supportAmt" column="SUPPORT_AMT"/>
+        <result property="statusCd" column="STATUS_CD"/>
+    </resultMap>
+
+    <insert id="insertWelfareOrder" parameterType="egovframework.msa.welfare.service.WelfareOrderDto">
+        INSERT INTO TB_MSA_WELFARE_ORDER (ORDER_ID, CITIZEN_ID, SUPPORT_AMT, STATUS_CD)
+        VALUES (#{orderId}, #{citizenId}, #{supportAmt}, #{statusCd})
+    </insert>
+
+    <update id="updateWelfareOrder" parameterType="egovframework.msa.welfare.service.WelfareOrderDto">
+        UPDATE TB_MSA_WELFARE_ORDER
+        SET CITIZEN_ID = #{citizenId}, SUPPORT_AMT = #{supportAmt}, STATUS_CD = #{statusCd}
+        WHERE ORDER_ID = #{orderId}
+    </update>
+
+    <delete id="deleteWelfareOrder" parameterType="egovframework.msa.welfare.service.WelfareOrderDto">
+        DELETE FROM TB_MSA_WELFARE_ORDER
+        WHERE ORDER_ID = #{orderId}
+    </delete>
+
+    <select id="selectWelfareOrder" parameterType="egovframework.msa.welfare.service.WelfareOrderDto" resultMap="welfareOrderDtoResult">
+        SELECT ORDER_ID, CITIZEN_ID, SUPPORT_AMT, STATUS_CD
+        FROM TB_MSA_WELFARE_ORDER
+        WHERE ORDER_ID = #{orderId}
+    </select>
+
+    <select id="selectWelfareOrderList" parameterType="egovframework.msa.welfare.service.WelfareOrderDto" resultMap="welfareOrderDtoResult">
+        SELECT ORDER_ID, CITIZEN_ID, SUPPORT_AMT, STATUS_CD
+        FROM TB_MSA_WELFARE_ORDER
+        WHERE 1=1
+        <if test="searchKeyword != null and searchKeyword != ''">
+            AND CITIZEN_ID LIKE CONCAT('%', #{searchKeyword}, '%')
+        </if>
+        ORDER BY ORDER_ID DESC
+        LIMIT #{recordCountPerPage} OFFSET #{firstIndex}
+    </select>
+
+    <select id="selectWelfareOrderListTotCnt" parameterType="egovframework.msa.welfare.service.WelfareOrderDto" resultType="int">
+        SELECT COUNT(*)
+        FROM TB_MSA_WELFARE_ORDER
+        WHERE 1=1
+        <if test="searchKeyword != null and searchKeyword != ''">
+            AND CITIZEN_ID LIKE CONCAT('%', #{searchKeyword}, '%')
+        </if>
+    </select>
+</mapper>

@@ -279,7 +279,7 @@ node test-hyperagent-full.cjs
 - **[Suite 1]** 터미널 샌드박스 위험 명령어 차단 & 워크스페이스 경로 탈출 차단 (`PASS`)
 - **[Suite 2]** Goose 19대 내장 레시피(범용 10종 + 전자정부 6종 + 클라우드 MSA 3종) & 레시피 빌더 영속성 (`PASS`)
 - **[Suite 3]** MCP Hub 실제 JSON-RPC 2.0 `stdio` 클라이언트 & 영구 지식 그래프 (`PASS`)
-- **[Suite 4]** 자율 에이전트 코어 (23종 도구 등록, Fuzzy Edit, Multi-Edit, Grep, LSP 자가 치유) (`PASS`)
+- **[Suite 4]** 자율 에이전트 코어 (24종 도구 등록, Fuzzy Edit, Multi-Edit, Grep, LSP 자가 치유) (`PASS`)
 - **[Suite 5]** Plan / Act 듀얼 모드 프롬프트 및 쓰기 잠금 검증 (`PASS`)
 - **[Suite 6]** 하이브리드 Shadow Git 사전 캡처, 인덱스 영속성, Diff 비교, 1초 롤백 (`PASS`)
 - **[Suite 7]** Zed Multi-Buffer 다중 파일 가상 캔버스 합성 (`PASS`)
@@ -289,6 +289,7 @@ node test-hyperagent-full.cjs
 - **[Suite 11]** **☁️ 클라우드 네이티브 전자정부 4.x MSA 14종 생성기(`egov_scaffold_msa`), 모놀리식→MSA Strangler-Fig 분리 아키텍트(`egov_monolith_to_msa`), AST/Repo-Map 코드 의존성 그래프(`analyze_code_graph`) 검증 (`PASS`)**
 - **[Suite 12]** **🚀 헤드리스 CLI 클라우드 MSA 플래그(`--egov-msa`, `--egov-crud`, `--egov-audit`, `--egov-monolith-to-msa`, `--code-graph`), 명령 팔레트 단축키(`Ctrl+Alt+M` / `Ctrl+Alt+E`), GitHub Actions CI 파이프라인(`.github/workflows/hyperagent-ci.yml`) 검증 (`PASS`)**
 - **[Suite 13]** **🩺 행안부 시큐어코딩 & eGov 4.2 자동 치유기(`egov_auto_heal_security`), 공공 SI 5대 감리 산출물 자동 생성기(`egov_generate_deliverables`), K-PaaS MSA 클러스터 & 공식 Helm 차트 생성기(`egov_scaffold_msa_cluster`) 검증 (`PASS`)**
+- **[Suite 14]** **🧪 JUnit 5 + MockMvc + Mockito 단위·통합 테스트 & 감리 결과서 생성기(`egov_generate_msa_tests`, `--egov-test`) 및 풀스택 레퍼런스 쇼케이스(`examples/egov-cloud-msa-showcase/`, 보안감사 100/100점) 검증 (`PASS`)**
 
 ---
 

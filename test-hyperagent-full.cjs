@@ -420,6 +420,41 @@ async function runTests() {
     fs.rmSync(path.join(workspaceRoot, testClusterDir), { recursive: true, force: true });
     console.log('  ✔ Suite 13 (Auto-Healer, Public SI Deliverables & K-PaaS Cluster) 100% verified!\n');
 
+    // Suite 14: JUnit 5 + MockMvc + Mockito Test Generator & Live Reference Showcase Verification
+    console.log('[SUITE 14] JUnit 5 + MockMvc Test Generator & Live Reference Showcase...');
+    const showcaseDir = 'examples/egov-cloud-msa-showcase';
+    await agent.executeTool('egov_scaffold_msa', {
+        domain_name: 'WelfareOrder',
+        korean_title: '대민복지바우처신청',
+        sub_package: 'welfare',
+        service_port: 8081,
+        table_name: 'TB_MSA_WELFARE_ORDER',
+        columns: 'orderId:String:바우처신청ID, citizenId:String:국민ID, supportAmt:int:지원금액, statusCd:String:진행상태코드',
+        output_dir: `${showcaseDir}/welfare-service`
+    });
+    const testGenRes = await agent.executeTool('egov_generate_msa_tests', {
+        domain_name: 'WelfareOrder',
+        korean_title: '대민복지바우처신청',
+        sub_package: 'welfare',
+        output_dir: `${showcaseDir}/welfare-service`
+    });
+    assert.ok(testGenRes.includes('Successfully generated 3 JUnit 5 + MockMvc + Mockito Test'));
+    assert.ok(fs.existsSync(path.join(workspaceRoot, showcaseDir, 'welfare-service/src/test/java/egovframework/msa/welfare/api/EgovWelfareOrderApiControllerTest.java')));
+    assert.ok(fs.existsSync(path.join(workspaceRoot, showcaseDir, 'welfare-service/src/test/java/egovframework/msa/welfare/service/impl/EgovWelfareOrderMsaServiceImplTest.java')));
+    assert.ok(fs.existsSync(path.join(workspaceRoot, showcaseDir, 'welfare-service/TestReport-WelfareOrder.md')));
+
+    await agent.executeTool('egov_scaffold_msa_cluster', {
+        cluster_name: 'egov-kpaas-cluster',
+        output_dir: `${showcaseDir}/kpaas-cluster`
+    });
+    await agent.executeTool('egov_generate_deliverables', {
+        target_path: showcaseDir,
+        output_file: `${showcaseDir}/deliverables/egov-si-deliverables.md`
+    });
+    const showcaseAudit = await agent.executeTool('egov_security_audit', { target_path: showcaseDir });
+    assert.ok(showcaseAudit.includes('100/100점'), `Showcase must score 100/100 on MOIS audit: ${showcaseAudit}`);
+    console.log('  ✔ Verified JUnit 5 + MockMvc + Mockito Test Generator & Live Reference Showcase (100/100 MOIS Grade A).\n');
+
     const totalMs = Date.now() - startTime;
     console.log('╔══════════════════════════════════════════════════════════════════════╗');
     console.log(`║  🎉 ALL NEXT-GEN SUITES PASSED IN ${String(totalMs + 'ms').padEnd(10)} (100% INTEGRITY)       ║`);

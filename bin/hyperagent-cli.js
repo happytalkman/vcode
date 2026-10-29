@@ -179,6 +179,21 @@ async function main() {
         return;
     }
 
+    // Handle --egov-test flag (JUnit 5 + MockMvc + Mockito Test & Public SI Test Report Generator)
+    const testGenIndex = args.indexOf('--egov-test');
+    if (testGenIndex !== -1) {
+        const spec = (args[testGenIndex + 1] && !args[testGenIndex + 1].startsWith('--')) ? args[testGenIndex + 1] : 'WelfareOrder:대민복지바우처신청';
+        const [domainName = 'WelfareOrder', koreanTitle = '대민복지바우처신청', outputDir = ''] = spec.split(':');
+        const out = await agent.executeTool('egov_generate_msa_tests', {
+            domain_name: domainName,
+            korean_title: koreanTitle,
+            output_dir: outputDir
+        });
+        console.log(colors.cyan(`\n🧪 [JUnit 5 + MockMvc Test & Public SI Test Report Generator]`));
+        console.log(colors.green(out));
+        return;
+    }
+
     const isInteractive = args.includes('--interactive') || args.includes('--tui') || args.length === 0;
 
     // Zero-Key Live Cloud LLM or API Key Routing

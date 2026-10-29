@@ -1,0 +1,10 @@
+apiVersion: v2
+name: egov-kpaas-cluster
+description: K-PaaS (Kubernetes) Official Helm Chart for Cloud-Native eGovFrame 4.2 MSA Platform
+type: application
+version: 1.0.0
+appVersion: "4.2.0"
+keywords:
+  - egovframe
+  - k-paas
+  - spring-cloud-msa
