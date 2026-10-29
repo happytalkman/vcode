@@ -286,6 +286,16 @@ async function main() {
         return;
     }
 
+    // Handle --egov-ontology flag (eGovFrame 4.x & Palantir Ontology 5-Tier Bridge)
+    const egovOntoIndex = args.indexOf('--egov-ontology');
+    if (egovOntoIndex !== -1) {
+        const projectPath = (args[egovOntoIndex + 1] && !args[egovOntoIndex + 1].startsWith('--')) ? args[egovOntoIndex + 1] : '';
+        const out = await agent.executeTool('bridge_egov_ontology', { project_path: projectPath });
+        console.log(colors.cyan(`\n🏛️ [eGovFrame 4.x & Palantir Ontology 5-Tier Bridge Engine]`));
+        console.log(colors.green(out));
+        return;
+    }
+
     // Handle --ontology-blast flag (Palantir Blast Radius Ripple Impact Analyzer)
     const blastIndex = args.indexOf('--ontology-blast');
     if (blastIndex !== -1) {

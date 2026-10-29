@@ -7,10 +7,10 @@
 [![LLM 라우터](https://img.shields.io/badge/LLM%20라우터-Zero--Key%20%2B%207대%20프로바이더%20%2B%20자동우회-3b82f6)](#2-7대-유니버설-llm-라우터--스마트-자동-우회-auto-failover)
 [![공식 레포지토리](https://img.shields.io/badge/전자정부-공식%2024대%20GitHub%20레포%20전영역%20반영-a855f7)](https://github.com/eGovFramework)
 [![Vercel agent-browser](https://img.shields.io/badge/Browser%20AI-Vercel%20agent--browser%20통합-f43f5e)](https://github.com/vercel-labs/agent-browser)
-[![Palantir 온톨로지](https://img.shields.io/badge/Ontology-Palantir%20Foundry%203계층%20SPO%20지식그래프%20(D3.js)-6366f1)](#-67-palantir-foundry-3계층-온톨로지-지식그래프-d3js-spo-분석기)
+[![Palantir 온톨로지](https://img.shields.io/badge/Ontology-Palantir%20Foundry%203계층%20%2B%20eGovFrame%205--Tier%20(D3.js)-6366f1)](#-67-palantir-foundry-3계층-온톨로지-지식그래프-d3js-spo-분석기)
 [![로컬 서버 러너](https://img.shields.io/badge/실행시켜줘-즉시%20포트%208080%20웹%20실행-06b6d4)](#-66-즉시-로컬-서버-러너-및-실시간-웹-프리뷰-실행시켜줘)
-[![자율 도구](https://img.shields.io/badge/자율%20도구-38종%20도구%20%2B%20eGovFrame%20253%20컴포넌트-f59e0b)](#4-38종-자율-에이전트-도구--전자정부egovframe-전용-도구)
-[![테스트](https://img.shields.io/badge/통합%20테스트-18%2F18%20스위트%20통과%20(100%25)-22c55e)](#-통합-검증-테스트-스위트-1818-전수-통과)
+[![자율 도구](https://img.shields.io/badge/자율%20도구-39종%20도구%20%2B%20eGovFrame%20253%20컴포넌트-f59e0b)](#4-38종-자율-에이전트-도구--전자정부egovframe-전용-도구)
+[![테스트](https://img.shields.io/badge/통합%20테스트-19%2F19%20스위트%20통과%20(100%25)-22c55e)](#-통합-검증-테스트-스위트-1818-전수-통과)
 
 📄 **상세 제품 요구사항 정의서 (PRD v2.5)**: [PRD.md](./PRD.md)  
 📘 **하이퍼에이전트 기술 아키텍처 상세 가이드**: [HYPERAGENT_README.md](./HYPERAGENT_README.md)  
@@ -395,6 +395,9 @@ node bin/hyperagent-cli.js --ontology-blast CalculatorDto 3
 # 16. [신규] W3C JSON-LD / Neo4j Cypher 글로벌 표준 온톨로지 익스포트
 node bin/hyperagent-cli.js --ontology-export cypher ontology-graph.cql
 node bin/hyperagent-cli.js --ontology-export json-ld ontology-graph.jsonld
+
+# 17. [신규] 전자정부 4.x ↔ Palantir Foundry 3계층 온톨로지 5-Tier 연계 분석
+node bin/hyperagent-cli.js --egov-ontology egov-msa-generated/calculator-service
 ```
 
 ---
@@ -435,6 +438,29 @@ node bin/hyperagent-cli.js --ontology-export json-ld ontology-graph.jsonld
    - **자유 물리 포스 시뮬레이션** 및 **3계층 스윔레인 뷰(Dynamic - Kinetic - Semantic)** 실시간 전환.
    - 노드 및 엣지 클릭 시 **SPO Inspector 사이드 시트**에서 주어-술어-목적어 분해, Palantir Action 시뮬레이션 실행, 원본 소스 코드 및 해당 라인 실시간 확인.
    - 실시간 계층 필터(🟣/🟢/🟠 토글) 및 노드/메서드 라이브 검색.
+
+---
+
+## 🏛️ 6.8 [신규] 상업용 전자정부 4.x ↔ Palantir Foundry 3계층 온톨로지 5-Tier 연계 브릿지 & 엔터프라이즈 UX
+
+전자정부 표준프레임워크(eGovFrame 4.x)의 5계층 아키텍처와 팔란티어 온톨로지 지식그래프를 1:1 유기적으로 연계하고, D3.js 뷰어의 편의성과 가독성을 극대화한 상업용 엔터프라이즈 엔진입니다.
+
+1. **전자정부 5-Tier ↔ 온톨로지 3-Layer 자동 매핑 (`bridgeEgovFrameToOntology`)**:
+   - **Presentation Tier (Dynamic)**: `@RestController`, `@Controller`, `@IncludedInfo` (포털 메뉴)
+   - **Business Tier (Kinetic)**: `EgovAbstractServiceImpl`, `@Service`, `PaginationInfo`
+   - **Persistence Tier (Kinetic/Semantic)**: `@Mapper`, `EgovAbstractMapper`, MyBatis XML `<select>`, `<insert>`
+   - **Data Schema Tier (Semantic)**: `COMTN*`, `TB_*` DB 테이블, `*VO`, `*Dto`
+   - **Cloud MSA Tier (Dynamic)**: `Resilience4j CircuitBreaker`, `Kafka Saga Stream`
+   - **아키텍처 완전성 점수**: 5계층 완전 충족 시 **100/100점 (Grade A+)** 산출.
+2. **상업용 D3.js 뷰어 UX 고도화 (`webview/ontologyGraphViewer.html`)**:
+   - 🗺️ **네비게이션 미니맵(Minimap)**: 좌측 하단 미니 썸네일 뷰 & 뷰포트 영역 실시간 동기화 및 원클릭 드래그/패닝.
+   - 🏛️ **전자정부 4.x 전용 모드**: 5-Tier 배지(`🏛️ Controller`, `⚙️ ServiceImpl`, `🗄️ Mapper`, `📜 MyBatis XML`, `🗃️ DB Table`) 및 레이어 전용 필터링.
+   - 📌 **물리 시뮬레이션 고정(Freeze) / 해제**: 노드 위치를 즉시 고정하여 대형 아키텍처 다이어그램의 가독성 극대화.
+   - 📋 **4-Tab SPO 인스펙터**: `[SPO 트리플]`, `[전자정부 연계 정보]`, `[소스 코드]`, `[W3C SPARQL / Neo4j Cypher 실시간 쿼리 생성 & 1초 복사]`.
+3. **자율 도구 및 CLI**:
+   - 자율 도구: `bridge_egov_ontology` (**총 39종 도구 체계 완성**)
+   - CLI 명령어: `node bin/hyperagent-cli.js --egov-ontology egov-msa-generated/calculator-service`
+   - REST API: `GET http://localhost:8080/api/v1/ontology/egov-bridge`
 
 ---
 

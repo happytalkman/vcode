@@ -549,7 +549,7 @@ async function runTests() {
     console.log('[SUITE 17] Instant Local Dev Server & Live Web Preview Runner ("실행시켜줘" Engine)...');
     const { getLocalServerRunner } = require('./hyperagent-data/extensions/hyperagent-core/localServerRunner');
     const suite17Tools = agent.getAllTools();
-    assert.strictEqual(suite17Tools.length, 38, 'Total autonomous tools must be exactly 38 (34 core + 4 MCP)');
+    assert.strictEqual(suite17Tools.length, 39, 'Total autonomous tools must be exactly 39 (35 core + 4 MCP)');
 
     const serverRunner = getLocalServerRunner(workspaceRoot);
     const testPort = 8999;
@@ -698,6 +698,56 @@ async function runTests() {
 
     await serverRunner.stopServer(8997);
     console.log('  ✔ Verified Palantir Foundry 3-Layer Ontology (Semantic/Kinetic/Dynamic), Blast Radius, Governance, W3C/Neo4j Export, D3.js Viewer & REST APIs.\n');
+
+    // Suite 19: Commercial-Grade eGovFrame 4.x & Palantir Foundry 3-Layer Ontology Bridge Integration
+    console.log('[SUITE 19] Commercial-Grade eGovFrame 4.x & Palantir 3-Layer Ontology Bridge...');
+    const bridgeResult = ontologyEngine.bridgeEgovFrameToOntology('egov-msa-generated/calculator-service', { includeBlastRadius: true });
+
+    // 1. Verify 100% Architecture Integrity Score & Grade A+
+    assert.strictEqual(bridgeResult.status, 'SUCCESS', 'Bridge analysis must succeed');
+    assert.strictEqual(bridgeResult.integrityScore, 100, `Expected 100% integrity score, got ${bridgeResult.integrityScore}`);
+    assert.strictEqual(bridgeResult.grade, 'A+', `Expected Grade A+, got ${bridgeResult.grade}`);
+
+    // 2. Verify 5-Tier Architecture Mapping
+    const tier = bridgeResult.architectureTier;
+    assert.ok(tier.controllers.length >= 1, 'Must detect at least 1 eGov Controller');
+    assert.ok(tier.services.length >= 1, 'Must detect at least 1 eGov Service interface');
+    assert.ok(tier.serviceImpls.length >= 1, 'Must detect at least 1 eGov ServiceImpl component');
+    assert.ok(tier.mappers.length >= 1, 'Must detect at least 1 eGov DatabaseMapper');
+    assert.ok(tier.myBatisQueries.length >= 1, 'Must detect at least 1 MyBatis Query node');
+    assert.ok(tier.tables.length >= 1, 'Must detect at least 1 DatabaseTable');
+    assert.ok(tier.vos.length >= 1, 'Must detect at least 1 VO/DTO');
+    assert.ok(tier.circuitBreakers.length >= 1, 'Must detect Resilience4j CircuitBreaker');
+    assert.ok(tier.kafkaTopics.length >= 1, 'Must detect Kafka EventStream');
+    assert.ok(tier.paginationEngines.length >= 1, 'Must detect PaginationInfo engine');
+
+    // 3. Verify eGovFrame-Ontology SPO Triples Connectivity
+    const egovTriples = bridgeResult.graph.triples;
+    assert.ok(egovTriples.some(t => t.predicate === 'defines_sql_query'), 'Must contain Mapper -> MyBatis Query triple');
+    assert.ok(egovTriples.some(t => t.predicate === 'accesses_table'), 'Must contain Query -> Table triple');
+    assert.ok(egovTriples.some(t => t.predicate === 'uses_pagination'), 'Must contain PaginationInfo usage triple');
+
+    // 4. Verify Autonomous Tool 'bridge_egov_ontology'
+    const bridgeToolRes = await agent.executeTool('bridge_egov_ontology', { project_path: 'egov-msa-generated/calculator-service' });
+    assert.ok(bridgeToolRes.includes('전자정부 표준프레임워크 4.x ↔ Palantir Foundry 온톨로지 연계'), 'Bridge tool must report header');
+    assert.ok(bridgeToolRes.includes('100/100점') && bridgeToolRes.includes('A+'), 'Bridge tool must report 100/100 A+ score');
+    assert.ok(bridgeToolRes.includes('5계층 아키텍처 매핑 현황'), 'Bridge tool must detail 5 tiers');
+
+    // 5. Verify Local Server REST API Endpoint (/api/v1/ontology/egov-bridge)
+    await serverRunner.startServer({ port: 8996, openBrowser: false });
+    const egovBridgeApiData = await new Promise((resolve, reject) => {
+        http.get('http://localhost:8996/api/v1/ontology/egov-bridge', res => {
+            let data = '';
+            res.on('data', chunk => { data += chunk; });
+            res.on('end', () => resolve(JSON.parse(data)));
+        }).on('error', reject);
+    });
+    assert.strictEqual(egovBridgeApiData.status, 'SUCCESS', 'Bridge API must return SUCCESS');
+    assert.strictEqual(egovBridgeApiData.integrityScore, 100, 'Bridge API integrity score must be 100');
+    assert.strictEqual(egovBridgeApiData.grade, 'A+', 'Bridge API grade must be A+');
+    await serverRunner.stopServer(8996);
+
+    console.log('  ✔ Verified Commercial-Grade eGovFrame 4.x ↔ Palantir Ontology 5-Tier Bridge (100% Architecture Integrity, MyBatis Query Nodes, SPO Causal Triples & Live API).\n');
 
     const totalMs = Date.now() - startTime;
     console.log('╔══════════════════════════════════════════════════════════════════════╗');

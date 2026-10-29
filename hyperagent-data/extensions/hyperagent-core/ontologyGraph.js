@@ -163,41 +163,133 @@ class OntologyGraphEngine {
         const className = classMatch[2];
         const superclass = classMatch[3];
         const interfaces = classMatch[4] ? classMatch[4].split(',').map(s => s.trim()) : [];
+        const packageName = (content.match(/package\s+([^;]+);/) || [])[1] || '';
+
+        // Detect eGovFrame 4.x Component Category & Identification
+        let isEgovFrame = false;
+        let egovComponentId = '';
+        let egovComponentName = '';
+        let egovLayer = 'General';
+
+        if (packageName.includes('egovframework') || content.includes('Egov') || content.includes('egovframe')) {
+            isEgovFrame = true;
+            if (packageName.includes('msa.calculator') || className.includes('Calculator')) {
+                egovComponentId = 'EGOV-MSA-CALCULATOR';
+                egovComponentName = '공학용 계산기 클라우드 MSA';
+            } else if (packageName.includes('cop.bbs') || className.includes('Bbs') || className.includes('Article')) {
+                egovComponentId = 'COM-COP-BBS';
+                egovComponentName = '통합게시판관리 (BBS)';
+            } else if (packageName.includes('uat.uia') || className.includes('Login')) {
+                egovComponentId = 'COM-UAT-UIA';
+                egovComponentName = '일반로그인 / 통합인증';
+            } else if (packageName.includes('sym.ccm') || className.includes('Ccm') || className.includes('Code')) {
+                egovComponentId = 'COM-SYM-CCM';
+                egovComponentName = '공통코드관리';
+            } else if (packageName.includes('cmm.fms') || className.includes('File')) {
+                egovComponentId = 'COM-CMM-FMS';
+                egovComponentName = '공통파일관리 (File Upload/Download)';
+            } else {
+                egovComponentId = 'EGOV-COMMON-SERVICE';
+                egovComponentName = '전자정부 표준 컴포넌트';
+            }
+        }
 
         let semanticKind = 'Class';
-        if (classType === 'interface') semanticKind = 'Interface';
-        else if (className.endsWith('Dto') || className.endsWith('VO')) semanticKind = 'DataTransferObject';
-        else if (className.endsWith('Entity')) semanticKind = 'DomainEntity';
-        else if (className.endsWith('Service') || className.endsWith('ServiceImpl')) semanticKind = 'ServiceComponent';
-        else if (className.endsWith('Controller')) semanticKind = 'RestController';
-        else if (className.endsWith('Mapper')) semanticKind = 'DatabaseMapper';
-        else if (className.endsWith('Publisher') || className.endsWith('EventPublisher')) semanticKind = 'EventPublisher';
-        else if (className.endsWith('Client') || className.endsWith('FeignClient')) semanticKind = 'FeignClient';
+        if (classType === 'interface') {
+            semanticKind = className.endsWith('Mapper') ? 'DatabaseMapper' : 'Interface';
+            egovLayer = className.endsWith('Mapper') ? 'Mapper' : 'Service';
+        } else if (className.endsWith('Dto') || className.endsWith('VO')) {
+            semanticKind = 'DataTransferObject';
+            egovLayer = 'VO';
+        } else if (className.endsWith('Entity')) {
+            semanticKind = 'DomainEntity';
+            egovLayer = 'VO';
+        } else if (className.endsWith('ServiceImpl')) {
+            semanticKind = 'ServiceComponent';
+            egovLayer = 'ServiceImpl';
+        } else if (className.endsWith('Service')) {
+            semanticKind = 'ServiceComponent';
+            egovLayer = 'Service';
+        } else if (className.endsWith('Controller')) {
+            semanticKind = 'RestController';
+            egovLayer = 'Controller';
+        } else if (className.endsWith('Mapper') || className.endsWith('DAO')) {
+            semanticKind = 'DatabaseMapper';
+            egovLayer = 'Mapper';
+        } else if (className.endsWith('Publisher') || className.endsWith('EventPublisher')) {
+            semanticKind = 'EventPublisher';
+            egovLayer = 'EventStream';
+        } else if (className.endsWith('Client') || className.endsWith('FeignClient')) {
+            semanticKind = 'FeignClient';
+            egovLayer = 'FeignClient';
+        }
 
-        // Add main class to Semantic Layer
+        // Add main class to Semantic Layer with rich eGovFrame metadata
         addNode(className, className, 'semantic', semanticKind, file, 25, classMatch[0], {
-            packageName: (content.match(/package\s+([^;]+);/) || [])[1] || ''
+            packageName,
+            isEgovFrame,
+            egovComponentId,
+            egovComponentName,
+            egovLayer,
+            superclass: superclass || null,
+            interfaces
         });
 
         // Hierarchy relationships (SPO)
         if (superclass) {
-            addNode(superclass, superclass, 'semantic', 'BaseClass', file, 25);
-            addTriple(className, 'inherits_from', superclass, 'semantic', '상속 및 확장', file, 25, `class ${className} extends ${superclass}`);
+            const isEgovBase = superclass.includes('EgovAbstract');
+            addNode(superclass, superclass, 'semantic', isEgovBase ? 'EgovAbstractBase' : 'BaseClass', file, 25, '', {
+                isEgovFrame: isEgovBase,
+                egovLayer: isEgovBase ? 'FrameworkStandard' : 'Base'
+            });
+            addTriple(className, 'inherits_from', superclass, 'semantic', isEgovBase ? '전자정부 표준 프레임워크 베이스 상속' : '상속 및 확장', file, 25, `class ${className} extends ${superclass}`);
         }
         for (const iface of interfaces) {
             if (iface) {
-                addNode(iface, iface, 'semantic', 'Interface', file, 25);
+                addNode(iface, iface, 'semantic', 'Interface', file, 25, '', {
+                    isEgovFrame,
+                    egovLayer: iface.endsWith('Service') ? 'Service' : 'Interface'
+                });
                 addTriple(className, 'implements_contract', iface, 'semantic', '인터페이스 규약 구현', file, 25, `implements ${iface}`);
             }
         }
 
+        // eGovFrame @IncludedInfo annotation (Official Admin Portal Menu Registration)
+        const includedInfoMatch = content.match(/@IncludedInfo\s*\(\s*name\s*=\s*["']([^"']+)["'](?:[\s\S]*?listUrl\s*=\s*["']([^"']+)["'])?(?:[\s\S]*?order\s*=\s*([0-9]+))?/);
+        if (includedInfoMatch) {
+            const menuName = includedInfoMatch[1];
+            const listUrl = includedInfoMatch[2] || '';
+            const order = Number(includedInfoMatch[3]) || 100;
+            const menuNodeId = `Menu:${menuName}`;
+
+            addNode(menuNodeId, `📌 메뉴: ${menuName}`, 'dynamic', 'EgovPortalMenu', file, 20, includedInfoMatch[0], {
+                isEgovFrame: true,
+                egovLayer: 'PortalMenu',
+                listUrl,
+                order
+            });
+            addTriple(menuNodeId, 'routes_to_controller', className, 'dynamic', '전자정부 포털 관리자 메뉴 진입 및 라우팅', file, 20, includedInfoMatch[0]);
+        }
+
         // Field Injections (@Autowired / @Resource)
-        const fieldRegex = /(?:@Autowired|@Resource)[\s\S]{0,120}?private\s+([A-Za-z0-9_]+)\s+([A-Za-z0-9_]+);/g;
+        const fieldRegex = /(?:@Autowired|@Resource(?:\([^)]*\))?)[\s\S]{0,120}?private\s+([A-Za-z0-9_]+)\s+([A-Za-z0-9_]+);/g;
         let fieldMatch;
         while ((fieldMatch = fieldRegex.exec(content)) !== null) {
             const depType = fieldMatch[1];
             if (!['Logger', 'String', 'int', 'boolean'].includes(depType)) {
-                addNode(depType, depType, 'semantic', 'ServiceComponent', file, 30);
+                let depKind = 'ServiceComponent';
+                let depEgovLayer = 'Service';
+                if (depType.endsWith('Mapper') || depType.endsWith('DAO')) {
+                    depKind = 'DatabaseMapper';
+                    depEgovLayer = 'Mapper';
+                } else if (depType.endsWith('Client')) {
+                    depKind = 'FeignClient';
+                    depEgovLayer = 'FeignClient';
+                }
+                addNode(depType, depType, 'semantic', depKind, file, 30, '', {
+                    isEgovFrame: true,
+                    egovLayer: depEgovLayer
+                });
                 addTriple(className, 'injects_dependency', depType, 'semantic', 'Spring DI 의존성 주입', file, 30, fieldMatch[0]);
             }
         }
@@ -210,13 +302,14 @@ class OntologyGraphEngine {
         }
 
         // C. Kinetic Layer: Methods & Operations
-        const methodRegex = /(?:@([A-Za-z0-9_]+)(?:\(([^)]*)\))?[\s\r\n]*)*(?:public|protected)\s+([A-Za-z0-9_<>[\]?,\s]+)\s+([A-Za-z0-9_]+)\s*\(([^)]*)\)[\s\S]*?(?:throws\s+[A-Za-z0-9_,\s]+)?\s*\{/g;
+        const methodRegex = /(?:@([A-Za-z0-9_]+)(?:\(([^)]*)\))?[\s\r\n]*)*(?:public|protected)\s+([A-Za-z0-9_<>[\]?,\s]+)\s+([A-Za-z0-9_]+)\s*\(([^)]*)\)[\s\S]*?(?:throws\s+[A-Za-z0-9_,\s]+)?\s*\{([\s\S]*?)(?=\n\s*(?:public|protected|private|\}))/g;
         let methodMatch;
         while ((methodMatch = methodRegex.exec(content)) !== null) {
             const fullMatch = methodMatch[0];
             const returnType = (methodMatch[3] || '').trim();
             const methodName = methodMatch[4];
             const params = methodMatch[5] || '';
+            const methodBody = methodMatch[6] || '';
 
             if (['equals', 'hashCode', 'toString', 'getClass', 'wait', 'notify'].includes(methodName)) continue;
 
@@ -229,7 +322,9 @@ class OntologyGraphEngine {
 
             addNode(methodNodeId, `${methodName}()`, 'kinetic', kineticKind, file, 40, fullMatch.slice(0, 140), {
                 returnType,
-                params
+                params,
+                isEgovFrame,
+                egovLayer
             });
 
             // SPO: Class executes Method
@@ -238,8 +333,49 @@ class OntologyGraphEngine {
             // SPO: Method returns DTO
             const cleanReturn = returnType.replace(/ResponseEntity<|List<|Map<|Set<|>|\[\]/g, ' ').split(/\s+/).find(t => /^[A-Z][A-Za-z0-9_]+(?:Dto|VO|Entity)$/.test(t));
             if (cleanReturn) {
-                addNode(cleanReturn, cleanReturn, 'semantic', 'DataTransferObject', file, 40);
+                addNode(cleanReturn, cleanReturn, 'semantic', 'DataTransferObject', file, 40, '', {
+                    isEgovFrame: true,
+                    egovLayer: 'VO'
+                });
                 addTriple(methodNodeId, 'produces_result', cleanReturn, 'kinetic', '결과 DTO 반환', file, 40, `return ${cleanReturn}`);
+            }
+
+            // eGovFrame Pagination: PaginationInfo detection
+            if (methodBody.includes('PaginationInfo') || params.includes('PaginationInfo')) {
+                const pagId = 'PaginationInfo';
+                addNode(pagId, '📊 PaginationInfo', 'kinetic', 'EgovPaginationEngine', file, 40, '', {
+                    isEgovFrame: true,
+                    egovLayer: 'Pagination'
+                });
+                addTriple(methodNodeId, 'uses_pagination', pagId, 'kinetic', '전자정부 표준 페이징 인덱스 계산', file, 40, 'new PaginationInfo()');
+            }
+
+            // eGov ServiceImpl delegates to Mapper method
+            const mapperCallRegex = /([A-Za-z0-9_]+(?:Mapper|DAO))\s*\.\s*([A-Za-z0-9_]+)\s*\(/g;
+            let mCall;
+            while ((mCall = mapperCallRegex.exec(methodBody)) !== null) {
+                const targetMapper = mCall[1];
+                const mapperMethod = mCall[2];
+                const targetMapperMethodId = `${targetMapper}.${mapperMethod}()`;
+                addNode(targetMapperMethodId, `${mapperMethod}()`, 'kinetic', 'MapperOperation', file, 45, '', {
+                    isEgovFrame: true,
+                    egovLayer: 'Mapper'
+                });
+                addTriple(methodNodeId, 'delegates_to_mapper', targetMapperMethodId, 'kinetic', '매퍼 데이터 쿼리 연산 위임', file, 45, mCall[0]);
+            }
+
+            // eGov Controller calls Service method
+            const serviceCallRegex = /([A-Za-z0-9_]+Service)\s*\.\s*([A-Za-z0-9_]+)\s*\(/g;
+            let sCall;
+            while ((sCall = serviceCallRegex.exec(methodBody)) !== null) {
+                const targetService = sCall[1];
+                const sMethod = sCall[2];
+                const targetServiceMethodId = `${targetService}.${sMethod}()`;
+                addNode(targetServiceMethodId, `${sMethod}()`, 'kinetic', 'ServiceOperation', file, 45, '', {
+                    isEgovFrame: true,
+                    egovLayer: 'Service'
+                });
+                addTriple(methodNodeId, 'calls_business_service', targetServiceMethodId, 'kinetic', '전자정부 비즈니스 서비스 로직 호출', file, 45, sCall[0]);
             }
 
             // D. Dynamic Layer: HTTP Endpoints on Method
@@ -253,7 +389,9 @@ class OntologyGraphEngine {
                 const epNodeId = `${verb} ${fullPath}`;
                 addNode(epNodeId, epNodeId, 'dynamic', 'RestEndpoint', file, 35, epAnnotationMatch[0], {
                     verb,
-                    path: fullPath
+                    path: fullPath,
+                    isEgovFrame: true,
+                    egovLayer: 'Controller'
                 });
 
                 // SPO: Endpoint triggers Controller Method (Palantir Action)
@@ -267,7 +405,10 @@ class OntologyGraphEngine {
                 const cbName = cbMatch ? cbMatch[1] : 'defaultCircuitBreaker';
                 const cbNodeId = `CircuitBreaker:${cbName}`;
 
-                addNode(cbNodeId, `🛡️ ${cbName}`, 'dynamic', 'ResilienceCircuitBreaker', file, 36, cbMatch ? cbMatch[0] : '@CircuitBreaker');
+                addNode(cbNodeId, `🛡️ ${cbName}`, 'dynamic', 'ResilienceCircuitBreaker', file, 36, cbMatch ? cbMatch[0] : '@CircuitBreaker', {
+                    isEgovFrame: true,
+                    egovLayer: 'Resilience'
+                });
                 addTriple(methodNodeId, 'guarded_by', cbNodeId, 'dynamic', 'Resilience4j 장애 전파 차단', file, 36, '@CircuitBreaker');
             }
         }
@@ -278,7 +419,10 @@ class OntologyGraphEngine {
             const topicName = topicMatch ? topicMatch[1] : 'calculator-events';
             const kafkaNodeId = `KafkaTopic:${topicName}`;
 
-            addNode(kafkaNodeId, `⚡ ${topicName}`, 'dynamic', 'EventStreamSaga', file, 50);
+            addNode(kafkaNodeId, `⚡ ${topicName}`, 'dynamic', 'EventStreamSaga', file, 50, '', {
+                isEgovFrame: true,
+                egovLayer: 'EventStream'
+            });
             addTriple(className, 'publishes_saga_event', kafkaNodeId, 'dynamic', 'CQRS Saga 분산 트랜잭션 비동기 발행', file, 50, `kafkaTemplate.send("${topicName}", ...)`);
         }
     }
@@ -331,9 +475,61 @@ class OntologyGraphEngine {
 
         const namespace = mapperMatch[1];
         const mapperName = namespace.split('.').pop();
-        addNode(mapperName, mapperName, 'semantic', 'DatabaseMapper', file, 1);
+        addNode(mapperName, mapperName, 'semantic', 'DatabaseMapper', file, 1, '', {
+            isEgovFrame: true,
+            egovLayer: 'Mapper',
+            namespace
+        });
 
-        // Extract tables from SQL
+        // Parse individual query tags (<select>, <insert>, <update>, <delete>)
+        const queryRegex = /<(select|insert|update|delete)\s+id=["']([^"']+)["'](?:[\s\S]*?(?:parameterType|resultType|resultMap)=["']([^"']+)["'])?[\s\S]*?>([\s\S]*?)<\/(?:select|insert|update|delete)>/gi;
+        let qMatch;
+        while ((qMatch = queryRegex.exec(content)) !== null) {
+            const queryType = qMatch[1].toLowerCase();
+            const queryId = qMatch[2];
+            const boundType = qMatch[3] || '';
+            const querySql = qMatch[4] || '';
+
+            const queryNodeId = `Query:${mapperName}.${queryId}`;
+            addNode(queryNodeId, `📜 ${queryId} (${queryType.toUpperCase()})`, 'kinetic', 'MyBatisQuery', file, 1, querySql.trim().slice(0, 160), {
+                isEgovFrame: true,
+                egovLayer: 'MyBatisSQL',
+                queryType,
+                queryId,
+                mapperName
+            });
+
+            // SPO: Mapper executes Query
+            addTriple(mapperName, 'defines_sql_query', queryNodeId, 'kinetic', 'MyBatis SQL 쿼리 바인딩 및 실행', file, 1, `<${queryType} id="${queryId}">`);
+
+            // Extract table from query SQL
+            const tableInQuery = querySql.match(/(?:FROM|INTO|UPDATE|JOIN)\s+([A-Za-z0-9_]{3,30})/i);
+            if (tableInQuery) {
+                const table = tableInQuery[1].toUpperCase();
+                if (!['SET', 'WHERE', 'AND', 'OR', 'LEFT', 'RIGHT', 'INNER', 'OUTER', 'DUAL'].includes(table)) {
+                    const tableNodeId = `Table:${table}`;
+                    addNode(tableNodeId, `🗄️ ${table}`, 'semantic', 'DatabaseTable', file, 1, '', {
+                        isEgovFrame: true,
+                        egovLayer: 'DatabaseTable'
+                    });
+                    addTriple(queryNodeId, 'accesses_table', tableNodeId, 'semantic', 'SQL 쿼리 데이터베이스 테이블 접근', file, 1, tableInQuery[0]);
+                }
+            }
+
+            // Link bound DTO/VO
+            if (boundType) {
+                const cleanType = boundType.split('.').pop();
+                if (/^[A-Z][A-Za-z0-9_]+(?:Dto|VO|Entity)$/.test(cleanType)) {
+                    addNode(cleanType, cleanType, 'semantic', 'DataTransferObject', file, 1, '', {
+                        isEgovFrame: true,
+                        egovLayer: 'VO'
+                    });
+                    addTriple(queryNodeId, 'binds_data_object', cleanType, 'semantic', 'MyBatis 파라미터/결과 DTO 자동 바인딩', file, 1, boundType);
+                }
+            }
+        }
+
+        // Global table scan fallback
         const tableMatches = [...content.matchAll(/(?:FROM|INTO|UPDATE|JOIN)\s+([A-Za-z0-9_]{3,30})/gi)];
         const seenTables = new Set();
         for (const tm of tableMatches) {
@@ -343,7 +539,10 @@ class OntologyGraphEngine {
             seenTables.add(table);
 
             const tableNodeId = `Table:${table}`;
-            addNode(tableNodeId, `🗄️ ${table}`, 'semantic', 'DatabaseTable', file, 1);
+            addNode(tableNodeId, `🗄️ ${table}`, 'semantic', 'DatabaseTable', file, 1, '', {
+                isEgovFrame: true,
+                egovLayer: 'DatabaseTable'
+            });
             addTriple(mapperName, 'queries_table', tableNodeId, 'kinetic', 'MyBatis SQL 쿼리 수행', file, 1, tm[0]);
         }
     }
@@ -351,32 +550,192 @@ class OntologyGraphEngine {
     // --- Fallback Default Showcase Ontology ---
     _generateDefaultShowcaseOntology(addNode, addTriple) {
         // 1. Semantic Layer
-        addNode('EgovCalculatorApiController', 'EgovCalculatorApiController', 'semantic', 'RestController', 'src/api/EgovCalculatorApiController.java', 1);
-        addNode('EgovCalculatorMsaService', 'EgovCalculatorMsaService', 'semantic', 'ServiceComponent', 'src/service/EgovCalculatorMsaService.java', 1);
-        addNode('CalculatorDto', 'CalculatorDto', 'semantic', 'DataTransferObject', 'src/model/CalculatorDto.java', 1);
-        addNode('CalculatorMsaMapper', 'CalculatorMsaMapper', 'semantic', 'DatabaseMapper', 'src/mapper/CalculatorMsaMapper.java', 1);
-        addNode('Table:TB_CALCULATOR', '🗄️ TB_CALCULATOR', 'semantic', 'DatabaseTable', 'schema.sql', 1);
+        addNode('EgovCalculatorApiController', 'EgovCalculatorApiController', 'semantic', 'RestController', 'src/api/EgovCalculatorApiController.java', 1, '', {
+            isEgovFrame: true,
+            egovComponentId: 'EGOV-MSA-CALCULATOR',
+            egovComponentName: '공학용 계산기 클라우드 MSA',
+            egovLayer: 'Controller'
+        });
+        addNode('EgovCalculatorMsaService', 'EgovCalculatorMsaService', 'semantic', 'ServiceComponent', 'src/service/EgovCalculatorMsaService.java', 1, '', {
+            isEgovFrame: true,
+            egovComponentId: 'EGOV-MSA-CALCULATOR',
+            egovComponentName: '공학용 계산기 클라우드 MSA',
+            egovLayer: 'Service'
+        });
+        addNode('CalculatorDto', 'CalculatorDto', 'semantic', 'DataTransferObject', 'src/model/CalculatorDto.java', 1, '', {
+            isEgovFrame: true,
+            egovLayer: 'VO'
+        });
+        addNode('CalculatorMsaMapper', 'CalculatorMsaMapper', 'semantic', 'DatabaseMapper', 'src/mapper/CalculatorMsaMapper.java', 1, '', {
+            isEgovFrame: true,
+            egovLayer: 'Mapper'
+        });
+        addNode('Table:TB_CALCULATOR', '🗄️ TB_CALCULATOR', 'semantic', 'DatabaseTable', 'schema.sql', 1, '', {
+            isEgovFrame: true,
+            egovLayer: 'DatabaseTable'
+        });
 
         // 2. Kinetic Layer
-        addNode('calculateCalculator()', 'calculateCalculator()', 'kinetic', 'CalculationOperation', 'EgovCalculatorMsaServiceImpl.java', 15, 'return a + b;');
-        addNode('insertCalculator()', 'insertCalculator()', 'kinetic', 'DataMutation', 'CalculatorMsaMapper.java', 20, 'INSERT INTO TB_CALCULATOR');
-        addNode('publishCalculateEvent()', 'publishCalculateEvent()', 'kinetic', 'EventPublisher', 'CalculatorEventPublisher.java', 25, 'kafkaTemplate.send(...)');
+        addNode('calculateCalculator()', 'calculateCalculator()', 'kinetic', 'CalculationOperation', 'EgovCalculatorMsaServiceImpl.java', 15, 'return a + b;', {
+            isEgovFrame: true,
+            egovLayer: 'ServiceImpl'
+        });
+        addNode('insertCalculator()', 'insertCalculator()', 'kinetic', 'DataMutation', 'CalculatorMsaMapper.java', 20, 'INSERT INTO TB_CALCULATOR', {
+            isEgovFrame: true,
+            egovLayer: 'Mapper'
+        });
+        addNode('Query:CalculatorMsaMapper.insertCalculator', '📜 insertCalculator (INSERT)', 'kinetic', 'MyBatisQuery', 'Calculator_MSA_SQL_Mapper.xml', 13, '', {
+            isEgovFrame: true,
+            egovLayer: 'MyBatisSQL'
+        });
+        addNode('Query:CalculatorMsaMapper.selectCalculatorList', '📜 selectCalculatorList (SELECT)', 'kinetic', 'MyBatisQuery', 'Calculator_MSA_SQL_Mapper.xml', 35, '', {
+            isEgovFrame: true,
+            egovLayer: 'MyBatisSQL'
+        });
+        addNode('PaginationInfo', '📊 PaginationInfo', 'kinetic', 'EgovPaginationEngine', 'EgovCalculatorApiController.java', 38, '', {
+            isEgovFrame: true,
+            egovLayer: 'Pagination'
+        });
+        addNode('publishCalculateEvent()', 'publishCalculateEvent()', 'kinetic', 'EventPublisher', 'CalculatorEventPublisher.java', 25, 'kafkaTemplate.send(...)', {
+            isEgovFrame: true,
+            egovLayer: 'EventStream'
+        });
 
         // 3. Dynamic Layer
-        addNode('POST /api/v1/calculators/calculate', 'POST /api/v1/calculators/calculate', 'dynamic', 'RestEndpoint', 'EgovCalculatorApiController.java', 30);
-        addNode('CircuitBreaker:calculatorCircuitBreaker', '🛡️ calculatorCircuitBreaker', 'dynamic', 'ResilienceCircuitBreaker', 'EgovCalculatorApiController.java', 32);
-        addNode('KafkaTopic:calculator-events', '⚡ calculator-events', 'dynamic', 'EventStreamSaga', 'docker-compose.msa.yml', 1);
+        addNode('POST /api/v1/calculators/calculate', 'POST /api/v1/calculators/calculate', 'dynamic', 'RestEndpoint', 'EgovCalculatorApiController.java', 30, '', {
+            isEgovFrame: true,
+            egovLayer: 'Controller'
+        });
+        addNode('GET /api/v1/calculators', 'GET /api/v1/calculators', 'dynamic', 'RestEndpoint', 'EgovCalculatorApiController.java', 35, '', {
+            isEgovFrame: true,
+            egovLayer: 'Controller'
+        });
+        addNode('CircuitBreaker:calculatorCircuitBreaker', '🛡️ calculatorCircuitBreaker', 'dynamic', 'ResilienceCircuitBreaker', 'EgovCalculatorApiController.java', 32, '', {
+            isEgovFrame: true,
+            egovLayer: 'Resilience'
+        });
+        addNode('KafkaTopic:calculator-events', '⚡ calculator-events', 'dynamic', 'EventStreamSaga', 'docker-compose.msa.yml', 1, '', {
+            isEgovFrame: true,
+            egovLayer: 'EventStream'
+        });
 
         // Triples (SPO)
         addTriple('POST /api/v1/calculators/calculate', 'triggers_action', 'calculateCalculator()', 'dynamic', '클라이언트 HTTP 요청 수신 및 액션 디스패치');
         addTriple('EgovCalculatorApiController', 'injects_dependency', 'EgovCalculatorMsaService', 'semantic', 'Spring DI 서비스 주입');
+        addTriple('EgovCalculatorApiController', 'uses_pagination', 'PaginationInfo', 'kinetic', '전자정부 표준 페이징 연산');
         addTriple('EgovCalculatorMsaService', 'defines_operation', 'calculateCalculator()', 'kinetic', '비즈니스 연산 메서드 실행');
         addTriple('calculateCalculator()', 'produces_result', 'CalculatorDto', 'kinetic', '계산 결과 DTO 반환');
         addTriple('EgovCalculatorMsaService', 'defines_operation', 'insertCalculator()', 'kinetic', '연산 이력 저장 오퍼레이션');
+        addTriple('CalculatorMsaMapper', 'defines_sql_query', 'Query:CalculatorMsaMapper.insertCalculator', 'kinetic', 'MyBatis SQL 쿼리 매핑');
+        addTriple('Query:CalculatorMsaMapper.insertCalculator', 'accesses_table', 'Table:TB_CALCULATOR', 'semantic', '데이터베이스 영속화');
+        addTriple('Query:CalculatorMsaMapper.insertCalculator', 'binds_data_object', 'CalculatorDto', 'semantic', 'MyBatis DTO 객체 바인딩');
+        addTriple('CalculatorMsaMapper', 'defines_sql_query', 'Query:CalculatorMsaMapper.selectCalculatorList', 'kinetic', 'MyBatis SQL 쿼리 매핑');
+        addTriple('Query:CalculatorMsaMapper.selectCalculatorList', 'accesses_table', 'Table:TB_CALCULATOR', 'semantic', '목록 조회 테이블 스캔');
         addTriple('insertCalculator()', 'queries_table', 'Table:TB_CALCULATOR', 'kinetic', '데이터베이스 영속화');
         addTriple('EgovCalculatorMsaService', 'defines_operation', 'publishCalculateEvent()', 'kinetic', '카프카 비동기 이벤트 발행');
         addTriple('publishCalculateEvent()', 'publishes_saga_event', 'KafkaTopic:calculator-events', 'dynamic', '분산 트랜잭션 메시징');
         addTriple('calculateCalculator()', 'guarded_by', 'CircuitBreaker:calculatorCircuitBreaker', 'dynamic', 'Resilience4j 장애 전파 차단');
+    }
+
+    /**
+     * 🏛️ 전자정부 표준프레임워크 4.x ↔ Palantir Foundry 3계층 온톨로지 지식그래프 연계 엔진
+     * Scans project files and performs deep 5-tier architecture mapping, SPO linking, and governance scoring.
+     */
+    bridgeEgovFrameToOntology(targetRelPath = '', options = {}) {
+        let scanPath = targetRelPath;
+        if (!scanPath) {
+            const msaCalcPath = path.join(this.workspaceRoot, 'egov-msa-generated', 'calculator-service');
+            if (fs.existsSync(msaCalcPath)) {
+                scanPath = 'egov-msa-generated/calculator-service';
+            } else {
+                scanPath = '';
+            }
+        }
+
+        const graph = this.buildOntology(scanPath);
+        const nodes = graph.nodes;
+        const triples = graph.triples;
+
+        // 5-Tier Architecture Analysis
+        const tier = {
+            controllers: nodes.filter(n => n.kind === 'RestController' || n.metadata?.egovLayer === 'Controller'),
+            services: nodes.filter(n => (n.kind === 'ServiceComponent' && !n.id.endsWith('Impl')) || n.metadata?.egovLayer === 'Service'),
+            serviceImpls: nodes.filter(n => n.id.endsWith('Impl') || n.metadata?.egovLayer === 'ServiceImpl'),
+            mappers: nodes.filter(n => n.kind === 'DatabaseMapper' || n.metadata?.egovLayer === 'Mapper'),
+            myBatisQueries: nodes.filter(n => n.kind === 'MyBatisQuery'),
+            vos: nodes.filter(n => n.kind === 'DataTransferObject' || n.kind === 'ValueObject' || n.metadata?.egovLayer === 'VO'),
+            tables: nodes.filter(n => n.kind === 'DatabaseTable' || n.metadata?.egovLayer === 'DatabaseTable'),
+            endpoints: nodes.filter(n => n.kind === 'RestEndpoint'),
+            circuitBreakers: nodes.filter(n => n.kind === 'ResilienceCircuitBreaker'),
+            kafkaTopics: nodes.filter(n => n.kind === 'EventStreamSaga'),
+            paginationEngines: nodes.filter(n => n.id === 'PaginationInfo' || n.kind === 'EgovPaginationEngine')
+        };
+
+        // Calculate Architecture Integrity Score (0-100)
+        let score = 0;
+        const checks = [];
+
+        if (tier.controllers.length > 0) {
+            score += 20;
+            checks.push({ name: '웹 프레젠테이션 계층 (@RestController / @Controller)', passed: true, count: tier.controllers.length });
+        } else {
+            checks.push({ name: '웹 프레젠테이션 계층 (@RestController / @Controller)', passed: false, count: 0 });
+        }
+
+        if (tier.services.length > 0 || tier.serviceImpls.length > 0) {
+            score += 20;
+            checks.push({ name: '비즈니스 서비스 로직 계층 (EgovAbstractServiceImpl / @Service)', passed: true, count: tier.services.length + tier.serviceImpls.length });
+        } else {
+            checks.push({ name: '비즈니스 서비스 로직 계층 (EgovAbstractServiceImpl / @Service)', passed: false, count: 0 });
+        }
+
+        if (tier.mappers.length > 0) {
+            score += 20;
+            checks.push({ name: '데이터 영속 매퍼 계층 (@Mapper / EgovAbstractMapper)', passed: true, count: tier.mappers.length });
+        } else {
+            checks.push({ name: '데이터 영속 매퍼 계층 (@Mapper / EgovAbstractMapper)', passed: false, count: 0 });
+        }
+
+        if (tier.myBatisQueries.length > 0) {
+            score += 20;
+            checks.push({ name: 'MyBatis SQL 쿼리 XML 매핑 계층 (<select>, <insert>, <update>, <delete>)', passed: true, count: tier.myBatisQueries.length });
+        } else {
+            checks.push({ name: 'MyBatis SQL 쿼리 XML 매핑 계층 (<select>, <insert>, <update>, <delete>)', passed: false, count: 0 });
+        }
+
+        if (tier.tables.length > 0 || tier.vos.length > 0) {
+            score += 20;
+            checks.push({ name: '도메인 모델 & 데이터베이스 스키마 계층 (VO/DTO & DB Table)', passed: true, count: tier.tables.length + tier.vos.length });
+        } else {
+            checks.push({ name: '도메인 모델 & 데이터베이스 스키마 계층 (VO/DTO & DB Table)', passed: false, count: 0 });
+        }
+
+        const grade = score >= 90 ? 'A+' : score >= 80 ? 'A' : score >= 70 ? 'B' : 'C';
+
+        // Blast radius on primary DTO / Table if requested
+        let blastRadiusResult = null;
+        let blastSummary = '';
+        if (options.includeBlastRadius !== false) {
+            const primaryNode = tier.vos[0] || tier.tables[0] || tier.mappers[0];
+            if (primaryNode) {
+                blastRadiusResult = this.calculateBlastRadius(primaryNode.id, 3, scanPath);
+                blastSummary = `${primaryNode.id} 변경 시 총 ${blastRadiusResult.totalImpactedCount}개 노드에 영향 (심각도: ${blastRadiusResult.severity})`;
+            }
+        }
+
+        return {
+            status: 'SUCCESS',
+            system: 'eGovFrame 4.x & Palantir Foundry 3-Layer Ontology Bridge',
+            timestamp: new Date().toISOString(),
+            egovProject: scanPath || '현재 워크스페이스',
+            integrityScore: score,
+            grade,
+            checks,
+            architectureTier: tier,
+            blastRadiusSummary: blastSummary,
+            blastRadiusDetail: blastRadiusResult,
+            graph
+        };
     }
 
     /**

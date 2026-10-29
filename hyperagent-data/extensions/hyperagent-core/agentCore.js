@@ -591,6 +591,20 @@ const TOOLS_SCHEMA = [
                 }
             }
         }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'bridge_egov_ontology',
+            description: '전자정부 표준프레임워크(eGovFrame 4.x) 소스코드(컨트롤러, 서비스, 매퍼, MyBatis XML, DB테이블)와 팔란티어 파운드리 3계층(시멘틱·키네틱·다이나믹) 온톨로지 지식그래프를 실시간 연계 분석하고 5계층 아키텍처 완전성 점검 및 대화형 시각화를 제공합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    project_path: { type: 'string', description: '분석 대상 전자정부/Spring Boot 프로젝트 경로 (기본값: egov-msa-generated/calculator-service 또는 현재 워크스페이스)' },
+                    include_blast_radius: { type: 'boolean', description: '핵심 DTO 및 DB테이블 변경 파급도(Blast Radius) 자동 계산 포함 여부 (기본값: true)' }
+                }
+            }
+        }
     }
 ];
 
@@ -1376,6 +1390,25 @@ class HyperAgentCore {
                     `- MIME Type: ${res.mimeType}\n` +
                     `- Size: ${res.content.length} bytes\n\n` +
                     `\`\`\`${format === 'cypher' ? 'sql' : 'json'}\n${res.content.slice(0, 500)}...\n\`\`\``;
+            }
+
+            case 'bridge_egov_ontology': {
+                const engine = getOntologyEngine(this.workspaceRoot);
+                const res = engine.bridgeEgovFrameToOntology(args.project_path || '', {
+                    includeBlastRadius: args.include_blast_radius !== false
+                });
+                return `[전자정부 표준프레임워크 4.x ↔ Palantir Foundry 온톨로지 연계 분석 결과]\n` +
+                    `- 프로젝트: ${res.egovProject}\n` +
+                    `- 아키텍처 통합 점수: ${res.integrityScore}/100점 (등급: ${res.grade})\n` +
+                    `- 온톨로지 노드: 총 ${res.graph.nodes.length}개 | SPO 트리플: ${res.graph.triples.length}개\n` +
+                    `- 5계층 아키텍처 매핑 현황:\n` +
+                    `  • 1. 웹/프레젠테이션 (Dynamic): 컨트롤러 ${res.architectureTier.controllers.length}개, 엔드포인트 ${res.architectureTier.endpoints.length}개\n` +
+                    `  • 2. 비즈니스 로직 (Kinetic): 서비스 ${res.architectureTier.services.length}개, ServiceImpl ${res.architectureTier.serviceImpls.length}개\n` +
+                    `  • 3. 데이터 영속 계층 (Kinetic/Semantic): Mapper ${res.architectureTier.mappers.length}개, MyBatis SQL ${res.architectureTier.myBatisQueries.length}개\n` +
+                    `  • 4. 도메인/스키마 (Semantic): VO/DTO ${res.architectureTier.vos.length}개, DB 테이블 ${res.architectureTier.tables.length}개\n` +
+                    `  • 5. 클라우드 MSA (Dynamic): CircuitBreaker ${res.architectureTier.circuitBreakers.length}개, Kafka Topic ${res.architectureTier.kafkaTopics.length}개\n` +
+                    (res.blastRadiusSummary ? `\n- 주요 변경 영향도(Blast Radius): ${res.blastRadiusSummary}\n` : '') +
+                    `\n💡 브라우저 http://localhost:8080/ontology 에서 🏛️ 전자정부 모드 및 3계층 온톨로지 지식그래프를 실시간으로 확인하실 수 있습니다.`;
             }
 
             default:

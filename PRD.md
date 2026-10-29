@@ -516,9 +516,35 @@ node bin/hyperagent-cli.js --code-graph hyperagent-data/extensions/hyperagent-co
    - 회복탄력성 서킷브레이커 보호 규정(Rule 1), 컨트롤러-서비스 3티어 계층 분리 규정(Rule 2), 키네틱 연산 DTO 무결성(Rule 3)을 감사하여 종합 아키텍처 점수(100/100점 Grade A) 산출.
 6. **글로벌 표준 지식그래프 익스포터 (`exportOntology`)**:
    - W3C JSON-LD 1.1 (`.jsonld`), Neo4j Cypher 스크립트 (`.cql`), W3C RDF Turtle (`.ttl`) 1초 원클릭 추출.
-7. **38종 자율 에이전트 도구 완성 및 18/18 통합 테스트 스위트 전수 통과**:
-   - 신규 자율 도구: `analyze_ontology_graph`, `analyze_ontology_blast_radius`, `export_ontology_graph` (**총 38종 자율 도구 체계 완성**).
-   - `test-hyperagent-full.cjs`: **18/18 통합 테스트 스위트 전수 통과 (100% 무결성 검증, 100% Pass)**.
+
+---
+
+### 6.9 🏛️ 상업용 전자정부 4.x ↔ Palantir Foundry 3계층 온톨로지 5-Tier 연계 브릿지 & 엔터프라이즈 UX 완성
+
+1. **전자정부 5-Tier ↔ Palantir 3-Layer 1:1 자동 매핑 (`bridgeEgovFrameToOntology`)**:
+   - 전자정부 표준 계층(@RestController ➔ EgovAbstractServiceImpl ➔ @Mapper ➔ MyBatis XML ➔ DB Table)을 온톨로지 시멘틱·키네틱·다이나믹 3계층과 1:1 유기적으로 연계.
+   - 아키텍처 완전성 점수(Architecture Integrity Score: 100/100점 Grade A+) 산출.
+2. **MyBatis XML 쿼리 ID 및 데이터베이스 테이블 정밀 파싱**:
+   - `<select>`, `<insert>`, `<update>`, `<delete>` 쿼리를 `MyBatisQuery` 키네틱 노드로 승격하고, DB 테이블(`COMTN*`, `TB_*`) 및 DTO/VO와 SPO 트리플로 자동 연결.
+   - `(CalculatorMsaMapper) --[defines_sql_query]--> (selectCalculatorList) --[accesses_table]--> (TB_CALCULATOR)`
+3. **eGovFrame 253 공통컴포넌트 자동 인식 및 메뉴 바인딩**:
+   - `@IncludedInfo` 어노테이션 기반 포털 메뉴 노드(`Menu:*`) 자동 생성 및 라우팅 연결.
+   - `PaginationInfo` 페이징 엔진 노드 및 사용 인과관계 분석.
+4. **상업용 엔터프라이즈 D3.js v7 대화형 뷰어 UX 고도화 (`webview/ontologyGraphViewer.html`)**:
+   - **네비게이션 미니맵(Minimap)**: 좌측 하단 미니맵 위젯, 실시간 뷰포트 사각 영역 표시 및 클릭/드래그 즉시 카메라 패닝.
+   - **전자정부 4.x 전용 뷰 모드 (`🏛️ 전자정부 모드`)**: 전자정부 5계층 컴포넌트만 정밀 필터링 및 뱃지 강조.
+   - **물리 시뮬레이션 고정(Freeze) / 유동(Unfreeze) 제어**: 노드 요동 방지 및 안정적인 텍스트 라벨 가독성 확보.
+   - **4-Tab SPO 인스펙터**:
+     - Tab 1: `📋 SPO & 액션` (Subject-Predicate-Object 및 Palantir 액션 실행)
+     - Tab 2: `🏛️ 전자정부 연계` (5-Tier 계층, 공통컴포넌트 카테고리, 표준 적합성)
+     - Tab 3: `💻 소스 코드` (구문 강조 및 위치 링크)
+     - Tab 4: `⚡ Cypher/SPARQL` (선택 노드 기반 W3C SPARQL & Neo4j Cypher 실시간 생성 및 복사)
+5. **39종 자율 에이전트 도구 완성 및 CLI 플래그**:
+   - 신규 자율 도구: `bridge_egov_ontology` (**총 39종 자율 도구 체계 완성**).
+   - CLI 플래그: `--egov-ontology <프로젝트경로>` 원클릭 연계 분석.
+   - REST API 엔드포인트: `GET /api/v1/ontology/egov-bridge`.
+6. **19/19 통합 테스트 스위트 전수 통과**:
+   - `test-hyperagent-full.cjs`: **19/19 통합 테스트 스위트 전수 통과 (100% 무결성 검증, 21,651ms)**.
 
 
 

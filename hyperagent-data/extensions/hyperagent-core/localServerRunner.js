@@ -196,6 +196,13 @@ class LocalServerRunner {
             return res.end(JSON.stringify(data, null, 2));
         }
 
+        if (url === '/api/v1/ontology/egov-bridge') {
+            const engine = getOntologyEngine(this.workspaceRoot);
+            const data = engine.bridgeEgovFrameToOntology(targetDir, { includeBlastRadius: true });
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            return res.end(JSON.stringify(data, null, 2));
+        }
+
         if (url === '/api/v1/ontology/export') {
             const parsedUrl = new URL(req.url, `http://${req.headers.host}`);
             const format = parsedUrl.searchParams.get('format') || 'json-ld';
