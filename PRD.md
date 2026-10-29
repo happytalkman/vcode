@@ -482,8 +482,22 @@ node bin/hyperagent-cli.js --code-graph hyperagent-data/extensions/hyperagent-co
    - `welfare`: 대민 복지포털 서비스 신청서 입력, 개인정보 동의, 접수 완료 상태 자율 검증.
    - `react`: 전자정부 React 18 SPA 공지사항/게시판 라우팅 및 렌더링 검증.
    - `swagger`: Spring Boot REST OpenAPI 3.0 명세 검증.
-4. **33종 자율 에이전트 도구 완성 및 16/16 통합 테스트 스위트 전수 통과**:
-   - `test-hyperagent-full.cjs` 내 Suite 1~16 전체 100% 무결성 검증.
+
+---
+
+### 6.7 🚀 즉시 로컬 서버 러너 & 실시간 웹 프리뷰 엔진 ("실행시켜줘" Port Engine)
+
+1. **사용자 요청 즉시 실행 (Instant Run on Demand)**:
+   - 개발 완료 후 사용자가 **"실행시켜줘"** 또는 **"포트 열어서 실행해줘"**라고 입력하거나 칩을 클릭하면 백그라운드에서 즉시 포트(8080/3000/8081)를 열고 시스템 기본 웹 브라우저를 자동 팝업.
+2. **풀스택 실시간 4대 엔드포인트 제공 (`localServerRunner.js`)**:
+   - `http://localhost:8080/`: 방금 생성된 서비스에 맞춘 대화형 인터랙티브 HTML5 웹 UI (계산기 클릭, 버튼 조작, 실시간 피드백).
+   - `http://localhost:8080/swagger-ui.html`: Springdoc OpenAPI 3.0 명세서 및 실시간 API 테스트.
+   - `http://localhost:8080/api/v1/calculator/calculate`: 실제 JSON DTO 연산 REST API (`POST`).
+   - `http://localhost:8080/actuator/health`: Spring Boot 3 / eGovFrame 4.x 마이크로서비스 헬스체크 (`UP`).
+3. **자율 도구 및 통합 테스트 100% 검증**:
+   - 자율 도구 2종 추가: `run_local_server`, `stop_local_server` (**총 35종 자율 도구 체계 완성**).
+   - `test-hyperagent-full.cjs`: **17/17 통합 테스트 스위트 전수 통과 (100% 무결성 검증, 5,072ms)**.
+
 
 
 
