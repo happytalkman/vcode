@@ -1,0 +1,29 @@
+version: "3.9"
+services:
+  discovery-service:
+    image: steeltoeoss/eureka-server:latest
+    container_name: egov-discovery-eureka
+    ports:
+      - "8761:8761"
+
+  calculator-service:
+    build: .
+    container_name: egov-calculator-service
+    ports:
+      - "8081:8081"
+    environment:
+      - EUREKA_URI=http://discovery-service:8761/eureka
+      - DB_URL=jdbc:postgresql://postgres-calculator:5432/egov_calculator_db
+    depends_on:
+      - discovery-service
+      - postgres-calculator
+
+  postgres-calculator:
+    image: postgres:15-alpine
+    container_name: egov-postgres-calculator
+    environment:
+      - POSTGRES_DB=egov_calculator_db
+      - POSTGRES_USER=egov
+      - POSTGRES_PASSWORD=egov1234
+    ports:
+      - "5432:5432"

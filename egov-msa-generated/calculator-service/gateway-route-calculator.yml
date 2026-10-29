@@ -1,0 +1,15 @@
+# Spring Cloud Gateway (apigateway-service) 라우팅 및 JWT 인가 필터 설정
+spring:
+  cloud:
+    gateway:
+      routes:
+        - id: calculator-service-route
+          uri: lb://calculator-service
+          predicates:
+            - Path=/msa/calculator/**
+          filters:
+            - RewritePath=/msa/calculator/(?<segment>.*), /api/v1/calculators/${segment}
+            - name: CircuitBreaker
+              args:
+                name: calculator-serviceGatewayCB
+                fallbackUri: forward:/fallback/calculator

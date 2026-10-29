@@ -1,0 +1,104 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "공학용 계산기 (calculator-service) Cloud MSA API",
+    "version": "1.0.0",
+    "description": "전자정부 클라우드 네이티브 표준프레임워크 4.2 기반 공학용 계산기 마이크로서비스 OpenAPI 3.0 명세"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8000/msa/calculator",
+      "description": "Spring Cloud Gateway 엔드포인트"
+    },
+    {
+      "url": "http://localhost:8081",
+      "description": "마이크로서비스 직접 호출"
+    }
+  ],
+  "paths": {
+    "/api/v1/calculators": {
+      "get": {
+        "summary": "공학용 계산기 페이징 목록 조회",
+        "operationId": "selectCalculatorList"
+      },
+      "post": {
+        "summary": "공학용 계산기 신규 등록 (Kafka Saga 발행)",
+        "operationId": "insertCalculator"
+      }
+    },
+    "/api/v1/calculators/calculate": {
+      "post": {
+        "summary": "공학용 계산기 연산 수행 ( 덧셈, 뺄셈, 곱셈, 나눗셈, 제곱, 제곱근, 삼각함수 등)",
+        "operationId": "calculateCalculator",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalculatorDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "계산 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalculatorDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/calculators/{id}": {
+      "get": {
+        "summary": "공학용 계산기 상세 조회",
+        "operationId": "selectCalculator"
+      },
+      "put": {
+        "summary": "공학용 계산기 수정",
+        "operationId": "updateCalculator"
+      },
+      "delete": {
+        "summary": "공학용 계산기 삭제",
+        "operationId": "deleteCalculator"
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CalculatorDto": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string",
+            "description": "계산식"
+          },
+          "operand1": {
+            "type": "number",
+            "format": "double",
+            "description": "피연산자1"
+          },
+          "operand2": {
+            "type": "number",
+            "format": "double",
+            "description": "피연산자2"
+          },
+          "operation": {
+            "type": "string",
+            "description": "연산자 (+, -, *, /, ^, sqrt, sin, cos, tan, log, log10, exp, abs, floor, ceil, round)"
+          },
+          "result": {
+            "type": "number",
+            "format": "double",
+            "description": "결과"
+          }
+        }
+      }
+    }
+  }
+}

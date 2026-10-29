@@ -1,6 +1,6 @@
 /**
  * AgentBrowser - Vercel `agent-browser` (vercel-labs/agent-browser) Integration for HyperAgent
- * 
+ *
  * Provides high-speed, token-efficient browser automation designed specifically for AI agents:
  * 1. Compact Accessibility Tree Snapshots with `@ref` IDs (@e1, @e2, ...) instead of heavy HTML DOMs.
  * 2. Element interaction by semantic `@ref` or CSS selector: click, fill, hover, select, clear.
@@ -253,7 +253,7 @@ class AgentBrowser {
      * Capture screenshot (PNG or SVG mock file)
      */
     async screenshot(targetPath = null, options = {}) {
-        const outPath = targetPath 
+        const outPath = targetPath
             ? path.resolve(this.workspaceRoot, targetPath)
             : path.join(this.workspaceRoot, `agent-browser-screenshot-${Date.now()}.png`);
 
@@ -618,7 +618,7 @@ class AgentBrowser {
       <label>신청인 성명: <input type="text" name="applicantName" placeholder="성명을 입력하세요" /></label><br/>
       <label>주민등록번호: <input type="text" name="ssn" placeholder="주민번호를 입력하세요" /></label><br/>
       <label>연락처: <input type="text" name="phone" placeholder="010-0000-0000" /></label><br/>
-      <label>복지 지원 유형: 
+      <label>복지 지원 유형:
         <select name="serviceCategory">
           <option value="youth">청년 도약 지원금</option>
           <option value="living">맞춤형 생계 지원</option>
@@ -648,3 +648,4 @@ module.exports = {
     AgentBrowser,
     getAgentBrowser
 };
+

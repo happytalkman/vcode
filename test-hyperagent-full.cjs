@@ -545,6 +545,71 @@ async function runTests() {
     assert.strictEqual(closeRes.status, 'closed', 'Browser session must close');
     console.log('  ✔ Verified Vercel agent-browser Integration, Accessibility Trees (@ref), Form Automation & eGov E2E Workflows.\n');
 
+    // Suite 17: Instant Local Dev Server & Live Web Preview Runner ("실행시켜줘" Port Engine)
+    console.log('[SUITE 17] Instant Local Dev Server & Live Web Preview Runner ("실행시켜줘" Engine)...');
+    const { getLocalServerRunner } = require('./hyperagent-data/extensions/hyperagent-core/localServerRunner');
+    const suite17Tools = agent.getAllTools();
+    assert.strictEqual(suite17Tools.length, 35, 'Total autonomous tools must be exactly 35 (31 core + 4 MCP)');
+
+    const serverRunner = getLocalServerRunner(workspaceRoot);
+    const testPort = 8999;
+    const srvResult = await serverRunner.startServer({ port: testPort, openBrowser: false });
+    assert.strictEqual(srvResult.status, 'running', 'Local server start must succeed');
+    assert.strictEqual(srvResult.port, testPort, 'Server must bind to test port');
+
+    const http = require('http');
+    // 1. Check /actuator/health
+    const healthData = await new Promise((resolve, reject) => {
+        http.get(`http://localhost:${testPort}/actuator/health`, res => {
+            let data = '';
+            res.on('data', chunk => { data += chunk; });
+            res.on('end', () => resolve(JSON.parse(data)));
+        }).on('error', reject);
+    });
+    assert.strictEqual(healthData.status, 'UP', 'Actuator health status must be UP');
+    assert.ok(healthData.framework.includes('eGovFrame'), 'Framework must report eGovFrame');
+
+    // 2. Check REST API POST /api/v1/calculator/calculate
+    const calcData = await new Promise((resolve, reject) => {
+        const req = http.request(`http://localhost:${testPort}/api/v1/calculator/calculate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+        }, res => {
+            let data = '';
+            res.on('data', chunk => { data += chunk; });
+            res.on('end', () => resolve(JSON.parse(data)));
+        });
+        req.on('error', reject);
+        req.write(JSON.stringify({ expression: '25 * 4 + 10' }));
+        req.end();
+    });
+    assert.strictEqual(calcData.status, 'SUCCESS', 'Calculator REST API must return SUCCESS');
+    assert.strictEqual(calcData.result, 110, '25 * 4 + 10 must calculate to 110');
+
+    // 3. Check Swagger UI /swagger-ui.html
+    const swaggerHtml = await new Promise((resolve, reject) => {
+        http.get(`http://localhost:${testPort}/swagger-ui.html`, res => {
+            let data = '';
+            res.on('data', chunk => { data += chunk; });
+            res.on('end', () => resolve(data));
+        }).on('error', reject);
+    });
+    assert.ok(swaggerHtml.includes('OpenAPI 3.0 명세서'), 'Swagger UI must contain OpenAPI 3.0 documentation header');
+
+    // 4. Stop Server
+    const stopRes = await serverRunner.stopServer(testPort);
+    assert.strictEqual(stopRes.status, 'stopped', 'Server stop must succeed');
+
+    // 5. Test Core Autonomous Tool Invocation for "run_local_server" and "stop_local_server"
+    const toolRunResult = await agent.executeTool('run_local_server', { port: 8998, openBrowser: false });
+    assert.ok(toolRunResult.includes('8998'), 'run_local_server tool output must contain port 8998');
+    assert.ok(toolRunResult.includes('정상 실행되었습니다'), 'run_local_server tool output must confirm running status');
+
+    const toolStopResult = await agent.executeTool('stop_local_server', { port: 8998 });
+    assert.ok(toolStopResult.includes('8998') && toolStopResult.includes('종료되었습니다'), 'stop_local_server tool output must confirm shutdown');
+
+    console.log('  ✔ Verified Instant Local Dev Server (Port binding, Actuator health, Live REST API, Swagger UI & Autonomous Tool).\n');
+
     const totalMs = Date.now() - startTime;
     console.log('╔══════════════════════════════════════════════════════════════════════╗');
     console.log(`║  🎉 ALL NEXT-GEN SUITES PASSED IN ${String(totalMs + 'ms').padEnd(10)} (100% INTEGRITY)       ║`);

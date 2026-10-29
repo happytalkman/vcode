@@ -8,6 +8,7 @@ const multiBufferEngine = require('./multiBufferEngine');
 const HyperAgentInlineCompletionProvider = require('./inlineCompletionProvider');
 const mcpHub = require('./mcpHub');
 const { getAgentBrowser } = require('./agentBrowser');
+const { getLocalServerRunner } = require('./localServerRunner');
 
 let statusBarItem;
 let agentInstance = new HyperAgentCore();
@@ -526,6 +527,35 @@ class HyperAgentChatViewProvider {
 					const res = await browser.runEgovVerification(data.scenario || 'welfare');
 					webviewView.webview.postMessage({ type: 'browserEgovTestResult', result: res });
 					vscode.window.showInformationMessage(`🌐 agent-browser 전자정부 E2E 검증 통과: ${res.scenario}`);
+					break;
+				}
+
+				case 'startLocalServer': {
+					const runner = getLocalServerRunner(rootPath);
+					const port = Number(data.port) || 8080;
+					const res = await runner.startServer({
+						port,
+						targetDir: data.targetDir || '',
+						serviceType: data.serviceType || '',
+						openBrowser: data.openBrowser !== false
+					});
+					webviewView.webview.postMessage({ type: 'localServerStateUpdate', result: res });
+					vscode.window.showInformationMessage(`⚡ 로컬 개발 서버가 포트 ${res.port}에서 실행되었습니다 (${res.url})`);
+					break;
+				}
+
+				case 'stopLocalServer': {
+					const runner = getLocalServerRunner(rootPath);
+					const port = Number(data.port) || 8080;
+					const res = await runner.stopServer(port);
+					webviewView.webview.postMessage({ type: 'localServerStateUpdate', result: { status: 'stopped', port } });
+					vscode.window.showInformationMessage(`🛑 로컬 서버가 포트 ${port}에서 중지되었습니다.`);
+					break;
+				}
+
+				case 'openBrowserUrl': {
+					const targetUrl = data.url || 'http://localhost:8080';
+					vscode.env.openExternal(vscode.Uri.parse(targetUrl));
 					break;
 				}
 

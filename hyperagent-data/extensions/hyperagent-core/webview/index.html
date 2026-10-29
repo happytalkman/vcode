@@ -727,6 +727,7 @@
     <!-- Bottom Input Composer -->
     <div class="composer-dock">
       <div class="context-pills-bar">
+        <span class="ctx-pill" style="border-color:rgba(16,185,129,0.7);background:rgba(16,185,129,0.18);color:#34d399;font-weight:700;" onclick="sendQuickPrompt('방금 개발한 서비스를 로컬 포트 8080을 열어서 즉시 실행해줘')" title="로컬 포트 8080을 열어 웹 화면과 REST API를 즉시 실행하고 브라우저를 띄웁니다">🚀 실행시켜줘 (로컬 포트 8080)</span>
         <span class="ctx-pill" style="border-color:rgba(16,185,129,0.5);color:#34d399;" onclick="insertMention('@egov ')" title="전자정부 표준프레임워크 4.x 및 253개 공통컴포넌트 컨텍스트 첨부">+ 🏛️ 전자정부(@egov)</span>
         <span class="ctx-pill" style="border-color:rgba(56,189,248,0.5);color:#38bdf8;" onclick="insertMention('@msa ')" title="전자정부 클라우드 네이티브 MSA & K-PaaS 컨텍스트 첨부">+ ☁️ 클라우드MSA(@msa)</span>
         <span class="ctx-pill" style="border-color:rgba(168,85,247,0.5);color:#c084fc;" onclick="insertMention('@graph ')" title="AST/Repo-Map 코드 의존성 그래프 첨부">+ 🕸️ 코드그래프(@graph)</span>
@@ -961,6 +962,46 @@
         </div>
 
         <div id="browserResultBox" class="tool-result" style="display: none; max-height: 240px; font-family: Consolas, monospace; white-space: pre-wrap;"></div>
+      </div>
+
+      <!-- 6. Instant Local Dev Server & Live Web Preview Runner -->
+      <div class="section-card" style="border-color: rgba(16, 185, 129, 0.45); background: linear-gradient(180deg, rgba(16, 185, 129, 0.08), rgba(15, 23, 42, 0.95));">
+        <div class="section-header">
+          <span class="section-title">⚡ 로컬 개발 서버 실행 & 웹 실시간 프리뷰 (Live Port Runner)</span>
+          <span class="badge-tag" style="background:rgba(16,185,129,0.22);color:#34d399;">Instant Port 8080/3000</span>
+        </div>
+        <div style="font-size: 12px; color: var(--text-sub);">
+          방금 개발된 전자정부/Spring Boot 마이크로서비스 또는 웹 프론트엔드를 <strong>로컬 포트(8080, 3000 등)를 열어 즉시 실행</strong>하고 웹 브라우저를 띄워 대화형 화면과 REST API를 즉시 확인합니다.
+        </div>
+
+        <div style="display: grid; grid-template-columns: 100px 1fr; gap: 8px; margin-top: 4px;">
+          <div class="form-group">
+            <label class="form-label">포트 번호</label>
+            <input type="number" id="localServerPort" value="8080" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">대상 서비스 경로</label>
+            <input type="text" id="localServerTarget" value="egov-msa-generated/calculator-service" placeholder="대상 디렉토리" />
+          </div>
+        </div>
+
+        <div style="display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap;">
+          <button class="btn" style="background: #10b981; color: #052e16; font-weight: 700;" onclick="triggerStartLocalServer()">
+            🚀 로컬 포트 열고 즉시 실행
+          </button>
+          <button class="btn btn-secondary" onclick="triggerOpenBrowserUrl()">
+            🌐 브라우저에서 열기
+          </button>
+          <button class="btn btn-danger" style="font-size: 11px; padding: 4px 8px;" onclick="triggerStopLocalServer()">
+            ⏹ 서버 중지
+          </button>
+        </div>
+
+        <div id="localServerBadge" style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">
+          상태: 대기 중 (포트 8080 대기)
+        </div>
+
+        <div id="localServerResultBox" class="tool-result" style="display: none; max-height: 180px;"></div>
       </div>
     </div>
   </div>
@@ -1507,6 +1548,33 @@
               <div style="font-size:11.5px;color:#cbd5e1;margin-bottom:6px;">${logHtml}</div>
               <div style="font-size:11px;color:var(--text-sub);">최종 상태: ${escapeHtml(r.finalTitle)}</div>
             `;
+          }
+          break;
+        }
+
+        case 'localServerStateUpdate': {
+          const badge = document.getElementById('localServerBadge');
+          const box = document.getElementById('localServerResultBox');
+          if (msg.result) {
+            const r = msg.result;
+            if (r.status === 'running') {
+              if (badge) badge.innerHTML = `🟢 <strong>실행 중</strong>: <a href="${escapeHtml(r.url)}" style="color:#34d399;font-weight:bold;">${escapeHtml(r.url)}</a> (${escapeHtml(r.serviceType)} 서비스)`;
+              if (box) {
+                box.style.display = 'block';
+                const epHtml = (r.endpoints || []).map(e => `<div>✔ <strong>${escapeHtml(e)}</strong></div>`).join('');
+                box.innerHTML = `
+                  <div style="color:#34d399;font-weight:bold;margin-bottom:4px;">🚀 로컬 서버가 포트 ${r.port}에서 정상 시작되었습니다!</div>
+                  ${epHtml}
+                  <div style="margin-top:6px;">
+                    <button class="code-action-btn" onclick="triggerOpenBrowserUrl('${escapeHtml(r.url)}')">🌐 브라우저에서 열기</button>
+                    <button class="code-action-btn" onclick="triggerOpenBrowserUrl('${escapeHtml(r.url)}/swagger-ui.html')">📑 Swagger 명세서 열기</button>
+                  </div>
+                `;
+              }
+            } else {
+              if (badge) badge.innerText = `🛑 서버 중지됨 (포트 ${r.port})`;
+              if (box) box.style.display = 'none';
+            }
           }
           break;
         }
@@ -2275,6 +2343,37 @@
 
     function triggerBrowserScreenshot() {
       vscode.postMessage({ type: 'browserScreenshot' });
+    }
+
+    // ─── Local Dev Server Live Runner Logic ───
+    function triggerStartLocalServer() {
+      const port = Number((document.getElementById('localServerPort') && document.getElementById('localServerPort').value) || 8080);
+      const targetDir = (document.getElementById('localServerTarget') && document.getElementById('localServerTarget').value.trim()) || 'egov-msa-generated/calculator-service';
+      const badge = document.getElementById('localServerBadge');
+      if (badge) badge.innerText = `⚡ 포트 ${port}에서 로컬 서버 시작 중...`;
+      vscode.postMessage({
+        type: 'startLocalServer',
+        port,
+        targetDir,
+        openBrowser: true
+      });
+    }
+
+    function triggerStopLocalServer() {
+      const port = Number((document.getElementById('localServerPort') && document.getElementById('localServerPort').value) || 8080);
+      vscode.postMessage({
+        type: 'stopLocalServer',
+        port
+      });
+    }
+
+    function triggerOpenBrowserUrl(targetUrl) {
+      const port = Number((document.getElementById('localServerPort') && document.getElementById('localServerPort').value) || 8080);
+      const url = targetUrl || `http://localhost:${port}`;
+      vscode.postMessage({
+        type: 'openBrowserUrl',
+        url
+      });
     }
   </script>
 </body>

@@ -7,8 +7,9 @@
 [![LLM 라우터](https://img.shields.io/badge/LLM%20라우터-Zero--Key%20%2B%207대%20프로바이더%20%2B%20자동우회-3b82f6)](#2-7대-유니버설-llm-라우터--스마트-자동-우회-auto-failover)
 [![공식 레포지토리](https://img.shields.io/badge/전자정부-공식%2024대%20GitHub%20레포%20전영역%20반영-a855f7)](https://github.com/eGovFramework)
 [![Vercel agent-browser](https://img.shields.io/badge/Browser%20AI-Vercel%20agent--browser%20통합-f43f5e)](https://github.com/vercel-labs/agent-browser)
-[![자율 도구](https://img.shields.io/badge/자율%20도구-33종%20도구%20%2B%20eGovFrame%20253%20컴포넌트-f59e0b)](#4-33종-자율-에이전트-도구--전자정부eGovFrame-전용-도구)
-[![테스트](https://img.shields.io/badge/통합%20테스트-16%2F16%20스위트%20통과%20(100%25)-22c55e)](#5-통합-검증-테스트-스위트-1616-전수-통과)
+[![로컬 서버 러너](https://img.shields.io/badge/실행시켜줘-즉시%20포트%208080%20웹%20실행-06b6d4)](#-즉시-로컬-서버-러너-및-실시간-웹-프리뷰-실행시켜줘)
+[![자율 도구](https://img.shields.io/badge/자율%20도구-35종%20도구%20%2B%20eGovFrame%20253%20컴포넌트-f59e0b)](#4-35종-자율-에이전트-도구--전자정부egovframe-전용-도구)
+[![테스트](https://img.shields.io/badge/통합%20테스트-17%2F17%20스위트%20통과%20(100%25)-22c55e)](#-통합-검증-테스트-스위트-1717-전수-통과)
 
 📄 **상세 제품 요구사항 정의서 (PRD v2.5)**: [PRD.md](./PRD.md)  
 📘 **하이퍼에이전트 기술 아키텍처 상세 가이드**: [HYPERAGENT_README.md](./HYPERAGENT_README.md)  
@@ -380,7 +381,27 @@ node bin/hyperagent-cli.js --browser-test welfare
 # 12. Vercel agent-browser 웹 페이지 열기 및 초경량 접근성 스냅샷(@ref) 수집
 node bin/hyperagent-cli.js --browser-open http://localhost:3000
 node bin/hyperagent-cli.js --browser-snapshot
+
+# 13. [신규] 코딩 결과 즉시 로컬 포트 열고 브라우저 띄워 실행 ("실행시켜줘" 포트 러너)
+node bin/hyperagent-cli.js --serve 8080
 ```
+
+---
+
+## 🚀 6.6 [신규] 즉시 로컬 서버 러너 및 실시간 웹 프리뷰 ("실행시켜줘")
+
+코딩 작업을 지시하고 "작업이 완료되었습니다"가 표시된 후, 사용자가 **"실행시켜줘"** 또는 **"포트 열어서 실행해줘"**라고 입력하거나 칩을 클릭하면 **0초 만에 백그라운드 로컬 포트(8080)를 열고 웹 브라우저를 자동 팝업**합니다.
+
+1. **3가지 실행 방법**:
+   - **채팅창 입력**: "실행시켜줘" 또는 "포트 8080 열어줘" 입력 후 Enter
+   - **원클릭 빠른 칩**: 입력창 상단 `[🚀 실행시켜줘 (로컬 포트 8080)]` 클릭
+   - **전자정부 탭 카드 6**: `[🚀 즉시 로컬 포트 열고 브라우저 실행 (8080)]` 버튼 클릭
+2. **동작 원리 (`localServerRunner.js` & `run_local_server`)**:
+   - 로컬 포트(기본 8080, 필요 시 3000/8081)를 바인딩하고 내장 대화형 HTTP/REST 엔진을 시작합니다.
+   - 방금 생성된 서비스(예: `calculator`, `welfare`, `asset` 등)에 맞춰 **대화형 HTML5 UI**, **실제 Spring Boot REST API (`POST /api/v1/calculator/calculate`)**, **OpenAPI 3.0 명세서 (`/swagger-ui.html`)**, **Spring Boot Actuator (`/actuator/health`)**를 즉시 가동합니다.
+   - 시스템 기본 웹 브라우저(`http://localhost:8080`)를 자동으로 열어 화면에서 버튼을 누르고 계산/데이터를 즉시 확인 및 조작할 수 있습니다.
+3. **종료 방법**:
+   - 채팅창에 "로컬 서버 종료해줘" 또는 카드 6의 `[⏹️ 포트 종료]` 버튼 클릭 시 즉시 포트가 해제됩니다.
 
 ---
 

@@ -265,6 +265,17 @@ async function main() {
         return;
     }
 
+    // Handle --serve flag (Local Dev Server Live Port Runner)
+    const serveIndex = args.indexOf('--serve');
+    if (serveIndex !== -1) {
+        const portStr = (args[serveIndex + 1] && !args[serveIndex + 1].startsWith('--')) ? args[serveIndex + 1] : '8080';
+        const port = Number(portStr) || 8080;
+        const out = await agent.executeTool('run_local_server', { port, open_browser: true });
+        console.log(colors.cyan(`\n⚡ [HyperAgent Local Dev Server Runner]`));
+        console.log(colors.green(out));
+        return;
+    }
+
     const isInteractive = args.includes('--interactive') || args.includes('--tui') || args.length === 0;
 
     // Zero-Key Live Cloud LLM or API Key Routing

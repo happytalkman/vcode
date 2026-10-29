@@ -6,6 +6,7 @@ const mcpHub = require('./mcpHub');
 const terminalSandbox = require('./terminalSandbox');
 const { EgovEngine } = require('./egovEngine');
 const { getAgentBrowser } = require('./agentBrowser');
+const { getLocalServerRunner } = require('./localServerRunner');
 
 let vscode = null;
 try {
@@ -515,6 +516,35 @@ const TOOLS_SCHEMA = [
             parameters: {
                 type: 'object',
                 properties: {}
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'run_local_server',
+            description: '로컬 개발 포트(예: 8080, 3000, 8081)를 열어 방금 개발된 전자정부/Spring Boot 마이크로서비스 또는 웹 프론트엔드를 즉시 실행하고 웹 브라우저를 띄워 실시간 UI와 REST API를 확인합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    port: { type: 'number', description: '실행할 로컬 포트 번호 (기본값: 8080)' },
+                    target_dir: { type: 'string', description: '대상 프로젝트/서비스 디렉토리 경로 (예: egov-msa-generated/calculator-service)' },
+                    service_type: { type: 'string', description: '서비스 유형 (calculator, welfare, asset, board 등)' },
+                    open_browser: { type: 'boolean', description: '서버 시작 후 기본 웹 브라우저 자동 실행 여부 (기본값: true)' }
+                }
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'stop_local_server',
+            description: '실행 중인 로컬 개발 서버 포트를 종료합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    port: { type: 'number', description: '종료할 포트 번호 (기본값: 8080)' }
+                }
             }
         }
     }
@@ -1225,6 +1255,29 @@ class HyperAgentCore {
                 return `[Vercel agent-browser] Session closed (${res.status}).`;
             }
 
+            case 'run_local_server': {
+                const runner = getLocalServerRunner(this.workspaceRoot);
+                const res = await runner.startServer({
+                    port: args.port || 8080,
+                    targetDir: args.target_dir || '',
+                    serviceType: args.service_type || '',
+                    openBrowser: args.open_browser !== false
+                });
+                return `[Local Dev Server Running] 로컬 개발 서버가 포트 ${res.port}에서 정상 실행되었습니다.\n` +
+                    `- Status: ${res.status.toUpperCase()}\n` +
+                    `- URL: ${res.url}\n` +
+                    `- Service Type: ${res.serviceType}\n` +
+                    `- Live Endpoints:\n` +
+                    (res.endpoints || []).map(e => `  • ${e}`).join('\n') +
+                    `\n- Note: 브라우저가 자동으로 실행되었습니다 (${res.url}). 화면에서 결과를 즉시 확인하고 조작할 수 있습니다.`;
+            }
+
+            case 'stop_local_server': {
+                const runner = getLocalServerRunner(this.workspaceRoot);
+                const res = await runner.stopServer(args.port || 8080);
+                return `[Local Dev Server Stopped] 포트 ${res.port} 로컬 개발 서버가 종료되었습니다 (${res.status}).`;
+            }
+
             default:
                 if (name.startsWith('mcp_')) {
                     return await mcpHub.executeMcpTool(this.workspaceRoot, name, args);
@@ -1478,6 +1531,17 @@ Directives:
 
         if (callbacks.onThought) {
             callbacks.onThought('Analyzing user intent and dispatching autonomous workspace/eGovFrame tools...');
+        }
+
+        // 0. Check for local dev server / preview intent ("실행시켜줘", "로컬에서 실행", "포트 열어", "run server")
+        if (/실행시켜줘|로컬.*실행|서버.*실행|포트.*열어|run_local_server|start.*server/i.test(p)) {
+            const portMatch = p.match(/(?:포트|port)\s*[:=]?\s*(\d{4,5})/i);
+            const targetPort = portMatch ? Number(portMatch[1]) : 8080;
+            const res = await runToolWithCallbacks('run_local_server', {
+                port: targetPort,
+                open_browser: true
+            });
+            return `🚀 **[로컬 개발 서버 실행 및 브라우저 프리뷰]**\n\n${res}`;
         }
 
         // 1. Check for write_file / create file intent (e.g., `"hyperagent-ai-coded.tmp.js"`)
@@ -1816,5 +1880,7 @@ module.exports = {
     HyperAgentCore,
     OPENROUTER_MODELS,
     LLM_PROVIDERS,
-    SUBAGENT_ROLES
+    SUBAGENT_ROLES,
+    TOOLS_SCHEMA,
+    HYPERAGENT_TOOLS: TOOLS_SCHEMA
 };
