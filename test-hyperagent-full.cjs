@@ -232,9 +232,9 @@ async function runTests() {
     let thoughtsCaptured = [];
     const demoResult = await agent.runDemoSimulation({
         onThought: (t) => thoughtsCaptured.push(t),
-        onToolStart: () => {},
-        onToolResult: () => {},
-        onCheckpoint: () => {}
+        onToolStart: () => { },
+        onToolResult: () => { },
+        onCheckpoint: () => { }
     });
     assert.ok(demoResult.includes('데모 모드 완료'));
     assert.ok(thoughtsCaptured.length >= 2);
