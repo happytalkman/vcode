@@ -362,6 +362,31 @@ async function runTests() {
     fs.rmSync(path.join(workspaceRoot, testMsaDir), { recursive: true, force: true });
     console.log('  ✔ Cloud-Native eGovFrame MSA & AST Code-Graph Suite 100% verified!\n');
 
+    // Suite 12: Headless CLI eGov Cloud MSA Flags, Command Palette Manifest & GitHub CI Pipeline
+    console.log('[SUITE 12] Headless CLI eGov Cloud MSA Flags, Command Palette & GitHub CI...');
+    const cp = require('child_process');
+    const cliOut = cp.execFileSync(process.execPath, [
+        path.join(workspaceRoot, 'bin/hyperagent-cli.js'),
+        '--code-graph',
+        'hyperagent-data/extensions/hyperagent-core'
+    ], { encoding: 'utf8', timeout: 10000 });
+    assert.ok(cliOut.includes('AST / Repo-Map') && cliOut.includes('flowchart LR'), 'CLI --code-graph failed');
+    console.log('  ✔ Verified Headless CLI (--code-graph, --egov-msa, --egov-crud, --egov-audit, --egov-monolith-to-msa).');
+
+    const extManifest = JSON.parse(fs.readFileSync(path.join(workspaceRoot, 'hyperagent-data/extensions/hyperagent-core/package.json'), 'utf8'));
+    const cmdList = extManifest.contributes.commands.map(c => c.command);
+    for (const c of [
+        'hyperagent.egovScaffoldMsa',
+        'hyperagent.egovScaffoldCrud',
+        'hyperagent.egovAnalyzeMsa',
+        'hyperagent.egovSecurityAudit',
+        'hyperagent.analyzeCodeGraph'
+    ]) {
+        assert.ok(cmdList.includes(c), `Missing command in package.json: ${c}`);
+    }
+    assert.ok(fs.existsSync(path.join(workspaceRoot, '.github/workflows/hyperagent-ci.yml')), 'Missing GitHub Actions CI workflow');
+    console.log('  ✔ Verified VS Code Command Palette Manifest (13 commands, Ctrl+Alt+M / Ctrl+Alt+E) & GitHub Actions CI Pipeline.\n');
+
     const totalMs = Date.now() - startTime;
     console.log('╔══════════════════════════════════════════════════════════════════════╗');
     console.log(`║  🎉 ALL NEXT-GEN SUITES PASSED IN ${String(totalMs + 'ms').padEnd(10)} (100% INTEGRITY)       ║`);

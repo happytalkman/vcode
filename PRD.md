@@ -392,15 +392,29 @@ flowchart TD
    - `+ 🕸️ 코드그래프(@graph)` 칩 클릭 후:
      > `@graph analyze_code_graph 도구로 현재 프로젝트의 핵심 허브 클래스와 의존성 구조를 분석해줘.`
 
-3. **터미널(CLI)에서 클라우드 MSA & 모놀리식 분리 엔진 직접 실행**:
+3. **VS Code 명령 팔레트(`Ctrl+Shift+P`) 및 단축키(`Ctrl+Alt+M` / `Ctrl+Alt+E`) 즉시 호출**:
+   - **`Ctrl+Alt+M`** (`hyperagent.egovScaffoldMsa`): 에디터 어디서나 즉시 입력창을 띄워 `WelfareOrder:대민복지바우처신청:8081` 형식으로 클라우드 MSA + K-PaaS 14종 파일 생성
+   - **`Ctrl+Alt+E`** (`hyperagent.egovScaffoldCrud`): 에디터 어디서나 `Asset:공공자산관리` 형식으로 전자정부 4.x 표준 CRUD 9종 파일 생성
+   - `hyperagent.egovAnalyzeMsa`: 모놀리식 → MSA 도메인 분리 리포트 및 Mermaid 설계도를 새 마크다운 탭에 즉시 출력
+   - `hyperagent.egovSecurityAudit`: 행정안전부 47개 시큐어코딩 & 전자정부 표준 감사 리포트를 새 탭에 즉시 출력
+   - `hyperagent.analyzeCodeGraph`: AST / Repo-Map 코드 의존성 그래프를 새 탭에 즉시 출력
+
+4. **헤드리스 터미널 CLI (`bin/hyperagent-cli.js`) 및 CI/CD 파이프라인 연동**:
 ```bash
-# 1. 클라우드 네이티브 전자정부 4.x MSA 14종 파일 즉시 생성
-node -e "const { EgovEngine } = require('./hyperagent-data/extensions/hyperagent-core/egovEngine'); const egov = new EgovEngine(process.cwd()); console.log(egov.scaffoldMsaService({ domainName: 'WelfareOrder', koreanTitle: '대민복지바우처신청', subPackage: 'welfare', servicePort: 8081 }));"
+# 1. 클라우드 네이티브 전자정부 4.x MSA 14종 파일 생성 (CLI 플래그)
+node bin/hyperagent-cli.js --egov-msa WelfareOrder:대민복지바우처신청:8081
 
-# 2. 모놀리식 전자정부 소스 → 클라우드 MSA Bounded Context 분리 설계도 추출
-node -e "const { EgovEngine } = require('./hyperagent-data/extensions/hyperagent-core/egovEngine'); const egov = new EgovEngine(process.cwd()); console.log(egov.analyzeMonolithToMsa(''));"
+# 2. 전자정부 4.x 표준 풀스택 CRUD 9종 파일 생성 (CLI 플래그)
+node bin/hyperagent-cli.js --egov-crud Asset:공공자산관리
 
-# 3. AST / Repo-Map 코드 의존성 그래프 추출
-node -e "const { EgovEngine } = require('./hyperagent-data/extensions/hyperagent-core/egovEngine'); const egov = new EgovEngine(process.cwd()); console.log(egov.analyzeCodeGraph('hyperagent-data/extensions/hyperagent-core'));"
+# 3. 모놀리식 전자정부 소스 → 클라우드 MSA Bounded Context 분리 설계도 추출
+node bin/hyperagent-cli.js --egov-monolith-to-msa
+
+# 4. 행정안전부 47개 시큐어코딩 & 전자정부 표준 준수 감사 실행
+node bin/hyperagent-cli.js --egov-audit
+
+# 5. AST / Repo-Map 코드 의존성 그래프 추출
+node bin/hyperagent-cli.js --code-graph hyperagent-data/extensions/hyperagent-core
 ```
+
 

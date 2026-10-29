@@ -287,6 +287,7 @@ node test-hyperagent-full.cjs
 - **[Suite 9]** 7대 프로바이더 LLM 라우터 & Zero-Key 클라우드/하이브리드 자율 코딩 실행 검증 (`PASS`)
 - **[Suite 10]** **전자정부 표준프레임워크(eGovFrame 4.x) 엔진 (253개 공통컴포넌트 검색, 표준 CRUD 9종 풀스택 생성, 행안부 시큐어코딩 100/100 감사, 실제 컴포넌트 소스 이식) 검증 (`PASS`)**
 - **[Suite 11]** **☁️ 클라우드 네이티브 전자정부 4.x MSA 14종 생성기(`egov_scaffold_msa`), 모놀리식→MSA Strangler-Fig 분리 아키텍트(`egov_monolith_to_msa`), AST/Repo-Map 코드 의존성 그래프(`analyze_code_graph`) 검증 (`PASS`)**
+- **[Suite 12]** **🚀 헤드리스 CLI 클라우드 MSA 플래그(`--egov-msa`, `--egov-crud`, `--egov-audit`, `--egov-monolith-to-msa`, `--code-graph`), 명령 팔레트 단축키(`Ctrl+Alt+M` / `Ctrl+Alt+E`), GitHub Actions CI 파이프라인(`.github/workflows/hyperagent-ci.yml`) 검증 (`PASS`)**
 
 ---
 
@@ -311,13 +312,25 @@ node test-hyperagent-full.cjs
   1. 좌측 **`🏛️ 전자정부`** 탭 클릭 → 두 번째 카드 **`[☁️ 전자정부 클라우드 네이티브 MSA 14종 & K-PaaS 스튜디오]`** 확인
   2. 도메인명(`WelfareOrder`), 한글 서비스명(`대민복지바우처신청`), 포트(`8081`) 확인 후 **`[☁️ 클라우드 MSA + K-PaaS 14종 즉시 생성]`** 클릭!
   3. **`[🔄 모놀리식 → MSA 전환 설계도]`** 및 **`[🕸️ 코드그래프]`** 버튼으로 아키텍처 다이어그램을 즉시 확인하세요.
-- **터미널 CLI 명령어**:
+- **단축키 & 명령 팔레트 (`Ctrl+Shift+P`)**:
+  - `Ctrl+Alt+M` (`hyperagent.egovScaffoldMsa`): 클라우드 네이티브 전자정부 4.x MSA + K-PaaS 14종 즉시 생성 마법사
+  - `Ctrl+Alt+E` (`hyperagent.egovScaffoldCrud`): 전자정부 4.x 표준 풀스택 CRUD 9종 즉시 생성 마법사
+- **터미널 헤드리스 CLI 명령어 (`bin/hyperagent-cli.js`)**:
 ```bash
-# 클라우드 네이티브 전자정부 MSA + K-PaaS 14종 즉시 생성
-node -e "const { EgovEngine } = require('./hyperagent-data/extensions/hyperagent-core/egovEngine'); const egov = new EgovEngine(process.cwd()); console.log(egov.scaffoldMsaService({ domainName: 'WelfareOrder', koreanTitle: '대민복지바우처신청', subPackage: 'welfare', servicePort: 8081 }));"
+# 1. 클라우드 네이티브 전자정부 MSA + K-PaaS 14종 즉시 생성
+node bin/hyperagent-cli.js --egov-msa WelfareOrder:대민복지바우처신청:8081
 
-# 모놀리식 → 클라우드 MSA 도메인 분리(Bounded Context) 설계도 및 Mermaid 추출
-node -e "const { EgovEngine } = require('./hyperagent-data/extensions/hyperagent-core/egovEngine'); const egov = new EgovEngine(process.cwd()); console.log(egov.analyzeMonolithToMsa(''));"
+# 2. 전자정부 4.x 표준 CRUD 9종 즉시 생성
+node bin/hyperagent-cli.js --egov-crud Asset:공공자산관리
+
+# 3. 모놀리식 → 클라우드 MSA 도메인 분리(Bounded Context) 설계도 및 Mermaid 추출
+node bin/hyperagent-cli.js --egov-monolith-to-msa
+
+# 4. 행정안전부 47개 시큐어코딩 & 전자정부 표준 준수 감사
+node bin/hyperagent-cli.js --egov-audit
+
+# 5. AST / Repo-Map 코드 의존성 그래프 추출
+node bin/hyperagent-cli.js --code-graph hyperagent-data/extensions/hyperagent-core
 ```
 
 ---

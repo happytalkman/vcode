@@ -75,6 +75,31 @@
         "command": "hyperagent.inlineAiCode",
         "title": "HyperAgent: AI Code / Refactor in Active Editor (Direct LLM Coding)",
         "icon": "$(sparkle)"
+      },
+      {
+        "command": "hyperagent.egovScaffoldMsa",
+        "title": "HyperAgent [전자정부 클라우드 MSA]: Generate 14-File Cloud-Native MSA & K-PaaS Service",
+        "icon": "$(cloud)"
+      },
+      {
+        "command": "hyperagent.egovScaffoldCrud",
+        "title": "HyperAgent [전자정부 4.x CRUD]: Generate 9-File Standard Full-Stack CRUD",
+        "icon": "$(Organization)"
+      },
+      {
+        "command": "hyperagent.egovAnalyzeMsa",
+        "title": "HyperAgent [모놀리식→MSA 전환]: Analyze Bounded Contexts & Strangler-Fig Architecture",
+        "icon": "$(type-hierarchy-sub)"
+      },
+      {
+        "command": "hyperagent.egovSecurityAudit",
+        "title": "HyperAgent [행안부 시큐어코딩]: Run MOIS 47 Secure Coding & eGov Standard Audit",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "hyperagent.analyzeCodeGraph",
+        "title": "HyperAgent [코드그래프]: Extract AST / Repo-Map Dependency Graph",
+        "icon": "$(graph)"
       }
     ],
     "keybindings": [
@@ -82,6 +107,14 @@
         "command": "hyperagent.inlineAiCode",
         "key": "ctrl+shift+i",
         "when": "editorTextFocus"
+      },
+      {
+        "command": "hyperagent.egovScaffoldMsa",
+        "key": "ctrl+alt+m"
+      },
+      {
+        "command": "hyperagent.egovScaffoldCrud",
+        "key": "ctrl+alt+e"
       }
     ]
   }

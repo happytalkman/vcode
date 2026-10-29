@@ -1,0 +1,25 @@
+name: HyperAgent IDE 2.0 & eGovFrame Cloud MSA CI
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  verify-engine-and-egov-msa:
+    name: Verify 20 Agent Tools, eGov 253 Catalog, Cloud MSA 14-File & MOIS Security Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run Full 12-Suite HyperAgent & Cloud-Native eGovFrame Verification
+        run: node test-hyperagent-full.cjs
+

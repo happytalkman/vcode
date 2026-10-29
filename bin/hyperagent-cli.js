@@ -88,6 +88,67 @@ async function main() {
         return;
     }
 
+    // Handle --egov-msa flag (Cloud-Native eGovFrame 4.x MSA 14-file generator)
+    const msaIndex = args.indexOf('--egov-msa');
+    if (msaIndex !== -1) {
+        const spec = args[msaIndex + 1] || 'WelfareOrder:대민복지바우처신청:8081';
+        const [domainName = 'WelfareOrder', koreanTitle = '대민복지바우처신청', portStr = '8081', outputDir = ''] = spec.split(':');
+        const out = await agent.executeTool('egov_scaffold_msa', {
+            domain_name: domainName,
+            korean_title: koreanTitle,
+            service_port: Number(portStr) || 8081,
+            output_dir: outputDir
+        });
+        console.log(colors.cyan(`\n☁️ [Cloud-Native eGovFrame MSA 14-File Generator]`));
+        console.log(colors.green(out));
+        return;
+    }
+
+    // Handle --egov-crud flag (Standard eGovFrame 4.x 9-file CRUD generator)
+    const crudIndex = args.indexOf('--egov-crud');
+    if (crudIndex !== -1) {
+        const spec = args[crudIndex + 1] || 'Asset:공공자산관리';
+        const [domainName = 'Asset', koreanTitle = '공공자산관리', outputDir = ''] = spec.split(':');
+        const out = await agent.executeTool('egov_scaffold_crud', {
+            domain_name: domainName,
+            korean_title: koreanTitle,
+            output_dir: outputDir
+        });
+        console.log(colors.cyan(`\n🏛️ [eGovFrame 4.x Standard 9-File CRUD Generator]`));
+        console.log(colors.green(out));
+        return;
+    }
+
+    // Handle --egov-monolith-to-msa flag
+    const monoIndex = args.indexOf('--egov-monolith-to-msa');
+    if (monoIndex !== -1) {
+        const targetPath = (args[monoIndex + 1] && !args[monoIndex + 1].startsWith('--')) ? args[monoIndex + 1] : '';
+        const out = await agent.executeTool('egov_monolith_to_msa', { target_path: targetPath });
+        console.log(colors.cyan(`\n🔄 [Monolith to Cloud-Native MSA Strangler-Fig Decomposer]`));
+        console.log(out);
+        return;
+    }
+
+    // Handle --egov-audit flag
+    const auditIndex = args.indexOf('--egov-audit');
+    if (auditIndex !== -1) {
+        const targetPath = (args[auditIndex + 1] && !args[auditIndex + 1].startsWith('--')) ? args[auditIndex + 1] : '';
+        const out = await agent.executeTool('egov_security_audit', { target_path: targetPath });
+        console.log(colors.cyan(`\n🛡️ [MOIS 47 Secure Coding & eGovFrame Standard Audit]`));
+        console.log(out);
+        return;
+    }
+
+    // Handle --code-graph flag
+    const graphIndex = args.indexOf('--code-graph');
+    if (graphIndex !== -1) {
+        const targetPath = (args[graphIndex + 1] && !args[graphIndex + 1].startsWith('--')) ? args[graphIndex + 1] : '.';
+        const out = await agent.executeTool('analyze_code_graph', { target_path: targetPath });
+        console.log(colors.cyan(`\n🕸️ [AST / Repo-Map Code Dependency Graph]`));
+        console.log(out);
+        return;
+    }
+
     const isInteractive = args.includes('--interactive') || args.includes('--tui') || args.length === 0;
 
     // Zero-Key Live Cloud LLM or API Key Routing

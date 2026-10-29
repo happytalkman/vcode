@@ -709,6 +709,87 @@ function activate(context) {
 	});
 	context.subscriptions.push(inlineAiCodeCmd);
 
+	// 12. eGovFrame 4.x Cloud-Native MSA 14-File Command Palette Wizard (Ctrl+Alt+M)
+	let egovScaffoldMsaCmd = vscode.commands.registerCommand('hyperagent.egovScaffoldMsa', async () => {
+		const workspaceFolders = vscode.workspace.workspaceFolders;
+		const root = workspaceFolders ? workspaceFolders[0].uri.fsPath : process.cwd();
+		if (!agentInstance.egovEngine) agentInstance.setWorkspace(root);
+
+		const input = await vscode.window.showInputBox({
+			prompt: '☁️ [전자정부 클라우드 MSA 14종 생성] 영문도메인명:한글서비스명:포트 (예: WelfareOrder:대민복지바우처신청:8081)',
+			value: 'WelfareOrder:대민복지바우처신청:8081'
+		});
+		if (!input) return;
+		const [domainName = 'WelfareOrder', koreanTitle = '대민복지바우처신청', portStr = '8081'] = input.split(':').map(s => s.trim());
+		const res = agentInstance.egovEngine.scaffoldMsaService({
+			domainName,
+			koreanTitle,
+			servicePort: Number(portStr) || 8081
+		});
+		vscode.window.showInformationMessage(`☁️ [${res.koreanTitle} (${res.serviceId})] 클라우드 네이티브 MSA & K-PaaS 14종 생성 완료!`);
+		const apiFile = res.generatedFiles.find(f => f.endsWith('ApiController.java')) || res.generatedFiles[0];
+		if (apiFile) {
+			const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(path.resolve(root, apiFile)));
+			await vscode.window.showTextDocument(doc, { preview: false });
+		}
+	});
+	context.subscriptions.push(egovScaffoldMsaCmd);
+
+	// 13. eGovFrame 4.x Standard Full-Stack CRUD 9-File Command Palette Wizard (Ctrl+Alt+E)
+	let egovScaffoldCrudCmd = vscode.commands.registerCommand('hyperagent.egovScaffoldCrud', async () => {
+		const workspaceFolders = vscode.workspace.workspaceFolders;
+		const root = workspaceFolders ? workspaceFolders[0].uri.fsPath : process.cwd();
+		if (!agentInstance.egovEngine) agentInstance.setWorkspace(root);
+
+		const input = await vscode.window.showInputBox({
+			prompt: '🏛️ [전자정부 4.x 표준 CRUD 9종 생성] 영문도메인명:한글업무명 (예: Asset:공공자산관리)',
+			value: 'Asset:공공자산관리'
+		});
+		if (!input) return;
+		const [domainName = 'Asset', koreanTitle = '공공자산관리'] = input.split(':').map(s => s.trim());
+		const res = agentInstance.egovEngine.scaffoldCrud({ domainName, koreanTitle });
+		vscode.window.showInformationMessage(`🏛️ [${res.koreanTitle} (${res.domainName})] 전자정부 표준 CRUD 9종 생성 완료!`);
+		const ctrlFile = res.generatedFiles.find(f => f.endsWith('Controller.java')) || res.generatedFiles[0];
+		if (ctrlFile) {
+			const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(path.resolve(root, ctrlFile)));
+			await vscode.window.showTextDocument(doc, { preview: false });
+		}
+	});
+	context.subscriptions.push(egovScaffoldCrudCmd);
+
+	// 14. Monolith-to-MSA Strangler-Fig Architecture Analyzer Command
+	let egovAnalyzeMsaCmd = vscode.commands.registerCommand('hyperagent.egovAnalyzeMsa', async () => {
+		const workspaceFolders = vscode.workspace.workspaceFolders;
+		const root = workspaceFolders ? workspaceFolders[0].uri.fsPath : process.cwd();
+		if (!agentInstance.egovEngine) agentInstance.setWorkspace(root);
+		const report = await agentInstance.executeTool('egov_monolith_to_msa', { target_path: '' });
+		const doc = await vscode.workspace.openTextDocument({ content: report, language: 'markdown' });
+		await vscode.window.showTextDocument(doc, { preview: false });
+	});
+	context.subscriptions.push(egovAnalyzeMsaCmd);
+
+	// 15. MOIS 47 Secure Coding & eGovFrame Standard Audit Command
+	let egovSecurityAuditCmd = vscode.commands.registerCommand('hyperagent.egovSecurityAudit', async () => {
+		const workspaceFolders = vscode.workspace.workspaceFolders;
+		const root = workspaceFolders ? workspaceFolders[0].uri.fsPath : process.cwd();
+		if (!agentInstance.egovEngine) agentInstance.setWorkspace(root);
+		const report = await agentInstance.executeTool('egov_security_audit', { target_path: '' });
+		const doc = await vscode.workspace.openTextDocument({ content: report, language: 'markdown' });
+		await vscode.window.showTextDocument(doc, { preview: false });
+	});
+	context.subscriptions.push(egovSecurityAuditCmd);
+
+	// 16. AST / Repo-Map Code Dependency Graph Command
+	let analyzeCodeGraphCmd = vscode.commands.registerCommand('hyperagent.analyzeCodeGraph', async () => {
+		const workspaceFolders = vscode.workspace.workspaceFolders;
+		const root = workspaceFolders ? workspaceFolders[0].uri.fsPath : process.cwd();
+		if (!agentInstance.egovEngine) agentInstance.setWorkspace(root);
+		const report = await agentInstance.executeTool('analyze_code_graph', { target_path: '.' });
+		const doc = await vscode.workspace.openTextDocument({ content: report, language: 'markdown' });
+		await vscode.window.showTextDocument(doc, { preview: false });
+	});
+	context.subscriptions.push(analyzeCodeGraphCmd);
+
 	console.log('HyperAgent Core Studio 2.0 with Next-Gen AI Feature Suite successfully activated!');
 	setTimeout(() => {
 		vscode.commands.executeCommand('workbench.view.extension.hyperagent-activitybar').then(() => {}, () => {});
