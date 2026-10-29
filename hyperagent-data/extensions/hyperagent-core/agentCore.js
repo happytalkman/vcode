@@ -562,6 +562,35 @@ const TOOLS_SCHEMA = [
                 }
             }
         }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'analyze_ontology_blast_radius',
+            description: '특정 온톨로지 노드(DTO, 서비스, DB 테이블, 엔드포인트) 변경 시 3계층 전체로 파급되는 영향 범위(Blast Radius)와 인과 경로(Causal Path)를 BFS 그래프 탐색으로 정밀 분석합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    target_node: { type: 'string', description: '영향도 분석 대상 노드 식별자 또는 이름 (예: CalculatorDto, TB_CALCULATOR)' },
+                    max_hops: { type: 'number', description: '최대 전파 홉 수 (기본값: 3)' }
+                },
+                required: ['target_node']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'export_ontology_graph',
+            description: '분석된 팔란티어 온톨로지 지식그래프를 W3C 글로벌 표준 규격(JSON-LD, Neo4j Cypher .cql, W3C RDF Turtle .ttl)으로 변환 및 파일 저장/반환합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    format: { type: 'string', description: '내보낼 포맷: json-ld, cypher, turtle (기본값: json-ld)' },
+                    output_file: { type: 'string', description: '저장할 파일 경로 (선택 사항)' }
+                }
+            }
+        }
     }
 ];
 
@@ -1310,6 +1339,43 @@ class HyperAgentCore {
                     `- 핵심 온톨로지 허브 Top 5:\n${hubs}\n\n` +
                     `[주요 SPO 트리플 샘플 (Top 10)]:\n${sampleTriples}\n\n` +
                     `💡 D3.js 대화형 시각화 뷰어: 브라우저에서 http://localhost:8080/ontology 에 접속하시면 3계층 스윔레인 뷰, D3 물리 포스 시뮬레이션, 실시간 코드 및 Palantir 액션 시뮬레이션을 조작하실 수 있습니다.`;
+            }
+
+            case 'analyze_ontology_blast_radius': {
+                const engine = getOntologyEngine(this.workspaceRoot);
+                const res = engine.calculateBlastRadius(args.target_node, args.max_hops || 3, args.target_path || '');
+                if (res.status === 'NOT_FOUND') return res.message;
+
+                const pathLines = (res.impactPaths || []).slice(0, 8).map(p => `  • [Hop ${p.hop}] ${p.pathString}`).join('\n');
+
+                return `[Palantir Foundry 온톨로지 변경 파급도(Blast Radius) 분석 리포트]\n` +
+                    `- 분석 대상 노드: ${res.targetNode.label} (${res.targetNode.layer}/${res.targetNode.kind})\n` +
+                    `- 파급 심각도(Severity): ${res.severity}\n` +
+                    `- 총 영향받는 온톨로지 노드 수: ${res.totalImpactedCount}개\n` +
+                    `  • 🟠 Dynamic (REST 엔드포인트/카프카): ${res.impactedByLayer.dynamicCount}개\n` +
+                    `  • 🟢 Kinetic (연산·비즈니스 메서드): ${res.impactedByLayer.kineticCount}개\n` +
+                    `  • 🟣 Semantic (데이터 모델·테이블): ${res.impactedByLayer.semanticCount}개\n\n` +
+                    `[주요 인과 파급 경로 Top 8]:\n${pathLines}\n\n` +
+                    `⚠️ ${res.warningMessage}`;
+            }
+
+            case 'export_ontology_graph': {
+                const engine = getOntologyEngine(this.workspaceRoot);
+                const format = args.format || 'json-ld';
+                const res = engine.exportOntology(format, args.target_path || '');
+
+                if (args.output_file) {
+                    const outAbs = path.resolve(this.workspaceRoot, args.output_file);
+                    fs.mkdirSync(path.dirname(outAbs), { recursive: true });
+                    fs.writeFileSync(outAbs, res.content, 'utf8');
+                    return `Successfully exported Palantir Ontology Knowledge Graph to [${args.output_file}] (Format: ${res.format}, Size: ${res.content.length} bytes).`;
+                }
+
+                return `[Palantir Ontology Graph Export (${res.format})]\n` +
+                    `- Format: ${res.format}\n` +
+                    `- MIME Type: ${res.mimeType}\n` +
+                    `- Size: ${res.content.length} bytes\n\n` +
+                    `\`\`\`${format === 'cypher' ? 'sql' : 'json'}\n${res.content.slice(0, 500)}...\n\`\`\``;
             }
 
             default:

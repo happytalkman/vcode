@@ -549,7 +549,7 @@ async function runTests() {
     console.log('[SUITE 17] Instant Local Dev Server & Live Web Preview Runner ("실행시켜줘" Engine)...');
     const { getLocalServerRunner } = require('./hyperagent-data/extensions/hyperagent-core/localServerRunner');
     const suite17Tools = agent.getAllTools();
-    assert.strictEqual(suite17Tools.length, 36, 'Total autonomous tools must be exactly 36 (32 core + 4 MCP)');
+    assert.strictEqual(suite17Tools.length, 38, 'Total autonomous tools must be exactly 38 (34 core + 4 MCP)');
 
     const serverRunner = getLocalServerRunner(workspaceRoot);
     const testPort = 8999;
@@ -633,7 +633,31 @@ async function runTests() {
     assert.ok(ontologyToolRes.includes('Palantir Foundry'), 'Tool output must confirm Palantir Foundry analysis');
     assert.ok(ontologyToolRes.includes('시멘틱') && ontologyToolRes.includes('키네틱') && ontologyToolRes.includes('다이나믹'), 'Tool output must report 3 layers');
 
-    // 4. Verify Local Server Ontology Endpoints (/ontology & /api/v1/ontology)
+    // 4. Verify Blast Radius & Ripple Impact Analyzer
+    const blastRes = ontologyEngine.calculateBlastRadius('CalculatorDto', 3, 'egov-msa-generated/calculator-service');
+    assert.strictEqual(blastRes.status, 'SUCCESS', 'Blast radius calculation must succeed');
+    assert.ok(blastRes.totalImpactedCount > 0, 'Blast radius must detect impacted nodes');
+    assert.ok(['CRITICAL', 'HIGH', 'MEDIUM'].includes(blastRes.severity), 'Severity must be evaluated');
+
+    const blastToolRes = await agent.executeTool('analyze_ontology_blast_radius', { target_node: 'CalculatorDto', max_hops: 3 });
+    assert.ok(blastToolRes.includes('Blast Radius') && blastToolRes.includes('파급 심각도'), 'Blast radius tool must return detailed report');
+
+    // 5. Verify Ontology Governance Compliance Audit
+    const govRes = ontologyEngine.auditOntologyGovernance('egov-msa-generated/calculator-service');
+    assert.ok(govRes.score >= 90, `Governance score must be >= 90, got ${govRes.score}`);
+    assert.ok(govRes.rules.length >= 3, 'Must evaluate at least 3 ontology rules');
+
+    // 6. Verify W3C Standards & Neo4j Cypher Export
+    const cypherExport = ontologyEngine.exportOntology('cypher', 'egov-msa-generated/calculator-service');
+    assert.ok(cypherExport.content.includes('MERGE') && cypherExport.content.includes('[:'), 'Cypher export must contain MERGE graph statements');
+
+    const jsonLdExport = ontologyEngine.exportOntology('json-ld', 'egov-msa-generated/calculator-service');
+    assert.ok(jsonLdExport.content.includes('@context') && jsonLdExport.content.includes('@graph'), 'JSON-LD export must contain @context and @graph');
+
+    const exportToolRes = await agent.executeTool('export_ontology_graph', { format: 'cypher' });
+    assert.ok(exportToolRes.includes('Neo4j Cypher'), 'Export tool must return Cypher export');
+
+    // 7. Verify Local Server Ontology Endpoints (/ontology, /api/v1/ontology, /blast-radius, /governance)
     await serverRunner.startServer({ port: 8997, openBrowser: false });
     const ontologyHtml = await new Promise((resolve, reject) => {
         http.get('http://localhost:8997/ontology', res => {
@@ -654,8 +678,26 @@ async function runTests() {
     assert.ok(ontologyApiData.nodes && ontologyApiData.nodes.length >= 10, 'Ontology API must return nodes');
     assert.ok(ontologyApiData.stats && ontologyApiData.stats.byLayer, 'Ontology API must return stats by layer');
 
+    const blastApiData = await new Promise((resolve, reject) => {
+        http.get('http://localhost:8997/api/v1/ontology/blast-radius?node=CalculatorDto', res => {
+            let data = '';
+            res.on('data', chunk => { data += chunk; });
+            res.on('end', () => resolve(JSON.parse(data)));
+        }).on('error', reject);
+    });
+    assert.strictEqual(blastApiData.status, 'SUCCESS', 'Blast radius API must return SUCCESS');
+
+    const govApiData = await new Promise((resolve, reject) => {
+        http.get('http://localhost:8997/api/v1/ontology/governance', res => {
+            let data = '';
+            res.on('data', chunk => { data += chunk; });
+            res.on('end', () => resolve(JSON.parse(data)));
+        }).on('error', reject);
+    });
+    assert.ok(govApiData.score >= 90, 'Governance API must return score >= 90');
+
     await serverRunner.stopServer(8997);
-    console.log('  ✔ Verified Palantir Foundry 3-Layer Ontology (Semantic/Kinetic/Dynamic), SPO Triples, D3.js Viewer & REST API.\n');
+    console.log('  ✔ Verified Palantir Foundry 3-Layer Ontology (Semantic/Kinetic/Dynamic), Blast Radius, Governance, W3C/Neo4j Export, D3.js Viewer & REST APIs.\n');
 
     const totalMs = Date.now() - startTime;
     console.log('╔══════════════════════════════════════════════════════════════════════╗');

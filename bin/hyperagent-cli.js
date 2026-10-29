@@ -286,6 +286,28 @@ async function main() {
         return;
     }
 
+    // Handle --ontology-blast flag (Palantir Blast Radius Ripple Impact Analyzer)
+    const blastIndex = args.indexOf('--ontology-blast');
+    if (blastIndex !== -1) {
+        const targetNode = (args[blastIndex + 1] && !args[blastIndex + 1].startsWith('--')) ? args[blastIndex + 1] : 'CalculatorDto';
+        const hopsStr = (args[blastIndex + 2] && !args[blastIndex + 2].startsWith('--')) ? args[blastIndex + 2] : '3';
+        const out = await agent.executeTool('analyze_ontology_blast_radius', { target_node: targetNode, max_hops: Number(hopsStr) || 3 });
+        console.log(colors.cyan(`\n💥 [Palantir Ontology Blast Radius & Ripple Impact]`));
+        console.log(colors.green(out));
+        return;
+    }
+
+    // Handle --ontology-export flag (W3C JSON-LD, Neo4j Cypher, Turtle Exporter)
+    const exportIndex = args.indexOf('--ontology-export');
+    if (exportIndex !== -1) {
+        const format = (args[exportIndex + 1] && !args[exportIndex + 1].startsWith('--')) ? args[exportIndex + 1] : 'json-ld';
+        const outFile = (args[exportIndex + 2] && !args[exportIndex + 2].startsWith('--')) ? args[exportIndex + 2] : '';
+        const out = await agent.executeTool('export_ontology_graph', { format, output_file: outFile });
+        console.log(colors.cyan(`\n💾 [Palantir Global Knowledge Graph Exporter]`));
+        console.log(colors.green(out));
+        return;
+    }
+
     const isInteractive = args.includes('--interactive') || args.includes('--tui') || args.length === 0;
 
     // Zero-Key Live Cloud LLM or API Key Routing

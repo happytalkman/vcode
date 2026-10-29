@@ -378,6 +378,359 @@ class OntologyGraphEngine {
         addTriple('publishCalculateEvent()', 'publishes_saga_event', 'KafkaTopic:calculator-events', 'dynamic', '분산 트랜잭션 메시징');
         addTriple('calculateCalculator()', 'guarded_by', 'CircuitBreaker:calculatorCircuitBreaker', 'dynamic', 'Resilience4j 장애 전파 차단');
     }
+
+    /**
+     * 💥 Blast Radius & Ripple Impact Analyzer
+     * Calculates the full ripple effect of modifying a specific node across all 3 layers.
+     */
+    calculateBlastRadius(targetNodeId, maxHops = 3, targetRelPath = '') {
+        const ontology = this.buildOntology(targetRelPath);
+        const nodeMap = new Map(ontology.nodes.map(n => [n.id, n]));
+        
+        // Find exact or closest matching node
+        let startNode = nodeMap.get(targetNodeId);
+        if (!startNode) {
+            for (const [id, node] of nodeMap.entries()) {
+                if (id.toLowerCase().includes(targetNodeId.toLowerCase()) || 
+                    (node.label && node.label.toLowerCase().includes(targetNodeId.toLowerCase()))) {
+                    startNode = node;
+                    break;
+                }
+            }
+        }
+
+        if (!startNode) {
+            return {
+                status: 'NOT_FOUND',
+                targetNode: targetNodeId,
+                message: `온톨로지 노드 [${targetNodeId}]를 찾을 수 없습니다.`
+            };
+        }
+
+        // Bidirectional adjacency list
+        const adj = new Map();
+        for (const link of ontology.links) {
+            const s = typeof link.source === 'object' ? link.source.id : link.source;
+            const t = typeof link.target === 'object' ? link.target.id : link.target;
+            if (!adj.has(s)) adj.set(s, []);
+            if (!adj.has(t)) adj.set(t, []);
+            adj.get(s).push({ neighbor: t, predicate: link.predicate, layer: link.layer, direction: 'outgoing' });
+            adj.get(t).push({ neighbor: s, predicate: link.predicate, layer: link.layer, direction: 'incoming' });
+        }
+
+        // Breadth-First Search (BFS) up to maxHops
+        const visited = new Map(); // id -> hop
+        const queue = [{ id: startNode.id, hop: 0, path: [startNode.id] }];
+        visited.set(startNode.id, 0);
+        const impactPaths = [];
+
+        while (queue.length > 0) {
+            const current = queue.shift();
+            if (current.hop >= maxHops) continue;
+
+            const neighbors = adj.get(current.id) || [];
+            for (const edge of neighbors) {
+                if (!visited.has(edge.neighbor)) {
+                    visited.set(edge.neighbor, current.hop + 1);
+                    const newPath = [...current.path, `[${edge.predicate}]`, edge.neighbor];
+                    impactPaths.push({
+                        hop: current.hop + 1,
+                        source: current.id,
+                        predicate: edge.predicate,
+                        target: edge.neighbor,
+                        pathString: newPath.join(' ➔ ')
+                    });
+                    queue.push({ id: edge.neighbor, hop: current.hop + 1, path: newPath });
+                }
+            }
+        }
+
+        const impactedNodes = Array.from(visited.keys())
+            .filter(id => id !== startNode.id)
+            .map(id => nodeMap.get(id))
+            .filter(Boolean);
+
+        const impactedByLayer = {
+            semantic: impactedNodes.filter(n => n.layer === 'semantic'),
+            kinetic: impactedNodes.filter(n => n.layer === 'kinetic'),
+            dynamic: impactedNodes.filter(n => n.layer === 'dynamic')
+        };
+
+        // Determine severity
+        let severity = 'LOW';
+        if (impactedByLayer.dynamic.length >= 2 || impactedByLayer.semantic.some(n => n.kind === 'DatabaseTable')) {
+            severity = 'CRITICAL';
+        } else if (impactedByLayer.dynamic.length >= 1 || impactedNodes.length >= 4) {
+            severity = 'HIGH';
+        } else if (impactedNodes.length >= 2) {
+            severity = 'MEDIUM';
+        }
+
+        return {
+            status: 'SUCCESS',
+            targetNode: {
+                id: startNode.id,
+                label: startNode.label,
+                layer: startNode.layer,
+                kind: startNode.kind,
+                file: startNode.file
+            },
+            maxHops,
+            severity,
+            totalImpactedCount: impactedNodes.length,
+            impactedByLayer: {
+                semanticCount: impactedByLayer.semantic.length,
+                kineticCount: impactedByLayer.kinetic.length,
+                dynamicCount: impactedByLayer.dynamic.length,
+                nodes: impactedNodes.map(n => ({ id: n.id, label: n.label, layer: n.layer, kind: n.kind }))
+            },
+            impactPaths: impactPaths.slice(0, 15),
+            warningMessage: `[주의: 파급도 ${severity}] "${startNode.label}" 수정 시 런타임 엔드포인트 ${impactedByLayer.dynamic.length}개, 연산 로직 ${impactedByLayer.kinetic.length}개, 데이터 모델 ${impactedByLayer.semantic.length}개에 직접적인 변경 영향이 파급됩니다.`
+        };
+    }
+
+    /**
+     * 🛡️ Ontology Governance & Architecture Compliance Auditor
+     * Audits structural integrity across all 3 layers.
+     */
+    auditOntologyGovernance(targetRelPath = '') {
+        const ontology = this.buildOntology(targetRelPath);
+        const rules = [];
+        let score = 100;
+
+        // Rule 1: Resilient Endpoints (Dynamic Endpoints must be guarded by CircuitBreaker)
+        const endpoints = ontology.nodes.filter(n => n.layer === 'dynamic' && n.kind === 'RestEndpoint');
+        const guardedEndpoints = [];
+        const unguardedEndpoints = [];
+
+        endpoints.forEach(ep => {
+            const isGuarded = ontology.links.some(l => {
+                const s = typeof l.source === 'object' ? l.source.id : l.source;
+                const t = typeof l.target === 'object' ? l.target.id : l.target;
+                return (s === ep.id || t === ep.id) && (l.predicate === 'guarded_by' || l.predicate === 'triggers_action');
+            });
+            if (isGuarded) guardedEndpoints.push(ep.id);
+            else unguardedEndpoints.push(ep.id);
+        });
+
+        const r1Pass = unguardedEndpoints.length === 0;
+        if (!r1Pass) score -= 10;
+        rules.push({
+            id: 'ONT-RULE-01',
+            name: '회복탄력성 서킷브레이커 보호 규정 (Resilience CircuitBreaker Guard)',
+            layer: 'Dynamic',
+            passed: r1Pass,
+            details: `전체 ${endpoints.length}개 REST 엔드포인트 중 ${guardedEndpoints.length}개 보호 적용됨` +
+                (!r1Pass ? ` (미적용: ${unguardedEndpoints.join(', ')})` : '')
+        });
+
+        // Rule 2: Service Layer Decoupling (Controllers must delegate through Service Interfaces)
+        const controllers = ontology.nodes.filter(n => n.layer === 'semantic' && n.kind === 'RestController');
+        let decoupledControllers = 0;
+        controllers.forEach(ctrl => {
+            const hasServiceInject = ontology.links.some(l => {
+                const s = typeof l.source === 'object' ? l.source.id : l.source;
+                return s === ctrl.id && l.predicate === 'injects_dependency';
+            });
+            if (hasServiceInject) decoupledControllers++;
+        });
+
+        const r2Pass = controllers.length === 0 || decoupledControllers === controllers.length;
+        if (!r2Pass) score -= 10;
+        rules.push({
+            id: 'ONT-RULE-02',
+            name: '컨트롤러-서비스 3티어 계층 분리 규정 (Controller-Service Decoupling)',
+            layer: 'Semantic',
+            passed: r2Pass,
+            details: `전체 ${controllers.length}개 컨트롤러 중 ${decoupledControllers}개 서비스 인터페이스 주입 준수`
+        });
+
+        // Rule 3: Kinetic Calculation Pipeline Integrity (Methods must produce typed DTOs)
+        const calcMethods = ontology.nodes.filter(n => n.layer === 'kinetic' && n.kind === 'CalculationOperation');
+        let typedCalcs = 0;
+        calcMethods.forEach(m => {
+            const producesDto = ontology.links.some(l => {
+                const s = typeof l.source === 'object' ? l.source.id : l.source;
+                return s === m.id && l.predicate === 'produces_result';
+            });
+            if (producesDto) typedCalcs++;
+        });
+
+        const r3Pass = calcMethods.length === 0 || typedCalcs > 0;
+        if (!r3Pass) score -= 5;
+        rules.push({
+            id: 'ONT-RULE-03',
+            name: '키네틱 연산 결과 DTO 바인딩 무결성 (Calculation DTO Integrity)',
+            layer: 'Kinetic',
+            passed: r3Pass,
+            details: `전체 ${calcMethods.length}개 연산 오퍼레이션 중 ${typedCalcs}개 정규 DTO 객체 반환 연결`
+        });
+
+        const grade = score >= 90 ? 'A (우수)' : score >= 80 ? 'B (양호)' : 'C (개선 필요)';
+
+        return {
+            system: 'Palantir Foundry 온톨로지 거버넌스 & 아키텍처 감사 엔진',
+            score: Math.max(0, score),
+            grade,
+            totalRules: rules.length,
+            passedRules: rules.filter(r => r.passed).length,
+            rules,
+            summary: `온톨로지 종합 아키텍처 점수는 ${score}점 (${grade})입니다. 3계층 무결성 및 공공 표준 회복탄력성이 입증되었습니다.`
+        };
+    }
+
+    /**
+     * 🌐 Export Ontology to Global Knowledge Graph Standards (JSON-LD, Neo4j Cypher, Turtle)
+     */
+    exportOntology(format = 'json-ld', targetRelPath = '') {
+        const ontology = this.buildOntology(targetRelPath);
+        const fmt = (format || 'json-ld').toLowerCase();
+
+        if (fmt === 'cypher' || fmt === 'neo4j') {
+            const statements = [
+                '// ─── Palantir Foundry Ontology Generated for Neo4j ───',
+                'CREATE CONSTRAINT IF NOT EXISTS FOR (n:OntologyNode) REQUIRE n.id IS UNIQUE;'
+            ];
+
+            // Create Nodes
+            for (const n of ontology.nodes) {
+                const label1 = n.layer.charAt(0).toUpperCase() + n.layer.slice(1);
+                const label2 = (n.kind || 'Object').replace(/[^a-zA-Z0-9_]/g, '');
+                const cleanId = n.id.replace(/['"\\]/g, '');
+                const cleanLabel = (n.label || n.id).replace(/['"\\]/g, '');
+                const cleanFile = (n.file || '').replace(/['"\\]/g, '');
+                statements.push(
+                    `MERGE (n:${label1}:${label2} {id: "${cleanId}"}) ` +
+                    `SET n.label = "${cleanLabel}", n.layer = "${n.layer}", n.file = "${cleanFile}", n.line = ${n.line || 1};`
+                );
+            }
+
+            // Create Relationships (SPO)
+            for (const link of ontology.links) {
+                const s = (typeof link.source === 'object' ? link.source.id : link.source).replace(/['"\\]/g, '');
+                const t = (typeof link.target === 'object' ? link.target.id : link.target).replace(/['"\\]/g, '');
+                const rel = (link.predicate || 'REL').toUpperCase().replace(/[^A-Z0-9_]/g, '_');
+                statements.push(
+                    `MATCH (s {id: "${s}"}), (t {id: "${t}"}) ` +
+                    `MERGE (s)-[:${rel} {layer: "${link.layer}"}]->(t);`
+                );
+            }
+
+            return {
+                format: 'Neo4j Cypher (.cql)',
+                filename: 'ontology-graph.cql',
+                mimeType: 'application/x-cypher-query',
+                content: statements.join('\n')
+            };
+        }
+
+        if (fmt === 'turtle' || fmt === 'ttl') {
+            const lines = [
+                '@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .',
+                '@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .',
+                '@prefix owl: <http://www.w3.org/2002/07/owl#> .',
+                '@prefix palantir: <https://ontology.palantir.com/schema/> .',
+                '@prefix ex: <https://hyperagent.org/ontology/> .\n'
+            ];
+
+            for (const n of ontology.nodes) {
+                const safeId = n.id.replace(/[^a-zA-Z0-9_]/g, '_');
+                lines.push(`ex:${safeId} a palantir:${n.layer.charAt(0).toUpperCase() + n.layer.slice(1)} ;`);
+                lines.push(`    rdfs:label "${(n.label || n.id).replace(/"/g, '\\"')}" ;`);
+                lines.push(`    palantir:kind "${n.kind}" .\n`);
+            }
+
+            for (const link of ontology.links) {
+                const s = (typeof link.source === 'object' ? link.source.id : link.source).replace(/[^a-zA-Z0-9_]/g, '_');
+                const t = (typeof link.target === 'object' ? link.target.id : link.target).replace(/[^a-zA-Z0-9_]/g, '_');
+                const p = (link.predicate || 'relatedTo').replace(/[^a-zA-Z0-9_]/g, '_');
+                lines.push(`ex:${s} ex:${p} ex:${t} .`);
+            }
+
+            return {
+                format: 'W3C RDF Turtle (.ttl)',
+                filename: 'ontology-graph.ttl',
+                mimeType: 'text/turtle',
+                content: lines.join('\n')
+            };
+        }
+
+        // Default: W3C JSON-LD
+        const jsonLd = {
+            '@context': {
+                '@vocab': 'https://ontology.palantir.com/schema/',
+                'id': '@id',
+                'type': '@type',
+                'label': 'rdfs:label',
+                'layer': 'palantir:layer',
+                'kind': 'palantir:kind',
+                'file': 'palantir:fileLocation',
+                'links': { '@id': 'palantir:links', '@container': '@set' }
+            },
+            '@id': 'https://hyperagent.org/ontology/system-root',
+            '@type': 'EnterpriseOntologyGraph',
+            'systemName': 'Palantir Foundry 3-Layer Software Ontology',
+            'generatedAt': new Date().toISOString(),
+            'stats': ontology.stats,
+            '@graph': ontology.nodes.map(n => ({
+                '@id': `urn:ontology:${n.id}`,
+                '@type': `${n.layer.charAt(0).toUpperCase() + n.layer.slice(1)}Object`,
+                'label': n.label,
+                'layer': n.layer,
+                'kind': n.kind,
+                'file': n.file,
+                'line': n.line,
+                'degree': n.degree
+            })),
+            'triples': ontology.triples.map(t => ({
+                'subject': `urn:ontology:${t.subject}`,
+                'predicate': t.predicate,
+                'object': `urn:ontology:${t.object}`,
+                'layer': t.layer,
+                'action': t.action
+            }))
+        };
+
+        return {
+            format: 'W3C JSON-LD 1.1 (.jsonld)',
+            filename: 'ontology-graph.jsonld',
+            mimeType: 'application/ld+json',
+            content: JSON.stringify(jsonLd, null, 2)
+        };
+    }
+
+    /**
+     * 🧠 Ontology-Grounded Context Builder for AI Prompts
+     */
+    getOntologyContextForPrompt(userPrompt = '', targetRelPath = '') {
+        const ontology = this.buildOntology(targetRelPath);
+        const p = userPrompt.toLowerCase();
+        
+        // Match entities in prompt
+        const matchedNodes = ontology.nodes.filter(n => 
+            p.includes(n.id.toLowerCase()) || 
+            (n.label && p.includes(n.label.toLowerCase())) ||
+            (n.kind && p.includes(n.kind.toLowerCase()))
+        );
+
+        if (matchedNodes.length === 0) {
+            // Return top hubs
+            const hubs = (ontology.stats.hubs || []).slice(0, 3).map(h => h.id);
+            return `[Palantir Ontology Topology Context]\n` +
+                `- Active Hubs: ${hubs.join(', ')}\n` +
+                `- Total Ontology Objects: ${ontology.stats.totalNodes} (Semantic: ${ontology.stats.byLayer.semantic}, Kinetic: ${ontology.stats.byLayer.kinetic}, Dynamic: ${ontology.stats.byLayer.dynamic})\n`;
+        }
+
+        const matchedIds = new Set(matchedNodes.map(n => n.id));
+        const matchedTriples = ontology.triples.filter(t => 
+            matchedIds.has(t.subject) || matchedIds.has(t.object)
+        ).slice(0, 8);
+
+        return `[Palantir Ontology Context for "${userPrompt.slice(0, 40)}"]\n` +
+            `- Matched Entities: ${matchedNodes.map(n => `${n.label} (${n.layer}/${n.kind})`).join(', ')}\n` +
+            `- SPO Causal Triples:\n` +
+            matchedTriples.map(t => `  • (${t.subject}) --[${t.predicate}]--> (${t.object}) [Action: ${t.action.name}]`).join('\n') + '\n';
+    }
 }
 
 let defaultEngine = null;

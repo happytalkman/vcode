@@ -670,6 +670,7 @@
   <div class="nav-bar">
     <button class="nav-item active" data-tab="chat" onclick="switchTab('chat')">💻 AI 코딩</button>
     <button class="nav-item" data-tab="egov" onclick="switchTab('egov')">🏛️ 전자정부</button>
+    <button class="nav-item" data-tab="ontology" onclick="switchTab('ontology')" style="color:#c7d2fe;">🌐 온톨로지</button>
     <button class="nav-item" data-tab="services" onclick="switchTab('services')">⚡ 작업 서비스</button>
     <button class="nav-item" data-tab="timeline" onclick="switchTab('timeline')">⏪ 타임머신</button>
     <button class="nav-item" data-tab="settings" onclick="switchTab('settings')">⚙️ 엔진/MCP</button>
@@ -1025,6 +1026,112 @@
         </div>
 
         <div id="ontologyAnalysisResultBox" class="tool-result" style="display: none; max-height: 200px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================= -->
+  <!-- MENU: 🌐 팔란티어 파운드리 온톨로지 스튜디오 (Palantir Ontology Studio)    -->
+  <!-- ========================================================================= -->
+  <div id="tab-ontology" class="tab-pane">
+    <div class="scrollable-pane">
+      <!-- Header Banner Card -->
+      <div class="section-card" style="border-color: rgba(99, 102, 241, 0.55); background: linear-gradient(180deg, rgba(30, 27, 75, 0.4) 0%, rgba(17, 24, 39, 0.6) 100%);">
+        <div class="section-header">
+          <span class="section-title">🌐 Palantir Foundry 온톨로지 스튜디오 (3-Layer SPO)</span>
+          <span class="badge-tag" style="background: rgba(99, 102, 241, 0.25); color: #c7d2fe;">Ontology Digital Twin</span>
+        </div>
+        <div style="font-size: 12px; color: var(--text-sub); line-height: 1.6;">
+          소프트웨어를 단순 텍스트가 아닌 <strong>🟣 시멘틱(의미 모델)</strong> / <strong>🟢 키네틱(연산 파이프라인)</strong> / <strong>🟠 다이나믹(런타임 이벤트·액션)</strong> 3계층 온톨로지로 추상화하고, SPO 노드-엣지-액션 트리플 모델로 분석합니다.
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px;">
+          <div style="background: #1e1b4b; padding: 10px; border-radius: 6px; border: 1px solid #4338ca; text-align: center;">
+            <div style="font-size: 11px; color: #a5b4fc; font-weight: 700;">🟣 시멘틱 계층</div>
+            <div style="font-size: 18px; font-weight: 800; color: #fff; margin-top: 2px;">10+ <span style="font-size: 11px; font-weight: 400; color: #94a3b8;">개체</span></div>
+            <div style="font-size: 10px; color: #c7d2fe; margin-top: 2px;">Class/DTO/Table</div>
+          </div>
+          <div style="background: #064e3b; padding: 10px; border-radius: 6px; border: 1px solid #059669; text-align: center;">
+            <div style="font-size: 11px; color: #6ee7b7; font-weight: 700;">🟢 키네틱 계층</div>
+            <div style="font-size: 18px; font-weight: 800; color: #fff; margin-top: 2px;">36+ <span style="font-size: 11px; font-weight: 400; color: #94a3b8;">파이프라인</span></div>
+            <div style="font-size: 10px; color: #a7f3d0; margin-top: 2px;">Method/Math/Mapper</div>
+          </div>
+          <div style="background: #78350f; padding: 10px; border-radius: 6px; border: 1px solid #d97706; text-align: center;">
+            <div style="font-size: 11px; color: #fde68a; font-weight: 700;">🟠 다이나믹 계층</div>
+            <div style="font-size: 18px; font-weight: 800; color: #fff; margin-top: 2px;">8+ <span style="font-size: 11px; font-weight: 400; color: #94a3b8;">이벤트·액션</span></div>
+            <div style="font-size: 10px; color: #fef3c7; margin-top: 2px;">REST/CircuitBreaker</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Card 1: D3 Interactive Graph Viewer Launcher -->
+      <div class="feature-card" style="border-left: 3px solid #6366f1;">
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <span class="section-title">📊 D3.js 대화형 3계층 온톨로지 지식그래프</span>
+          <span class="badge-tag" style="background: rgba(99, 102, 241, 0.2); color: #a5b4fc;">D3.js v7 + Force</span>
+        </div>
+        <div style="font-size: 12px; color: var(--text-sub);">
+          브라우저 또는 IDE 전용 웹뷰에서 <strong>자유 물리 포스 시뮬레이션</strong> 및 <strong>3계층 수평 스윔레인(Swimlane) 뷰</strong>로 코드 구조를 실시간 탐색합니다.
+        </div>
+        <div style="display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap;">
+          <button class="btn" style="background: linear-gradient(135deg, #4338ca, #6366f1); color: #fff; font-weight: 700;" onclick="openOntologyViewer()">
+            🌐 D3 풀스크린 온톨로지 뷰어 열기
+          </button>
+          <button class="btn btn-secondary" onclick="triggerOpenBrowserUrl('http://localhost:8080/ontology')">
+            🚀 웹 브라우저에서 열기 (8080)
+          </button>
+        </div>
+      </div>
+
+      <!-- Card 2: Blast Radius (변경 파급도 분석) -->
+      <div class="feature-card" style="border-left: 3px solid #ef4444;">
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <span class="section-title">💥 온톨로지 변경 파급도(Blast Radius) 파동 분석기</span>
+          <span class="badge-tag" style="background: rgba(239, 68, 68, 0.2); color: #fca5a5;">BFS Causal Path</span>
+        </div>
+        <div style="font-size: 12px; color: var(--text-sub);">
+          특정 DTO 필드, 서비스 메서드, DB 테이블 수정 시 3계층 전체로 전파되는 영향 범위와 인과 경로를 분석합니다.
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 90px; gap: 8px; margin-top: 8px;">
+          <input type="text" id="blastRadiusTargetNode" value="CalculatorDto" placeholder="대상 노드명 (예: CalculatorDto)" />
+          <input type="number" id="blastRadiusMaxHops" value="3" title="최대 전파 홉수" />
+        </div>
+        <button class="btn" style="margin-top: 8px; background: #dc2626; color: #fff; font-weight: 700;" onclick="runBlastRadiusAnalysis()">
+          💥 변경 파급도(Blast Radius) 분석 실행
+        </button>
+        <div id="blastRadiusResultBox" class="tool-result" style="display: none; max-height: 200px;"></div>
+      </div>
+
+      <!-- Card 3: Architecture Governance Audit -->
+      <div class="feature-card" style="border-left: 3px solid #10b981;">
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <span class="section-title">🛡️ 온톨로지 거버넌스 & 전자정부 표준 규정 감사</span>
+          <span class="badge-tag" style="background: rgba(16, 185, 129, 0.2); color: #6ee7b7;">100/100 Grade A</span>
+        </div>
+        <div style="font-size: 12px; color: var(--text-sub);">
+          서킷브레이커 보호 규정, 3티어 계층 분리 규정, 키네틱 DTO 바인딩 무결성을 온톨로지 수준에서 정밀 검증합니다.
+        </div>
+        <button class="btn" style="margin-top: 8px; background: #059669; color: #fff; font-weight: 700;" onclick="runOntologyGovernanceAudit()">
+          🛡️ 온톨로지 거버넌스 감사 실행
+        </button>
+        <div id="ontologyGovResultBox" class="tool-result" style="display: none; max-height: 200px;"></div>
+      </div>
+
+      <!-- Card 4: W3C / Neo4j Exporter -->
+      <div class="feature-card" style="border-left: 3px solid #f59e0b;">
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <span class="section-title">💾 글로벌 표준 지식그래프 익스포터 (W3C / Neo4j)</span>
+          <span class="badge-tag" style="background: rgba(245, 158, 11, 0.2); color: #fde68a;">Interoperability</span>
+        </div>
+        <div style="font-size: 12px; color: var(--text-sub);">
+          소프트웨어 온톨로지를 W3C 표준 JSON-LD, RDF Turtle, Neo4j Cypher 스크립트 파일로 1초 만에 추출합니다.
+        </div>
+        <div style="display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap;">
+          <button class="btn btn-secondary" onclick="exportOntologyFormat('json-ld')">📄 JSON-LD (.jsonld)</button>
+          <button class="btn btn-secondary" onclick="exportOntologyFormat('cypher')">🗄️ Neo4j Cypher (.cql)</button>
+          <button class="btn btn-secondary" onclick="exportOntologyFormat('turtle')">🐢 W3C Turtle (.ttl)</button>
+        </div>
+        <div id="ontologyExportResultBox" class="tool-result" style="display: none; max-height: 200px;"></div>
       </div>
     </div>
   </div>
@@ -2406,6 +2513,20 @@
 
     function runOntologyAnalysis() {
       sendQuickPrompt('현재 워크스페이스의 소스코드를 팔란티어 파운드리 3계층(시멘틱·키네틱·다이나믹) 온톨로지 지식그래프로 분석하고 주요 SPO(Subject-Predicate-Object) 트리플과 핵심 액션을 정리해줘');
+    }
+
+    function runBlastRadiusAnalysis() {
+      const targetNode = (document.getElementById('blastRadiusTargetNode') && document.getElementById('blastRadiusTargetNode').value.trim()) || 'CalculatorDto';
+      const hops = Number((document.getElementById('blastRadiusMaxHops') && document.getElementById('blastRadiusMaxHops').value) || 3);
+      sendQuickPrompt(`온톨로지 노드 [${targetNode}] 수정 시 3계층 전체로 전파되는 변경 파급도(Blast Radius, 최대 ${hops}홉)를 분석해줘`);
+    }
+
+    function runOntologyGovernanceAudit() {
+      sendQuickPrompt('현재 온톨로지 지식그래프의 3계층 아키텍처 거버넌스 및 전자정부 표준 규정 적합도를 감사해줘');
+    }
+
+    function exportOntologyFormat(format) {
+      sendQuickPrompt(`온톨로지 지식그래프를 ${format.toUpperCase()} 글로벌 표준 포맷으로 익스포트해줘`);
     }
   </script>
 </body>

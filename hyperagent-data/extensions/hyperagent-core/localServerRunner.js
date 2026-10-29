@@ -179,6 +179,32 @@ class LocalServerRunner {
             return res.end(JSON.stringify(data, null, 2));
         }
 
+        if (url === '/api/v1/ontology/blast-radius') {
+            const parsedUrl = new URL(req.url, `http://${req.headers.host}`);
+            const node = parsedUrl.searchParams.get('node') || 'CalculatorDto';
+            const hops = Number(parsedUrl.searchParams.get('hops')) || 3;
+            const engine = getOntologyEngine(this.workspaceRoot);
+            const data = engine.calculateBlastRadius(node, hops, targetDir);
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            return res.end(JSON.stringify(data, null, 2));
+        }
+
+        if (url === '/api/v1/ontology/governance') {
+            const engine = getOntologyEngine(this.workspaceRoot);
+            const data = engine.auditOntologyGovernance(targetDir);
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            return res.end(JSON.stringify(data, null, 2));
+        }
+
+        if (url === '/api/v1/ontology/export') {
+            const parsedUrl = new URL(req.url, `http://${req.headers.host}`);
+            const format = parsedUrl.searchParams.get('format') || 'json-ld';
+            const engine = getOntologyEngine(this.workspaceRoot);
+            const data = engine.exportOntology(format, targetDir);
+            res.writeHead(200, { 'Content-Type': `${data.mimeType}; charset=utf-8` });
+            return res.end(data.content);
+        }
+
         // 2. Swagger OpenAPI 3.0 Documentation Page
         if (url === '/swagger-ui.html' || url === '/swagger') {
             res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });

@@ -9,7 +9,7 @@
 [![Vercel agent-browser](https://img.shields.io/badge/Browser%20AI-Vercel%20agent--browser%20통합-f43f5e)](https://github.com/vercel-labs/agent-browser)
 [![Palantir 온톨로지](https://img.shields.io/badge/Ontology-Palantir%20Foundry%203계층%20SPO%20지식그래프%20(D3.js)-6366f1)](#-67-palantir-foundry-3계층-온톨로지-지식그래프-d3js-spo-분석기)
 [![로컬 서버 러너](https://img.shields.io/badge/실행시켜줘-즉시%20포트%208080%20웹%20실행-06b6d4)](#-66-즉시-로컬-서버-러너-및-실시간-웹-프리뷰-실행시켜줘)
-[![자율 도구](https://img.shields.io/badge/자율%20도구-36종%20도구%20%2B%20eGovFrame%20253%20컴포넌트-f59e0b)](#4-36종-자율-에이전트-도구--전자정부egovframe-전용-도구)
+[![자율 도구](https://img.shields.io/badge/자율%20도구-38종%20도구%20%2B%20eGovFrame%20253%20컴포넌트-f59e0b)](#4-38종-자율-에이전트-도구--전자정부egovframe-전용-도구)
 [![테스트](https://img.shields.io/badge/통합%20테스트-18%2F18%20스위트%20통과%20(100%25)-22c55e)](#-통합-검증-테스트-스위트-1818-전수-통과)
 
 📄 **상세 제품 요구사항 정의서 (PRD v2.5)**: [PRD.md](./PRD.md)  
@@ -388,6 +388,13 @@ node bin/hyperagent-cli.js --serve 8080
 
 # 14. [신규] 팔란티어 파운드리 3계층 온톨로지 & SPO 지식그래프 분석
 node bin/hyperagent-cli.js --ontology egov-msa-generated/calculator-service
+
+# 15. [신규] 온톨로지 변경 파급도(Blast Radius) 파동 분석 (BFS 인과 경로 추적)
+node bin/hyperagent-cli.js --ontology-blast CalculatorDto 3
+
+# 16. [신규] W3C JSON-LD / Neo4j Cypher 글로벌 표준 온톨로지 익스포트
+node bin/hyperagent-cli.js --ontology-export cypher ontology-graph.cql
+node bin/hyperagent-cli.js --ontology-export json-ld ontology-graph.jsonld
 ```
 
 ---

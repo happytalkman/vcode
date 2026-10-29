@@ -510,9 +510,15 @@ node bin/hyperagent-cli.js --code-graph hyperagent-data/extensions/hyperagent-co
    - D3 forceSimulation 기반 물리 엔진 및 3계층 스윔레인(Swimlane) 뷰 모드 지원.
    - 노드 및 엣지 클릭 시 SPO 사이드 시트에서 원본 코드, 라인 번호, Palantir Action 시뮬레이션 실행.
    - `GET /ontology` 및 `GET /api/v1/ontology` 로컬 서버 및 VS Code 패널 연동.
-4. **자율 도구 및 통합 테스트 100% 검증**:
-   - 신규 자율 도구: `analyze_ontology_graph` (**총 36종 자율 도구 체계 완성**).
-   - `test-hyperagent-full.cjs`: **18/18 통합 테스트 스위트 전수 통과 (100% 무결성 검증, 14.6초)**.
+4. **온톨로지 변경 파급도(Blast Radius) 파동 분석기 (`calculateBlastRadius`)**:
+   - 특정 DTO 필드, 서비스 메서드, DB 컬럼 수정 시 3계층 전체로 전파되는 영향 범위와 인과 경로(BFS) 분석 및 심각도(CRITICAL / HIGH / MEDIUM / LOW) 산출.
+5. **온톨로지 거버넌스 & 전자정부 공공 표준 룰엔진 (`auditOntologyGovernance`)**:
+   - 회복탄력성 서킷브레이커 보호 규정(Rule 1), 컨트롤러-서비스 3티어 계층 분리 규정(Rule 2), 키네틱 연산 DTO 무결성(Rule 3)을 감사하여 종합 아키텍처 점수(100/100점 Grade A) 산출.
+6. **글로벌 표준 지식그래프 익스포터 (`exportOntology`)**:
+   - W3C JSON-LD 1.1 (`.jsonld`), Neo4j Cypher 스크립트 (`.cql`), W3C RDF Turtle (`.ttl`) 1초 원클릭 추출.
+7. **38종 자율 에이전트 도구 완성 및 18/18 통합 테스트 스위트 전수 통과**:
+   - 신규 자율 도구: `analyze_ontology_graph`, `analyze_ontology_blast_radius`, `export_ontology_graph` (**총 38종 자율 도구 체계 완성**).
+   - `test-hyperagent-full.cjs`: **18/18 통합 테스트 스위트 전수 통과 (100% 무결성 검증, 100% Pass)**.
 
 
 
