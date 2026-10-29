@@ -1,0 +1,13 @@
+{
+  "id": "egov-kpaas-k8s-devops",
+  "title": "🚢 공공 클라우드 K-PaaS (Kubernetes/Docker) 컨테이너 & HPA 배포 파이프라인",
+  "category": "eGovFrame Cloud MSA",
+  "description": "행정안전부·NIA 공공 클라우드(K-PaaS) 호환 Non-root 멀티스테이지 Dockerfile, Kubernetes Deployment/Service/HPA 오토스케일링, Spring Cloud Gateway 라우팅 구성을 생성 및 점검합니다.",
+  "steps": [
+    {
+      "name": "K-PaaS 표준 마이크로서비스 및 K8s 매니페스트 생성",
+      "action": "ai_prompt",
+      "prompt": "@msa egov_scaffold_msa 도구를 사용하여 CitizenPortal(대민민원포털서비스, 포트 8082)의 K-PaaS Kubernetes Deployment, HPA, Dockerfile, docker-compose.msa.yml을 생성하고 클라우드 배포 구성을 설명해줘."
+    }
+  ]
+}

@@ -728,6 +728,8 @@
     <div class="composer-dock">
       <div class="context-pills-bar">
         <span class="ctx-pill" style="border-color:rgba(16,185,129,0.5);color:#34d399;" onclick="insertMention('@egov ')" title="전자정부 표준프레임워크 4.x 및 253개 공통컴포넌트 컨텍스트 첨부">+ 🏛️ 전자정부(@egov)</span>
+        <span class="ctx-pill" style="border-color:rgba(56,189,248,0.5);color:#38bdf8;" onclick="insertMention('@msa ')" title="전자정부 클라우드 네이티브 MSA & K-PaaS 컨텍스트 첨부">+ ☁️ 클라우드MSA(@msa)</span>
+        <span class="ctx-pill" style="border-color:rgba(168,85,247,0.5);color:#c084fc;" onclick="insertMention('@graph ')" title="AST/Repo-Map 코드 의존성 그래프 첨부">+ 🕸️ 코드그래프(@graph)</span>
         <span class="ctx-pill" onclick="insertMention('@editor ')" title="현재 열린 에디터 코드 첨부">+ 📄 현재파일(@editor)</span>
         <span class="ctx-pill" onclick="insertMention('@problems ')" title="현재 에러/경고 목록 첨부">+ 🩺 에러목록(@problems)</span>
         <span class="ctx-pill" onclick="insertMention('@git ')" title="Git 변경 상태 첨부">+ 🌿 Git상태(@git)</span>
@@ -801,6 +803,46 @@
         </button>
 
         <div id="egovCrudResultBox" class="tool-result" style="display: none; max-height: 180px;"></div>
+      </div>
+
+      <!-- 1.5. Cloud-Native eGovFrame 4.x MSA 14-File Generator & Monolith-to-MSA Architect -->
+      <div class="section-card" style="border-color: rgba(56, 189, 248, 0.55); background: linear-gradient(180deg, rgba(14, 165, 233, 0.08), rgba(15, 23, 42, 0.95));">
+        <div class="section-header">
+          <span class="section-title">☁️ 전자정부 클라우드 네이티브 MSA 14종 & K-PaaS 스튜디오</span>
+          <span class="badge-tag" style="background:rgba(56,189,248,0.22);color:#38bdf8;">Spring Cloud · K-PaaS</span>
+        </div>
+        <div style="font-size: 12px; color: var(--text-sub);">
+          <strong>Spring Boot 3 · Spring Cloud Gateway · Eureka · OpenFeign · Resilience4j CircuitBreaker · Kafka Saga · Multi-stage Dockerfile · K-PaaS/K8s HPA · OpenAPI 3.0</strong> 풀스택 MSA 14개 파일을 원클릭 생성하거나, 기존 모놀리식 소스를 MSA Bounded Context로 분리 설계합니다.
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr 90px; gap: 8px; margin-top: 4px;">
+          <div class="form-group">
+            <label class="form-label">MSA 도메인명 (PascalCase)</label>
+            <input type="text" id="egovMsaDomain" value="WelfareOrder" placeholder="예: WelfareOrder, Citizen" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">한글 마이크로서비스명</label>
+            <input type="text" id="egovMsaTitle" value="대민복지바우처신청" placeholder="예: 대민복지바우처신청" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">서비스 포트</label>
+            <input type="text" id="egovMsaPort" value="8081" placeholder="8081" />
+          </div>
+        </div>
+
+        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+          <button class="btn" style="flex: 1.4; background: #0ea5e9; color: #082f49;" onclick="triggerEgovMsaScaffold()">
+            ☁️ 클라우드 MSA + K-PaaS 14종 즉시 생성
+          </button>
+          <button class="btn btn-secondary" style="flex: 1;" onclick="triggerEgovMsaAnalyze()">
+            🔄 모놀리식 → MSA 전환 설계도
+          </button>
+          <button class="btn btn-secondary" style="padding: 6px 10px;" onclick="triggerCodeGraphAnalyze()" title="AST/Repo-Map 의존성 그래프 추출">
+            🕸️ 코드그래프
+          </button>
+        </div>
+
+        <div id="egovMsaResultBox" class="tool-result" style="display: none; max-height: 240px;"></div>
       </div>
 
       <!-- 2. 253 Common Components Live Search & Project Importer -->
@@ -1181,6 +1223,66 @@
                 검사 파일: ${r.scannedFiles}개 | CRITICAL: ${r.summary.critical}건 | WARNING: ${r.summary.warning}건 | 권고: ${r.summary.recommendation}건
               </div>
               ${findingsHtml || '<div style="color:#34d399;margin-top:6px;">✅ 발견된 시큐어코딩 취약점 또는 표준 위반 사항이 없습니다!</div>'}
+            `;
+          }
+          break;
+        }
+
+        case 'egovMsaScaffolded': {
+          const box = document.getElementById('egovMsaResultBox');
+          if (box && msg.result) {
+            box.style.display = 'block';
+            const r = msg.result;
+            const filesHtml = (r.generatedFiles || []).map(f =>
+              `<div style="display:flex;justify-content:space-between;align-items:center;margin:3px 0;">
+                 <span>☁️ ${escapeHtml(f)}</span>
+                 <button class="code-action-btn" onclick="openWorkspaceFile('${escapeHtml(f)}')">📂 열기</button>
+               </div>`
+            ).join('');
+            box.innerHTML = `
+              <div style="font-weight:800;color:#38bdf8;margin-bottom:6px;">
+                ☁️ [${escapeHtml(r.koreanTitle)} (${escapeHtml(r.serviceId)}:${r.servicePort})] 클라우드 MSA + K-PaaS ${r.generatedCount}종 생성 완료!
+              </div>
+              <div style="color:#94a3b8;font-size:11px;margin-bottom:6px;">${escapeHtml((r.architecture || []).join(' · '))}</div>
+              ${filesHtml}
+            `;
+          }
+          break;
+        }
+
+        case 'egovMsaAnalyzed': {
+          const box = document.getElementById('egovMsaResultBox');
+          if (box && msg.result) {
+            box.style.display = 'block';
+            const r = msg.result;
+            const ctxHtml = (r.boundedContexts || []).map(c =>
+              `<div style="margin:3px 0;">• <strong style="color:#38bdf8;">${escapeHtml(c.serviceId)}</strong> (포트 ${c.recommendedPort}) — 테이블: ${escapeHtml(c.tables.join(', ') || '독립')} | 패턴: ${escapeHtml(c.pattern)}</div>`
+            ).join('');
+            box.innerHTML = `
+              <div style="font-weight:800;color:#34d399;margin-bottom:5px;">
+                🔄 모놀리식 → 전자정부 클라우드 MSA 도메인 분리 리포트 (Java ${r.totalJavaFiles}개 / XML ${r.totalXmlFiles}개)
+              </div>
+              ${ctxHtml}
+              <pre style="margin-top:6px;background:#020617;padding:6px;border-radius:6px;color:#a5b4fc;overflow-x:auto;">${escapeHtml(r.mermaidDiagram || '')}</pre>
+            `;
+          }
+          break;
+        }
+
+        case 'codeGraphAnalyzed': {
+          const box = document.getElementById('egovMsaResultBox');
+          if (box && msg.result) {
+            box.style.display = 'block';
+            const r = msg.result;
+            const hubsHtml = (r.hubs || []).slice(0, 6).map(h =>
+              `<div>• <strong style="color:#c084fc;">${escapeHtml(h.id)}</strong> (${escapeHtml(h.kind)}) — 연결도 ${h.degree} (${escapeHtml(h.file)})</div>`
+            ).join('');
+            box.innerHTML = `
+              <div style="font-weight:800;color:#c084fc;margin-bottom:5px;">
+                🕸️ AST / Repo-Map 코드 의존성 그래프 (노드 ${r.totalNodes}개 · 엣지 ${r.totalEdges}개)
+              </div>
+              ${hubsHtml}
+              <pre style="margin-top:6px;background:#020617;padding:6px;border-radius:6px;color:#e9d5ff;overflow-x:auto;">${escapeHtml(r.mermaidGraph || '')}</pre>
             `;
           }
           break;
@@ -1752,6 +1854,27 @@
     function runEgovSecurityAudit() {
       const targetPath = (document.getElementById('egovAuditPath') && document.getElementById('egovAuditPath').value.trim()) || '';
       vscode.postMessage({ type: 'egovRunAudit', targetPath });
+    }
+
+    function triggerEgovMsaScaffold() {
+      const domainName = (document.getElementById('egovMsaDomain') && document.getElementById('egovMsaDomain').value.trim()) || 'WelfareOrder';
+      const koreanTitle = (document.getElementById('egovMsaTitle') && document.getElementById('egovMsaTitle').value.trim()) || '대민복지바우처신청';
+      const servicePort = Number((document.getElementById('egovMsaPort') && document.getElementById('egovMsaPort').value.trim()) || 8081) || 8081;
+      const columns = (document.getElementById('egovColumns') && document.getElementById('egovColumns').value.trim()) || '';
+      vscode.postMessage({
+        type: 'egovScaffoldMsa',
+        options: { domainName, koreanTitle, servicePort, columns }
+      });
+    }
+
+    function triggerEgovMsaAnalyze() {
+      const targetPath = (document.getElementById('egovAuditPath') && document.getElementById('egovAuditPath').value.trim()) || '';
+      vscode.postMessage({ type: 'egovAnalyzeMsa', targetPath });
+    }
+
+    function triggerCodeGraphAnalyze() {
+      const targetPath = (document.getElementById('egovAuditPath') && document.getElementById('egovAuditPath').value.trim()) || '.';
+      vscode.postMessage({ type: 'analyzeCodeGraph', targetPath });
     }
 
     function renderEgovComponents(payload) {

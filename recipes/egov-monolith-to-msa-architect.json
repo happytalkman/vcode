@@ -1,0 +1,18 @@
+{
+  "id": "egov-monolith-to-msa-architect",
+  "title": "🔄 모놀리식 전자정부 → 클라우드 MSA 도메인 분리(Strangler-Fig) 아키텍트",
+  "category": "eGovFrame Cloud MSA",
+  "description": "기존 모놀리식 전자정부/Java 소스와 MyBatis SQL의 테이블 결합도를 분석하여 Bounded Context 후보, Feign/Kafka 분리 전략, Mermaid MSA 다이어그램을 도출합니다.",
+  "steps": [
+    {
+      "name": "모놀리식 Bounded Context 및 테이블 결합도 정적 분석",
+      "action": "ai_prompt",
+      "prompt": "@msa egov_monolith_to_msa 도구를 실행하여 현재 프로젝트의 모놀리식 도메인 경계와 DB 테이블 결합도를 진단하고 Strangler-Fig MSA 전환 로드맵을 제시해줘."
+    },
+    {
+      "name": "AST / Repo-Map 코드 의존성 그래프 추출",
+      "action": "ai_prompt",
+      "prompt": "@graph analyze_code_graph 도구를 실행하여 핵심 허브 클래스와 모듈 간 의존성 그래프를 Mermaid 다이어그램으로 시각화해줘."
+    }
+  ]
+}

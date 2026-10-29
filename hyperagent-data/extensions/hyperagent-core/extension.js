@@ -391,6 +391,43 @@ class HyperAgentChatViewProvider {
 					break;
 				}
 
+				case 'egovScaffoldMsa': {
+					if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
+					try {
+						const res = agentInstance.egovEngine.scaffoldMsaService(data.options || {});
+						webviewView.webview.postMessage({ type: 'egovMsaScaffolded', result: res });
+						webviewView.webview.postMessage({ type: 'checkpointsLoaded', checkpoints: shadowGit.getHistory(rootPath) });
+						vscode.window.showInformationMessage(`☁️ [전자정부 클라우드 MSA] ${res.koreanTitle} (${res.serviceId}) 14종 MSA & K-PaaS 파일 생성 완료!`);
+						const apiCtrlRel = res.generatedFiles.find(f => f.endsWith('ApiController.java')) || res.generatedFiles[0];
+						if (apiCtrlRel) {
+							const abs = path.resolve(rootPath, apiCtrlRel);
+							if (fs.existsSync(abs)) {
+								const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(abs));
+								await vscode.window.showTextDocument(doc, { preview: false });
+							}
+						}
+					} catch (err) {
+						vscode.window.showErrorMessage(`전자정부 클라우드 MSA 생성 실패: ${err.message}`);
+					}
+					break;
+				}
+
+				case 'egovAnalyzeMsa': {
+					if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
+					const res = agentInstance.egovEngine.analyzeMonolithToMsa(data.targetPath || '');
+					webviewView.webview.postMessage({ type: 'egovMsaAnalyzed', result: res });
+					vscode.window.showInformationMessage(`🔄 모놀리식 → 전자정부 클라우드 MSA 분리 설계 완료: Bounded Context ${res.boundedContexts.length}개 도출`);
+					break;
+				}
+
+				case 'analyzeCodeGraph': {
+					if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
+					const res = agentInstance.egovEngine.analyzeCodeGraph(data.targetPath || '.');
+					webviewView.webview.postMessage({ type: 'codeGraphAnalyzed', result: res });
+					vscode.window.showInformationMessage(`🧠 AST/Repo-Map 의존성 그래프 추출 완료: 노드 ${res.totalNodes}개, 엣지 ${res.totalEdges}개`);
+					break;
+				}
+
 				case 'runPrompt': {
 					try {
 						const finalResult = await agentInstance.runUserMessage(data.prompt, {

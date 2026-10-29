@@ -277,15 +277,48 @@ node test-hyperagent-full.cjs
 ```
 
 - **[Suite 1]** 터미널 샌드박스 위험 명령어 차단 & 워크스페이스 경로 탈출 차단 (`PASS`)
-- **[Suite 2]** Goose 16대 내장 레시피(범용 10종 + 전자정부 6종) & 레시피 빌더 영속성 (`PASS`)
+- **[Suite 2]** Goose 19대 내장 레시피(범용 10종 + 전자정부 6종 + 클라우드 MSA 3종) & 레시피 빌더 영속성 (`PASS`)
 - **[Suite 3]** MCP Hub 실제 JSON-RPC 2.0 `stdio` 클라이언트 & 영구 지식 그래프 (`PASS`)
-- **[Suite 4]** 자율 에이전트 코어 (17종 도구 등록, Fuzzy Edit, Multi-Edit, Grep, LSP 자가 치유) (`PASS`)
+- **[Suite 4]** 자율 에이전트 코어 (20종 도구 등록, Fuzzy Edit, Multi-Edit, Grep, LSP 자가 치유) (`PASS`)
 - **[Suite 5]** Plan / Act 듀얼 모드 프롬프트 및 쓰기 잠금 검증 (`PASS`)
 - **[Suite 6]** 하이브리드 Shadow Git 사전 캡처, 인덱스 영속성, Diff 비교, 1초 롤백 (`PASS`)
 - **[Suite 7]** Zed Multi-Buffer 다중 파일 가상 캔버스 합성 (`PASS`)
 - **[Suite 8]** 멀티 에이전트 스웜(`delegate_subagent`), `@Mentions`, Next-Edit Prediction (`PASS`)
-- **[Suite 9]** 7대 프로바이더 LLM 라우터 & Zero-Key 클라우드 LLM 자율 코딩 실행 검증 (`PASS`)
+- **[Suite 9]** 7대 프로바이더 LLM 라우터 & Zero-Key 클라우드/하이브리드 자율 코딩 실행 검증 (`PASS`)
 - **[Suite 10]** **전자정부 표준프레임워크(eGovFrame 4.x) 엔진 (253개 공통컴포넌트 검색, 표준 CRUD 9종 풀스택 생성, 행안부 시큐어코딩 100/100 감사, 실제 컴포넌트 소스 이식) 검증 (`PASS`)**
+- **[Suite 11]** **☁️ 클라우드 네이티브 전자정부 4.x MSA 14종 생성기(`egov_scaffold_msa`), 모놀리식→MSA Strangler-Fig 분리 아키텍트(`egov_monolith_to_msa`), AST/Repo-Map 코드 의존성 그래프(`analyze_code_graph`) 검증 (`PASS`)**
+
+---
+
+## ☁️ 6.5 [신규 고도화] 클라우드 네이티브 전자정부 4.x MSA & K-PaaS 코딩 에이전트 및 GitHub 상위 랭킹 전략
+
+### 🏆 글로벌 GitHub AI 코딩 에이전트 상위 랭킹 진입을 위한 5대 업계 선도 아키텍처
+1. **🕸️ AST / Repo-Map 코드 의존성 그래프 (`analyze_code_graph`, `@graph`)**:
+   - 단순 키워드 검색을 넘어 Java `@Resource`/`@Autowired` DI 주입 관계와 JS/TS `require` 참조 엣지를 정적 분석하여 핵심 허브 클래스와 Mermaid 의존성 다이어그램(`flowchart LR`)을 생성합니다.
+2. **☁️ 전자정부 4.x 클라우드 네이티브 MSA & K-PaaS 14종 풀스택 생성기 (`egov_scaffold_msa`, `@msa`)**:
+   - **Spring Boot 3 + Spring Cloud Gateway + Netflix Eureka + OpenFeign + Resilience4j `@CircuitBreaker` + Apache Kafka Saga(`EventPublisher`) + Multi-stage Non-root `Dockerfile` + K-PaaS `Kubernetes Deployment & HPA` + `docker-compose.msa.yml` + `OpenAPI 3.0`** 14개 파일을 단 1초 만에 생성하며, 행정안전부 시큐어코딩 감사를 **100/100점(Grade A)**으로 통과합니다.
+3. **🔄 모놀리식 → 클라우드 MSA 도메인 분리 아키텍트 (`egov_monolith_to_msa`)**:
+   - 기존 모놀리식 전자정부 Java/MyBatis SQL XML 소스의 테이블 참조(`FROM`, `JOIN`, `INTO`)를 분석하여 **DDD Bounded Context 후보, 공유 DB 결합 해소 전략(Feign API / Kafka CQRS Saga), 4단계 Strangler-Fig 전환 로드맵 및 Mermaid MSA 아키텍처 다이어그램**을 도출합니다.
+4. **🛡️ 하이브리드 폐쇄망(Air-Gapped) 무중단 자율 코딩 폴백 엔진**:
+   - 외부 클라우드 LLM이 일시적 Rate-Limit(429/503) 상태이거나 공공기관 폐쇄망 환경일 때 내장 하이브리드 자율 엔진(`_executeLocalAutonomousFallback`)이 즉시 개입하여 중단 없이 도구를 실행합니다.
+5. **📜 클라우드 MSA 전용 원클릭 레시피 3종 추가 (총 19종 레시피)**:
+   - `egov-cloud-msa-scaffold` (전자정부 클라우드 MSA 14종 생성 + 보안 감사)
+   - `egov-monolith-to-msa-architect` (모놀리식 → MSA 도메인 분리 + AST 코드 그래프)
+   - `egov-kpaas-k8s-devops` (공공 클라우드 K-PaaS Kubernetes/Docker 컨테이너 & HPA 파이프라인)
+
+### 🚀 클라우드 MSA 14종 생성기 3초 실행 방법
+- **GUI 스튜디오 (`🏛️ 전자정부` 탭)**:
+  1. 좌측 **`🏛️ 전자정부`** 탭 클릭 → 두 번째 카드 **`[☁️ 전자정부 클라우드 네이티브 MSA 14종 & K-PaaS 스튜디오]`** 확인
+  2. 도메인명(`WelfareOrder`), 한글 서비스명(`대민복지바우처신청`), 포트(`8081`) 확인 후 **`[☁️ 클라우드 MSA + K-PaaS 14종 즉시 생성]`** 클릭!
+  3. **`[🔄 모놀리식 → MSA 전환 설계도]`** 및 **`[🕸️ 코드그래프]`** 버튼으로 아키텍처 다이어그램을 즉시 확인하세요.
+- **터미널 CLI 명령어**:
+```bash
+# 클라우드 네이티브 전자정부 MSA + K-PaaS 14종 즉시 생성
+node -e "const { EgovEngine } = require('./hyperagent-data/extensions/hyperagent-core/egovEngine'); const egov = new EgovEngine(process.cwd()); console.log(egov.scaffoldMsaService({ domainName: 'WelfareOrder', koreanTitle: '대민복지바우처신청', subPackage: 'welfare', servicePort: 8081 }));"
+
+# 모놀리식 → 클라우드 MSA 도메인 분리(Bounded Context) 설계도 및 Mermaid 추출
+node -e "const { EgovEngine } = require('./hyperagent-data/extensions/hyperagent-core/egovEngine'); const egov = new EgovEngine(process.cwd()); console.log(egov.analyzeMonolithToMsa(''));"
+```
 
 ---
 
@@ -293,13 +326,16 @@ node test-hyperagent-full.cjs
 
 ```text
 vcode/
-├── PRD.md                                  # 상세 제품 요구사항 정의서 및 전자정부 완벽 활용 매뉴얼 (PRD v2.0)
-├── README.md                               # 메인 프로젝트 문서 및 전자정부 6대 활용 가이드 (본 문서)
+├── PRD.md                                  # 상세 제품 요구사항 정의서 및 전자정부·클라우드 MSA 완벽 매뉴얼 (PRD v2.0)
+├── README.md                               # 메인 프로젝트 문서 및 전자정부·클라우드 MSA 활용 가이드 (본 문서)
 ├── HYPERAGENT_README.md                    # 하이퍼에이전트 기술 아키텍처 및 상세 가이드
 ├── Launch-HyperAgent-IDE.bat               # 데스크톱 IDE 원클릭 런처
 ├── launch-ide.bat                          # 코어 실행 배치 스크립트
-├── test-hyperagent-full.cjs                # 10대 핵심 서브시스템(전자정부 포함) End-to-End 검증 스위트
-├── recipes/                                # 16종 자동화 레시피 (범용 10종 + 전자정부 전용 6종)
+├── test-hyperagent-full.cjs                # 11대 핵심 서브시스템(전자정부 CRUD + 클라우드 MSA + 코드그래프 포함) 검증 스위트
+├── recipes/                                # 19종 자동화 레시피 (범용 10종 + 전자정부 6종 + 클라우드 MSA 3종)
+│   ├── egov-cloud-msa-scaffold.json        # ☁️ 전자정부 4.x 클라우드 네이티브 MSA 14종 생성 레시피
+│   ├── egov-monolith-to-msa-architect.json # 🔄 모놀리식 전자정부 → 클라우드 MSA 도메인 분리 레시피
+│   ├── egov-kpaas-k8s-devops.json          # 🚢 공공 클라우드 K-PaaS (Kubernetes/Docker/HPA) 배포 레시피
 │   ├── egov-crud-scaffold.json             # 🏛️ 전자정부 표준 풀스택 CRUD 9종 자동 생성 레시피
 │   ├── egov-common-component-integrate.json# 📦 전자정부 253개 공통컴포넌트 검색/이식 레시피
 │   ├── egov-mois-security-audit.json       # 🛡️ 행안부 시큐어코딩 47개 항목 & 표준 감사 레시피
@@ -310,16 +346,16 @@ vcode/
     └── extensions/
         └── hyperagent-core/                # HyperAgent Core VS Code 익스텐션
             ├── package.json                # 매니페스트, 명령, 단축키, 설정 스키마
-            ├── extension.js                # IDE 호스트 컨트롤러, LSP 진단, 전자정부 브릿지
-            ├── agentCore.js                # 7-프로바이더 LLM 라우터, Auto-Failover, 17종 자율 도구
-            ├── egovEngine.js               # 🏛️ 전자정부 4.x 코어 엔진 (253 인덱서, CRUD 9종 생성, 이식, 보안감사)
+            ├── extension.js                # IDE 호스트 컨트롤러, LSP 진단, 전자정부·MSA 브릿지
+            ├── agentCore.js                # 7-프로바이더 LLM 라우터, 하이브리드 자율 폴백, 20종 자율 도구
+            ├── egovEngine.js               # 🏛️ 전자정부 4.x & ☁️ 클라우드 MSA 코어 엔진 (253 인덱서, CRUD 9종, MSA 14종, 코드그래프)
             ├── egovCatalogIndex.json       # 📦 253개 공통컴포넌트(175 패키지/1,280 SQL) 전체 카탈로그 인덱스
             ├── inlineCompletionProvider.js # 0ms LRU 캐시 FIM 고스트 텍스트 & Next-Edit Prediction
             ├── shadowGit.js                # 하이브리드 타임머신 스냅샷, Diff 비교, 롤백 엔진
             ├── mcpHub.js                   # 실제 JSON-RPC 2.0 stdio 클라이언트 & 영구 지식 그래프
-            ├── recipeEngine.js             # 16대 엔터프라이즈/전자정부 Goose 레시피 실행기 & 빌더
+            ├── recipeEngine.js             # 19대 엔터프라이즈/전자정부/MSA Goose 레시피 실행기 & 빌더
             ├── multiBufferEngine.js        # Zed 스타일 다중 파일 가상 캔버스
             ├── terminalSandbox.js          # 경로 탈출 방지 및 파괴적 쉘 명령 차단 샌드박스
             └── webview/
-                └── index.html              # 고가독성 5대 메뉴(💻AI코딩 | 🏛️전자정부 | ⚡서비스 | ⏪타임머신 | ⚙️엔진) UI
+                └── index.html              # 고가독성 5대 메뉴(💻AI코딩 | 🏛️전자정부·MSA | ⚡서비스 | ⏪타임머신 | ⚙️엔진) UI
 ```

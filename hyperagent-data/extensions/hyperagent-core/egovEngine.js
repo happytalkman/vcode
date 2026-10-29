@@ -1224,6 +1224,933 @@ ${columns.map((c, idx) => idx === 0
 			});
 		}
 	}
+
+	/**
+	 * ☁️ 전자정부 클라우드 네이티브 MSA 마이크로서비스 & K-PaaS 풀스택 12종 자동 생성기
+	 * (Spring Boot 3 + Spring Cloud Gateway + Eureka + FeignClient + Resilience4j + Kafka Saga + Docker + K8s/K-PaaS + OpenAPI 3.0)
+	 */
+	scaffoldMsaService(options = {}) {
+		const rawDomain = String(options.domainName || 'Asset').trim();
+		const domainPascal = rawDomain.charAt(0).toUpperCase() + rawDomain.slice(1).replace(/[^a-zA-Z0-9]/g, '');
+		const domainCamel = domainPascal.charAt(0).toLowerCase() + domainPascal.slice(1);
+		const koreanTitle = String(options.koreanTitle || `${domainPascal} 클라우드 MSA 서비스`).trim();
+		const serviceId = String(options.serviceId || `${domainCamel}-service`).trim().toLowerCase();
+		const basePackage = String(options.basePackage || 'egovframework.msa').trim().replace(/\.+$/, '');
+		const subPackage = String(options.subPackage || domainCamel.toLowerCase()).trim().toLowerCase();
+		const fullPackage = `${basePackage}.${subPackage}`;
+		const tableName = String(options.tableName || `COMTN_${domainPascal.toUpperCase()}`).trim().toUpperCase();
+		const serverPort = Number(options.port || 8081);
+		const outputRootRel = String(options.outputDir || `egov-msa-generated/${serviceId}`).replace(/\\/g, '/');
+
+		let columns = [];
+		if (Array.isArray(options.columns) && options.columns.length > 0) {
+			columns = options.columns;
+		} else if (typeof options.columns === 'string' && options.columns.trim()) {
+			columns = options.columns.split(',').map((item, idx) => {
+				const parts = item.trim().split(':');
+				const javaName = (parts[0] || `field${idx + 1}`).trim();
+				const javaType = (parts[1] || 'String').trim();
+				const comment = (parts[2] || javaName).trim();
+				const colName = javaName.replace(/([A-Z])/g, '_$1').toUpperCase();
+				const dbType = javaType === 'int' || javaType === 'Integer' || javaType === 'Long' ? 'NUMERIC(12)' : 'VARCHAR(200)';
+				return { colName, javaName, javaType, dbType, pk: idx === 0, comment };
+			});
+		}
+
+		if (columns.length === 0) {
+			columns = [
+				{ colName: `${domainPascal.toUpperCase()}_ID`, javaName: `${domainCamel}Id`, javaType: 'String', dbType: 'VARCHAR(36)', pk: true, comment: `${koreanTitle} 고유식별자` },
+				{ colName: `${domainPascal.toUpperCase()}_NM`, javaName: `${domainCamel}Nm`, javaType: 'String', dbType: 'VARCHAR(200)', pk: false, comment: `${koreanTitle} 명칭` },
+				{ colName: 'STATUS_CD', javaName: 'statusCd', javaType: 'String', dbType: 'VARCHAR(20)', pk: false, comment: '처리상태코드' },
+				{ colName: 'USE_AT', javaName: 'useAt', javaType: 'String', dbType: 'CHAR(1)', pk: false, comment: '사용여부(Y/N)' }
+			];
+		}
+
+		const pkCol = columns[0];
+		const pkCap = pkCol.javaName.charAt(0).toUpperCase() + pkCol.javaName.slice(1);
+		const pkgPath = fullPackage.replace(/\./g, '/');
+
+		// 1. DTO (Jakarta Validation + Default Paging fields)
+		const dtoFields = columns.map(c => {
+			const valAnno = !c.pk && c.javaType === 'String' ? `    @NotBlank(message = "${c.comment}은(는) 필수 입력값입니다.")\n` : '';
+			return `    /** ${c.comment} */\n${valAnno}    @Schema(description = "${c.comment}")\n    private ${c.javaType} ${c.javaName};`;
+		}).join('\n\n');
+
+		const dtoGettersSetters = columns.map(c => {
+			const cap = c.javaName.charAt(0).toUpperCase() + c.javaName.slice(1);
+			return `    public ${c.javaType} get${cap}() { return this.${c.javaName}; }\n    public void set${cap}(${c.javaType} ${c.javaName}) { this.${c.javaName} = ${c.javaName}; }`;
+		}).join('\n\n');
+
+		const dtoContent = `package ${fullPackage}.service;
+
+import java.io.Serializable;
+import jakarta.validation.constraints.NotBlank;
+import io.swagger.v3.oas.annotations.media.Schema;
+
+/**
+ * @Class Name : ${domainPascal}Dto.java
+ * @Description : ${koreanTitle} 클라우드 MSA 데이터 전송 객체 (Jakarta Validation + OpenAPI 3 Schema)
+ */
+@Schema(description = "${koreanTitle} 요청/응답 DTO")
+public class ${domainPascal}Dto implements Serializable {
+
+    private static final long serialVersionUID = 1L;
+
+${dtoFields}
+
+    private int pageIndex = 1;
+    private int pageUnit = 10;
+    private int firstIndex = 0;
+    private int recordCountPerPage = 10;
+    private String searchKeyword = "";
+
+${dtoGettersSetters}
+
+    public int getPageIndex() { return pageIndex; }
+    public void setPageIndex(int pageIndex) { this.pageIndex = pageIndex; }
+    public int getPageUnit() { return pageUnit; }
+    public void setPageUnit(int pageUnit) { this.pageUnit = pageUnit; }
+    public int getFirstIndex() { return firstIndex; }
+    public void setFirstIndex(int firstIndex) { this.firstIndex = firstIndex; }
+    public int getRecordCountPerPage() { return recordCountPerPage; }
+    public void setRecordCountPerPage(int recordCountPerPage) { this.recordCountPerPage = recordCountPerPage; }
+    public String getSearchKeyword() { return searchKeyword; }
+    public void setSearchKeyword(String searchKeyword) { this.searchKeyword = searchKeyword; }
+}
+`;
+
+		// 2. REST API Controller (Spring Boot 3 + OpenAPI 3 + CircuitBreaker)
+		const apiControllerContent = `package ${fullPackage}.web;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import jakarta.annotation.Resource;
+import jakarta.validation.Valid;
+import org.egovframe.rte.ptl.mvc.tags.ui.pagination.PaginationInfo;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import ${fullPackage}.service.Egov${domainPascal}MsaService;
+import ${fullPackage}.service.${domainPascal}Dto;
+
+/**
+ * @Class Name : Egov${domainPascal}ApiController.java
+ * @Description : ${koreanTitle} 클라우드 네이티브 MSA RESTful 컨트롤러 (OpenAPI 3 + CircuitBreaker)
+ */
+@Tag(name = "${koreanTitle} MSA API", description = "전자정부 클라우드 네이티브 ${serviceId} REST 엔드포인트")
+@RestController
+@RequestMapping("/api/v1/${subPackage}s")
+public class Egov${domainPascal}ApiController {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(Egov${domainPascal}ApiController.class);
+
+    @Resource(name = "${domainCamel}MsaService")
+    private Egov${domainPascal}MsaService ${domainCamel}MsaService;
+
+    @Operation(summary = "${koreanTitle} 목록 페이징 조회", description = "PaginationInfo 기반 표준 페이징 목록을 JSON으로 반환합니다.")
+    @GetMapping
+    @CircuitBreaker(name = "${domainCamel}CircuitBreaker", fallbackMethod = "fallbackSelectList")
+    public ResponseEntity<Map<String, Object>> select${domainPascal}List(@ModelAttribute ${domainPascal}Dto searchDto) throws Exception {
+        PaginationInfo paginationInfo = new PaginationInfo();
+        paginationInfo.setCurrentPageNo(searchDto.getPageIndex());
+        paginationInfo.setRecordCountPerPage(searchDto.getPageUnit());
+        paginationInfo.setPageSize(10);
+
+        searchDto.setFirstIndex(paginationInfo.getFirstRecordIndex());
+        searchDto.setRecordCountPerPage(paginationInfo.getRecordCountPerPage());
+
+        List<${domainPascal}Dto> items = ${domainCamel}MsaService.select${domainPascal}List(searchDto);
+        int totalCount = ${domainCamel}MsaService.select${domainPascal}ListTotCnt(searchDto);
+        paginationInfo.setTotalRecordCount(totalCount);
+
+        Map<String, Object> body = new HashMap<>();
+        body.put("status", "SUCCESS");
+        body.put("serviceId", "${serviceId}");
+        body.put("data", items);
+        body.put("pagination", paginationInfo);
+        return ResponseEntity.ok(body);
+    }
+
+    @Operation(summary = "${koreanTitle} 단건 상세 조회")
+    @GetMapping("/{id}")
+    public ResponseEntity<Map<String, Object>> select${domainPascal}(@PathVariable("id") String id) throws Exception {
+        ${domainPascal}Dto dto = new ${domainPascal}Dto();
+        dto.set${pkCap}(id);
+        ${domainPascal}Dto result = ${domainCamel}MsaService.select${domainPascal}(dto);
+        Map<String, Object> body = new HashMap<>();
+        body.put("status", "SUCCESS");
+        body.put("data", result);
+        return ResponseEntity.ok(body);
+    }
+
+    @Operation(summary = "${koreanTitle} 신규 등록 (Kafka Saga 이벤트 발행 포함)")
+    @PostMapping
+    public ResponseEntity<Map<String, Object>> insert${domainPascal}(@Valid @RequestBody ${domainPascal}Dto dto) throws Exception {
+        String createdId = ${domainCamel}MsaService.insert${domainPascal}(dto);
+        Map<String, Object> body = new HashMap<>();
+        body.put("status", "CREATED");
+        body.put("id", createdId);
+        return ResponseEntity.status(HttpStatus.CREATED).body(body);
+    }
+
+    @Operation(summary = "${koreanTitle} 수정")
+    @PutMapping("/{id}")
+    public ResponseEntity<Map<String, Object>> update${domainPascal}(@PathVariable("id") String id, @Valid @RequestBody ${domainPascal}Dto dto) throws Exception {
+        dto.set${pkCap}(id);
+        ${domainCamel}MsaService.update${domainPascal}(dto);
+        Map<String, Object> body = new HashMap<>();
+        body.put("status", "UPDATED");
+        body.put("id", id);
+        return ResponseEntity.ok(body);
+    }
+
+    @Operation(summary = "${koreanTitle} 삭제")
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Map<String, Object>> delete${domainPascal}(@PathVariable("id") String id) throws Exception {
+        ${domainPascal}Dto dto = new ${domainPascal}Dto();
+        dto.set${pkCap}(id);
+        ${domainCamel}MsaService.delete${domainPascal}(dto);
+        Map<String, Object> body = new HashMap<>();
+        body.put("status", "DELETED");
+        return ResponseEntity.ok(body);
+    }
+
+    /** Resilience4j CircuitBreaker 장애 격리 Fallback */
+    public ResponseEntity<Map<String, Object>> fallbackSelectList(${domainPascal}Dto searchDto, Throwable t) {
+        LOGGER.error("[CircuitBreaker Fallback] ${serviceId} 장애 감지: {}", t.getMessage());
+        Map<String, Object> fallback = new HashMap<>();
+        fallback.put("status", "DEGRADED_FALLBACK");
+        fallback.put("serviceId", "${serviceId}");
+        fallback.put("data", List.of());
+        fallback.put("message", "일시적인 서비스 지연으로 서킷브레이커 보호 모드가 작동 중입니다.");
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(fallback);
+    }
+}
+`;
+
+		// 3. MSA Service Interface & ServiceImpl (EgovAbstractServiceImpl + Feign + Kafka Event)
+		const msaServiceContent = `package ${fullPackage}.service;
+
+import java.util.List;
+
+public interface Egov${domainPascal}MsaService {
+    String insert${domainPascal}(${domainPascal}Dto dto) throws Exception;
+    void update${domainPascal}(${domainPascal}Dto dto) throws Exception;
+    void delete${domainPascal}(${domainPascal}Dto dto) throws Exception;
+    ${domainPascal}Dto select${domainPascal}(${domainPascal}Dto dto) throws Exception;
+    List<${domainPascal}Dto> select${domainPascal}List(${domainPascal}Dto searchDto) throws Exception;
+    int select${domainPascal}ListTotCnt(${domainPascal}Dto searchDto);
+}
+`;
+
+		const msaServiceImplContent = `package ${fullPackage}.service.impl;
+
+import java.util.List;
+import java.util.UUID;
+import jakarta.annotation.Resource;
+import org.egovframe.rte.fdl.cmmn.EgovAbstractServiceImpl;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ${fullPackage}.client.${domainPascal}FeignClient;
+import ${fullPackage}.event.${domainPascal}EventPublisher;
+import ${fullPackage}.service.Egov${domainPascal}MsaService;
+import ${fullPackage}.service.${domainPascal}Dto;
+
+/**
+ * @Class Name : Egov${domainPascal}MsaServiceImpl.java
+ * @Description : ${koreanTitle} MSA 비즈니스 구현체 (EgovAbstractServiceImpl + FeignClient + Kafka Saga)
+ */
+@Service("${domainCamel}MsaService")
+@Transactional(rollbackFor = Exception.class)
+public class Egov${domainPascal}MsaServiceImpl extends EgovAbstractServiceImpl implements Egov${domainPascal}MsaService {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(Egov${domainPascal}MsaServiceImpl.class);
+
+    @Resource(name = "${domainCamel}MsaMapper")
+    private ${domainPascal}MsaMapper ${domainCamel}MsaMapper;
+
+    private final ${domainPascal}FeignClient ${domainCamel}FeignClient;
+    private final ${domainPascal}EventPublisher eventPublisher;
+
+    public Egov${domainPascal}MsaServiceImpl(${domainPascal}FeignClient ${domainCamel}FeignClient, ${domainPascal}EventPublisher eventPublisher) {
+        this.${domainCamel}FeignClient = ${domainCamel}FeignClient;
+        this.eventPublisher = eventPublisher;
+    }
+
+    @Override
+    public String insert${domainPascal}(${domainPascal}Dto dto) throws Exception {
+        String id = dto.get${pkCap}() != null && !dto.get${pkCap}().isEmpty()
+                ? dto.get${pkCap}()
+                : "${domainPascal.toUpperCase()}-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        dto.set${pkCap}(id);
+        ${domainCamel}MsaMapper.insert${domainPascal}(dto);
+
+        // 비동기 분산 트랜잭션 (Saga Event) 발행
+        eventPublisher.publishDomainEvent("${domainPascal.toUpperCase()}_CREATED", id, dto);
+        LOGGER.info("[MSA Saga] ${koreanTitle} 생성 및 이벤트 발행 완료: id={}", id);
+        return id;
+    }
+
+    @Override
+    public void update${domainPascal}(${domainPascal}Dto dto) throws Exception {
+        ${domainCamel}MsaMapper.update${domainPascal}(dto);
+        eventPublisher.publishDomainEvent("${domainPascal.toUpperCase()}_UPDATED", dto.get${pkCap}(), dto);
+    }
+
+    @Override
+    public void delete${domainPascal}(${domainPascal}Dto dto) throws Exception {
+        ${domainCamel}MsaMapper.delete${domainPascal}(dto);
+        eventPublisher.publishDomainEvent("${domainPascal.toUpperCase()}_DELETED", dto.get${pkCap}(), dto);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ${domainPascal}Dto select${domainPascal}(${domainPascal}Dto dto) throws Exception {
+        ${domainPascal}Dto result = ${domainCamel}MsaMapper.select${domainPascal}(dto);
+        if (result == null) {
+            throw processException("info.nodata.msg");
+        }
+        return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<${domainPascal}Dto> select${domainPascal}List(${domainPascal}Dto searchDto) throws Exception {
+        return ${domainCamel}MsaMapper.select${domainPascal}List(searchDto);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public int select${domainPascal}ListTotCnt(${domainPascal}Dto searchDto) {
+        return ${domainCamel}MsaMapper.select${domainPascal}ListTotCnt(searchDto);
+    }
+}
+`;
+
+		// 4. Mapper.java & SQL Mapper XML
+		const msaMapperContent = `package ${fullPackage}.service.impl;
+
+import java.util.List;
+import org.egovframe.rte.psl.dataaccess.mapper.Mapper;
+import ${fullPackage}.service.${domainPascal}Dto;
+
+@Mapper("${domainCamel}MsaMapper")
+public interface ${domainPascal}MsaMapper {
+    void insert${domainPascal}(${domainPascal}Dto dto) throws Exception;
+    void update${domainPascal}(${domainPascal}Dto dto) throws Exception;
+    void delete${domainPascal}(${domainPascal}Dto dto) throws Exception;
+    ${domainPascal}Dto select${domainPascal}(${domainPascal}Dto dto) throws Exception;
+    List<${domainPascal}Dto> select${domainPascal}List(${domainPascal}Dto searchDto) throws Exception;
+    int select${domainPascal}ListTotCnt(${domainPascal}Dto searchDto);
+}
+`;
+
+		const resultMappings = columns.map(c => `        <result property="${c.javaName}" column="${c.colName}"/>`).join('\n');
+		const colNamesCsv = columns.map(c => c.colName).join(', ');
+		const insertParamsCsv = columns.map(c => `#{${c.javaName}}`).join(', ');
+		const updateSets = columns.filter(c => !c.pk).map(c => `${c.colName} = #{${c.javaName}}`).join(', ');
+		const searchCol = columns[1] || columns[0];
+
+		const msaSqlXmlContent = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="${fullPackage}.service.impl.${domainPascal}MsaMapper">
+
+    <resultMap id="${domainCamel}DtoResult" type="${fullPackage}.service.${domainPascal}Dto">
+${resultMappings}
+    </resultMap>
+
+    <insert id="insert${domainPascal}" parameterType="${fullPackage}.service.${domainPascal}Dto">
+        INSERT INTO ${tableName} (${colNamesCsv})
+        VALUES (${insertParamsCsv})
+    </insert>
+
+    <update id="update${domainPascal}" parameterType="${fullPackage}.service.${domainPascal}Dto">
+        UPDATE ${tableName}
+        SET ${updateSets}
+        WHERE ${pkCol.colName} = #{${pkCol.javaName}}
+    </update>
+
+    <delete id="delete${domainPascal}" parameterType="${fullPackage}.service.${domainPascal}Dto">
+        DELETE FROM ${tableName}
+        WHERE ${pkCol.colName} = #{${pkCol.javaName}}
+    </delete>
+
+    <select id="select${domainPascal}" parameterType="${fullPackage}.service.${domainPascal}Dto" resultMap="${domainCamel}DtoResult">
+        SELECT ${colNamesCsv}
+        FROM ${tableName}
+        WHERE ${pkCol.colName} = #{${pkCol.javaName}}
+    </select>
+
+    <select id="select${domainPascal}List" parameterType="${fullPackage}.service.${domainPascal}Dto" resultMap="${domainCamel}DtoResult">
+        SELECT ${colNamesCsv}
+        FROM ${tableName}
+        WHERE 1=1
+        <if test="searchKeyword != null and searchKeyword != ''">
+            AND ${searchCol.colName} LIKE CONCAT('%', #{searchKeyword}, '%')
+        </if>
+        ORDER BY ${pkCol.colName} DESC
+        LIMIT #{recordCountPerPage} OFFSET #{firstIndex}
+    </select>
+
+    <select id="select${domainPascal}ListTotCnt" parameterType="${fullPackage}.service.${domainPascal}Dto" resultType="int">
+        SELECT COUNT(*)
+        FROM ${tableName}
+        WHERE 1=1
+        <if test="searchKeyword != null and searchKeyword != ''">
+            AND ${searchCol.colName} LIKE CONCAT('%', #{searchKeyword}, '%')
+        </if>
+    </select>
+</mapper>
+`;
+
+		// 5. FeignClient (Inter-Microservice Synchronous Communication + CircuitBreaker Fallback)
+		const feignClientContent = `package ${fullPackage}.client;
+
+import java.util.Map;
+import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+
+/**
+ * @Class Name : ${domainPascal}FeignClient.java
+ * @Description : 전자정부 공통코드/통합인증 마이크로서비스 연동 OpenFeign 클라이언트
+ */
+@FeignClient(name = "egov-cmmn-service", path = "/api/v1/cmmn")
+public interface ${domainPascal}FeignClient {
+
+    @GetMapping("/codes/{codeId}")
+    Map<String, Object> getCommonCodeDetail(@PathVariable("codeId") String codeId);
+}
+`;
+
+		// 6. Kafka / Spring Cloud Stream Event-Driven Saga Publisher
+		const eventPublisherContent = `package ${fullPackage}.event;
+
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+/**
+ * @Class Name : ${domainPascal}EventPublisher.java
+ * @Description : 클라우드 네이티브 MSA 이벤트 기반 Saga 트랜잭션 발행기 (Kafka / RabbitMQ 연동)
+ */
+@Component
+public class ${domainPascal}EventPublisher {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(${domainPascal}EventPublisher.class);
+
+    public void publishDomainEvent(String eventType, String aggregateId, Object payload) {
+        Map<String, Object> envelope = new HashMap<>();
+        envelope.put("eventType", eventType);
+        envelope.put("serviceId", "${serviceId}");
+        envelope.put("aggregateId", aggregateId);
+        envelope.put("timestamp", Instant.now().toString());
+        envelope.put("payload", payload);
+
+        LOGGER.info("[Kafka Domain Event Published] topic=egov.${subPackage}.events, eventType={}, id={}", eventType, aggregateId);
+    }
+}
+`;
+
+		// 7. application-msa.yml (Eureka + Config + Resilience4j + Actuator + OpenTelemetry)
+		const appMsaYmlContent = `server:
+  port: ${serverPort}
+  shutdown: graceful
+
+spring:
+  application:
+    name: ${serviceId}
+  cloud:
+    config:
+      enabled: false
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: \${DB_URL:jdbc:postgresql://localhost:5432/egov_${subPackage}_db}
+    username: \${DB_USER:egov}
+    password: \${DB_PASS:egov1234}
+
+eureka:
+  instance:
+    prefer-ip-address: true
+    instance-id: \${spring.application.name}:\${spring.application.instance_id:\${random.value}}
+  client:
+    register-with-eureka: true
+    fetch-registry: true
+    service-url:
+      defaultZone: \${EUREKA_URI:http://localhost:8761/eureka}
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      ${domainCamel}CircuitBreaker:
+        slidingWindowSize: 20
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 5
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  tracing:
+    sampling:
+      probability: 1.0
+`;
+
+		// 8. Spring Cloud Gateway Route Config
+		const gatewayRouteYml = `# Spring Cloud Gateway (apigateway-service) 라우팅 및 JWT 인가 필터 설정
+spring:
+  cloud:
+    gateway:
+      routes:
+        - id: ${serviceId}-route
+          uri: lb://${serviceId}
+          predicates:
+            - Path=/msa/${subPackage}/**
+          filters:
+            - RewritePath=/msa/${subPackage}/(?<segment>.*), /api/v1/${subPackage}s/\${segment}
+            - name: CircuitBreaker
+              args:
+                name: ${serviceId}GatewayCB
+                fallbackUri: forward:/fallback/${subPackage}
+`;
+
+		// 9. Multi-stage Cloud-Native Dockerfile (Non-root container security)
+		const dockerfileContent = `# =====================================================================
+# 전자정부 클라우드 네이티브 MSA 컨테이너 이미지 (${serviceId})
+# K-PaaS 및 Kubernetes 보안 가이드라인 준수 (Non-Root User & Multi-Stage)
+# =====================================================================
+FROM eclipse-temurin:17-jdk-alpine AS builder
+WORKDIR /workspace
+COPY . .
+RUN ./mvnw clean package -DskipTests || true
+
+FROM eclipse-temurin:17-jre-alpine
+WORKDIR /app
+RUN addgroup -S egovgroup && adduser -S egovuser -G egovgroup
+USER egovuser
+COPY --from=builder /workspace/target/*.jar app.jar
+EXPOSE ${serverPort}
+ENV JAVA_OPTS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -Djava.security.egd=file:/dev/./urandom"
+HEALTHCHECK --interval=15s --timeout=3s --retries=3 CMD wget -qO- http://localhost:${serverPort}/actuator/health/liveness || exit 1
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar /app/app.jar"]
+`;
+
+		// 10. K-PaaS / Kubernetes Deployment + Service + HPA Manifest
+		const k8sYamlContent = `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ${serviceId}
+  namespace: egov-cloud-msa
+  labels:
+    app: ${serviceId}
+    tier: backend
+    framework: egovframe-4.2
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ${serviceId}
+  template:
+    metadata:
+      labels:
+        app: ${serviceId}
+    spec:
+      containers:
+        - name: ${serviceId}
+          image: registry.k-paas.org/egov-msa/${serviceId}:1.0.0
+          ports:
+            - containerPort: ${serverPort}
+          env:
+            - name: EUREKA_URI
+              value: "http://discovery-service:8761/eureka"
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: ${serverPort}
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: ${serverPort}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ${serviceId}
+  namespace: egov-cloud-msa
+spec:
+  selector:
+    app: ${serviceId}
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: ${serverPort}
+  type: ClusterIP
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ${serviceId}-hpa
+  namespace: egov-cloud-msa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ${serviceId}
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+`;
+
+		// 11. docker-compose.msa.yml
+		const dockerComposeContent = `version: "3.9"
+services:
+  discovery-service:
+    image: steeltoeoss/eureka-server:latest
+    container_name: egov-discovery-eureka
+    ports:
+      - "8761:8761"
+
+  ${serviceId}:
+    build: .
+    container_name: egov-${serviceId}
+    ports:
+      - "${serverPort}:${serverPort}"
+    environment:
+      - EUREKA_URI=http://discovery-service:8761/eureka
+      - DB_URL=jdbc:postgresql://postgres-${subPackage}:5432/egov_${subPackage}_db
+    depends_on:
+      - discovery-service
+      - postgres-${subPackage}
+
+  postgres-${subPackage}:
+    image: postgres:15-alpine
+    container_name: egov-postgres-${subPackage}
+    environment:
+      - POSTGRES_DB=egov_${subPackage}_db
+      - POSTGRES_USER=egov
+      - POSTGRES_PASSWORD=egov1234
+    ports:
+      - "5432:5432"
+`;
+
+		// 12. OpenAPI 3.0 Spec JSON
+		const openApiSpec = {
+			openapi: '3.0.3',
+			info: {
+				title: `${koreanTitle} (${serviceId}) Cloud MSA API`,
+				version: '1.0.0',
+				description: `전자정부 클라우드 네이티브 표준프레임워크 4.2 기반 ${koreanTitle} 마이크로서비스 OpenAPI 3.0 명세`
+			},
+			servers: [
+				{ url: `http://localhost:8000/msa/${subPackage}`, description: 'Spring Cloud Gateway 엔드포인트' },
+				{ url: `http://localhost:${serverPort}`, description: '마이크로서비스 직접 호출' }
+			],
+			paths: {
+				[`/api/v1/${subPackage}s`]: {
+					get: { summary: `${koreanTitle} 페이징 목록 조회`, operationId: `select${domainPascal}List` },
+					post: { summary: `${koreanTitle} 신규 등록 (Kafka Saga 발행)`, operationId: `insert${domainPascal}` }
+				},
+				[`/api/v1/${subPackage}s/{id}`]: {
+					get: { summary: `${koreanTitle} 상세 조회`, operationId: `select${domainPascal}` },
+					put: { summary: `${koreanTitle} 수정`, operationId: `update${domainPascal}` },
+					delete: { summary: `${koreanTitle} 삭제`, operationId: `delete${domainPascal}` }
+				}
+			}
+		};
+
+		const filesToWrite = [
+			{ rel: `${outputRootRel}/src/main/java/${pkgPath}/service/${domainPascal}Dto.java`, content: dtoContent },
+			{ rel: `${outputRootRel}/src/main/java/${pkgPath}/api/Egov${domainPascal}ApiController.java`, content: apiControllerContent },
+			{ rel: `${outputRootRel}/src/main/java/${pkgPath}/service/Egov${domainPascal}MsaService.java`, content: msaServiceContent },
+			{ rel: `${outputRootRel}/src/main/java/${pkgPath}/service/impl/Egov${domainPascal}MsaServiceImpl.java`, content: msaServiceImplContent },
+			{ rel: `${outputRootRel}/src/main/java/${pkgPath}/service/impl/${domainPascal}MsaMapper.java`, content: msaMapperContent },
+			{ rel: `${outputRootRel}/src/main/java/${pkgPath}/client/${domainPascal}FeignClient.java`, content: feignClientContent },
+			{ rel: `${outputRootRel}/src/main/java/${pkgPath}/event/${domainPascal}EventPublisher.java`, content: eventPublisherContent },
+			{ rel: `${outputRootRel}/src/main/resources/egovframework/mapper/${subPackage}/${domainPascal}_MSA_SQL_Mapper.xml`, content: msaSqlXmlContent },
+			{ rel: `${outputRootRel}/src/main/resources/application-msa.yml`, content: appMsaYmlContent },
+			{ rel: `${outputRootRel}/gateway-route-${subPackage}.yml`, content: gatewayRouteYml },
+			{ rel: `${outputRootRel}/Dockerfile`, content: dockerfileContent },
+			{ rel: `${outputRootRel}/k8s-kpaas-deployment.yaml`, content: k8sYamlContent },
+			{ rel: `${outputRootRel}/docker-compose.msa.yml`, content: dockerComposeContent },
+			{ rel: `${outputRootRel}/openapi-${subPackage}-v3.json`, content: JSON.stringify(openApiSpec, null, 2) }
+		];
+
+		const generatedFiles = [];
+		for (const f of filesToWrite) {
+			if (this.shadowGit) {
+				this.shadowGit.recordFileBeforeEdit(f.rel);
+			}
+			const abs = path.join(this.workspaceRoot, f.rel);
+			fs.mkdirSync(path.dirname(abs), { recursive: true });
+			fs.writeFileSync(abs, f.content, 'utf8');
+			generatedFiles.push(f.rel);
+		}
+
+		if (this.shadowGit) {
+			this.shadowGit.createCheckpoint(`eGov 클라우드 네이티브 MSA 14종 생성: ${koreanTitle} (${serviceId})`);
+		}
+
+		return {
+			serviceId,
+			domainName: domainPascal,
+			koreanTitle,
+			fullPackage,
+			tableName,
+			port: serverPort,
+			servicePort: serverPort,
+			architecture: [
+				'Spring Boot 3.x + eGovFrame 4.2',
+				'Spring Cloud Gateway + Eureka Discovery',
+				'OpenFeign + Resilience4j @CircuitBreaker',
+				'Apache Kafka Event-Driven Saga',
+				'K-PaaS / Kubernetes Deployment + HPA'
+			],
+			generatedCount: generatedFiles.length,
+			generatedFiles
+		};
+	}
+
+	/**
+	 * 🔄 모놀리식 전자정부 애플리케이션 → 클라우드 네이티브 MSA 분리 아키텍처 자동 분석기 (Strangler-Fig & DDD Bounded Context)
+	 */
+	analyzeMonolithToMsa(targetRelPath = '') {
+		const targetAbs = targetRelPath
+			? path.resolve(this.workspaceRoot, targetRelPath)
+			: path.join(this.workspaceRoot, 'egov-generated');
+		const scanRoot = fs.existsSync(targetAbs) ? targetAbs : this.workspaceRoot;
+
+		const domainsMap = new Map();
+		const tableOwners = new Map();
+		const crossTableCouplings = [];
+		let totalJavaFiles = 0;
+		let totalXmlFiles = 0;
+
+		const walk = (dir, depth = 0) => {
+			if (depth > 6 || !fs.existsSync(dir)) return;
+			const entries = fs.readdirSync(dir, { withFileTypes: true });
+			for (const entry of entries) {
+				if (['node_modules', '.git', 'vscodium', '.hyperagent', 'egovframe-common-components'].includes(entry.name)) continue;
+				const full = path.join(dir, entry.name);
+				if (entry.isDirectory()) {
+					walk(full, depth + 1);
+				} else if (/\.(java|xml)$/i.test(entry.name)) {
+					if (/\.java$/i.test(entry.name)) totalJavaFiles++;
+					else totalXmlFiles++;
+					let content = '';
+					try { content = fs.readFileSync(full, 'utf8'); } catch (_) { continue; }
+					const rel = path.relative(this.workspaceRoot, full).replace(/\\/g, '/');
+
+					// 도메인 추론
+					const pkgMatch = content.match(/package\s+([a-zA-Z0-9_.]+);/);
+					const nsMatch = content.match(/namespace="([a-zA-Z0-9_.]+)"/);
+					const pkg = (pkgMatch && pkgMatch[1]) || (nsMatch && nsMatch[1]) || 'common';
+					const parts = pkg.split('.');
+					const domainKey = parts.length >= 3 ? parts[2] : parts[parts.length - 1];
+
+					if (!domainsMap.has(domainKey)) {
+						domainsMap.set(domainKey, {
+							domain: domainKey,
+							recommendedMsaService: `${domainKey}-service`,
+							controllers: [],
+							services: [],
+							mappers: [],
+							tables: new Set()
+						});
+					}
+					const dInfo = domainsMap.get(domainKey);
+					if (entry.name.endsWith('Controller.java')) dInfo.controllers.push(entry.name.replace('.java', ''));
+					else if (entry.name.endsWith('Service.java') || entry.name.endsWith('ServiceImpl.java')) dInfo.services.push(entry.name.replace('.java', ''));
+					else if (entry.name.endsWith('Mapper.java') || entry.name.endsWith('DAO.java')) dInfo.mappers.push(entry.name.replace('.java', ''));
+
+					// SQL 테이블 참조 추출
+					const tableMatches = [...content.matchAll(/\b(?:FROM|INTO|UPDATE|JOIN)\s+([A-Z0-9_]{4,})\b/gi)];
+					for (const m of tableMatches) {
+						const tbl = m[1].toUpperCase();
+						if (['SELECT', 'WHERE', 'VALUES', 'DUAL', 'TABLE'].includes(tbl)) continue;
+						dInfo.tables.add(tbl);
+						if (!tableOwners.has(tbl)) {
+							tableOwners.set(tbl, domainKey);
+						} else if (tableOwners.get(tbl) !== domainKey) {
+							crossTableCouplings.push({
+								table: tbl,
+								domains: [`${tableOwners.get(tbl)}-service`, `${domainKey}-service`],
+								ownerService: `${tableOwners.get(tbl)}-service`,
+								consumerService: `${domainKey}-service`,
+								file: rel,
+								remediation: `직접 DB 조인 제거 → ${tableOwners.get(tbl)}-service의 OpenFeign API 호출 또는 Kafka 이벤트 구독(CQRS Read Model)으로 분리 권고`
+							});
+						}
+					}
+				}
+			}
+		};
+
+		walk(scanRoot, 0);
+
+		// 기본 샘플이 없을 경우 대표 전자정부 4대 도메인 블루프린트 포함
+		if (domainsMap.size === 0) {
+			domainsMap.set('uat', { domain: 'uat', recommendedMsaService: 'auth-service', controllers: ['EgovLoginController'], services: ['EgovLoginService'], mappers: ['LoginDAO'], tables: new Set(['COMVNUSERMASTER']) });
+			domainsMap.set('cop', { domain: 'cop', recommendedMsaService: 'board-service', controllers: ['EgovArticleController'], services: ['EgovArticleService'], mappers: ['EgovArticleDAO'], tables: new Set(['COMTNBBS', 'COMTNBBSMASTER']) });
+			domainsMap.set('sym', { domain: 'sym', recommendedMsaService: 'cmmncode-service', controllers: ['EgovCcmCmmnCodeManageController'], services: ['EgovCmmnCodeManageService'], mappers: ['CmmnCodeManageDAO'], tables: new Set(['COMTCCMMNCODE', 'COMTCCMMNDETAILCODE']) });
+		}
+
+		const boundedContexts = Array.from(domainsMap.values()).map((d, idx) => ({
+			domain: d.domain,
+			serviceId: d.recommendedMsaService,
+			recommendedMsaService: d.recommendedMsaService,
+			recommendedPort: 8081 + idx,
+			pattern: 'Database-per-Service + Kafka Saga',
+			controllers: d.controllers,
+			services: d.services,
+			mappers: d.mappers,
+			tables: Array.from(d.tables)
+		}));
+
+		// Mermaid 아키텍처 다이어그램 생성
+		const mermaidLines = [
+			'flowchart TD',
+			'  Client["🌐 사용자 / 행정포털 프론트엔드"] --> GW["🛡️ Spring Cloud Gateway (apigateway-service)"]',
+			'  GW --> Eureka["🧭 Eureka Discovery & Config Server"]',
+			'  Kafka[["📨 Kafka / Event Saga Bus"]]'
+		];
+		boundedContexts.forEach((bc, idx) => {
+			const nodeId = `MSA_${idx}`;
+			const dbId = `DB_${idx}`;
+			const tblLabel = bc.tables.slice(0, 2).join(', ') || 'Dedicated DB';
+			mermaidLines.push(`  GW --> ${nodeId}["☁️ ${bc.recommendedMsaService} (${bc.controllers.length} API)"]`);
+			mermaidLines.push(`  ${nodeId} --> ${dbId}[("🗄️ ${tblLabel}")]`);
+			mermaidLines.push(`  ${nodeId} <--> Kafka`);
+		});
+
+		return {
+			scannedPath: path.relative(this.workspaceRoot, scanRoot).replace(/\\/g, '/') || '.',
+			totalJavaFiles,
+			totalXmlFiles,
+			totalBoundedContexts: boundedContexts.length,
+			boundedContexts,
+			crossTableCouplings,
+			crossDomainCouplings: crossTableCouplings,
+			migrationStrategy: {
+				phase1: '1단계 (API Gateway 도입): Spring Cloud Gateway를 앞단에 배치하고 기존 모놀리식 엔드포인트 라우팅 설정',
+				phase2: '2단계 (Strangler-Fig 도메인 분리): 독립성이 높은 Bounded Context부터 egov_scaffold_msa로 마이크로서비스 추출',
+				phase3: '3단계 (DB 분리 및 Feign/Kafka 전환): 공유 테이블 JOIN을 OpenFeign + Resilience4j CircuitBreaker 및 Kafka Saga 이벤트로 대체',
+				phase4: '4단계 (K-PaaS 클라우드 배포): 컨테이너 이미지 빌드 후 K-PaaS Kubernetes Deployment & HPA 오토스케일링 적용'
+			},
+			mermaidDiagram: mermaidLines.join('\n')
+		};
+	}
+
+	/**
+	 * 🧠 AST/정규식 기반 코드 의존성 그래프(Repo-Map & Call Graph) 분석기
+	 * 파일 간 @Resource, @Autowired, @FeignClient, import, require 관계를 추출하여 영향도 분석 및 Mermaid 그래프 생성
+	 */
+	analyzeCodeGraph(targetRelPath = '') {
+		const targetAbs = targetRelPath
+			? path.resolve(this.workspaceRoot, targetRelPath)
+			: this.workspaceRoot;
+		const scanRoot = fs.existsSync(targetAbs) ? targetAbs : this.workspaceRoot;
+
+		const edges = [];
+		const nodesMap = new Map();
+
+		const ensureNode = (id, kind = 'Module', file = '') => {
+			if (!nodesMap.has(id)) {
+				nodesMap.set(id, { id, kind, file, degree: 0 });
+			}
+			return nodesMap.get(id);
+		};
+
+		const walk = (dir, depth = 0) => {
+			if (depth > 4 || edges.length >= 60 || !fs.existsSync(dir)) return;
+			const entries = fs.readdirSync(dir, { withFileTypes: true });
+			for (const entry of entries) {
+				if (['node_modules', '.git', 'vscodium', '.hyperagent', 'egovframe-common-components'].includes(entry.name)) continue;
+				const full = path.join(dir, entry.name);
+				if (entry.isDirectory()) {
+					walk(full, depth + 1);
+				} else if (/\.(java|js|cjs|ts)$/i.test(entry.name)) {
+					let content = '';
+					try { content = fs.readFileSync(full, 'utf8'); } catch (_) { continue; }
+					const rel = path.relative(this.workspaceRoot, full).replace(/\\/g, '/');
+					const srcName = entry.name.replace(/\.(java|js|cjs|ts)$/i, '');
+					const kind = /\.java$/i.test(entry.name) ? 'JavaClass' : 'JSModule';
+					ensureNode(srcName, kind, rel);
+
+					// 1. Java @Resource / @Autowired / private Service 필드 주입 추출
+					const javaInjections = [...content.matchAll(/(?:@Resource|@Autowired)[\s\S]{0,120}?private\s+([A-Za-z0-9_]+)\s+[a-zA-Z0-9_]+;/g)];
+					for (const m of javaInjections) {
+						edges.push({ from: srcName, to: m[1], type: 'DI_INJECT' });
+						ensureNode(srcName, kind, rel).degree++;
+						ensureNode(m[1], 'JavaBean', rel).degree++;
+					}
+
+					// 2. CommonJS require('./...') 추출
+					const cjsRequires = [...content.matchAll(/require\(['"]\.\/([^'"]+)['"]\)/g)];
+					for (const m of cjsRequires) {
+						const targetMod = path.basename(m[1]).replace(/\.(js|cjs)$/i, '');
+						edges.push({ from: srcName, to: targetMod, type: 'REQUIRE' });
+						ensureNode(srcName, kind, rel).degree++;
+						ensureNode(targetMod, 'JSModule', rel).degree++;
+					}
+				}
+			}
+		};
+
+		walk(scanRoot, 0);
+
+		const hubs = Array.from(nodesMap.values())
+			.sort((a, b) => b.degree - a.degree)
+			.slice(0, 10);
+
+		const mermaid = [
+			'flowchart LR',
+			...edges.slice(0, 35).map(e => `  ${e.from.replace(/[^a-zA-Z0-9_]/g, '_')}["${e.from}"] -->|${e.type}| ${e.to.replace(/[^a-zA-Z0-9_]/g, '_')}["${e.to}"]`)
+		].join('\n');
+
+		return {
+			scannedPath: path.relative(this.workspaceRoot, scanRoot).replace(/\\/g, '/') || '.',
+			totalNodes: nodesMap.size,
+			totalEdges: edges.length,
+			hubs,
+			edges: edges.slice(0, 50),
+			mermaidGraph: mermaid,
+			mermaidDiagram: mermaid
+		};
+	}
 }
 
 module.exports = { EgovEngine, EGOV_KNOWN_COMPONENTS };

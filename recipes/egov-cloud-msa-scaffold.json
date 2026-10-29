@@ -1,0 +1,18 @@
+{
+  "id": "egov-cloud-msa-scaffold",
+  "title": "☁️ 전자정부 4.x 클라우드 네이티브 MSA 14종 생성 (Spring Cloud + K-PaaS)",
+  "category": "eGovFrame Cloud MSA",
+  "description": "Spring Boot 3 + Spring Cloud Gateway + Eureka + OpenFeign + Resilience4j CircuitBreaker + Kafka Saga + Multi-stage Dockerfile + K-PaaS/K8s HPA 매니페스트 14종을 원클릭 생성합니다.",
+  "steps": [
+    {
+      "name": "대민복지 바우처 클라우드 MSA 14종 생성",
+      "action": "ai_prompt",
+      "prompt": "@msa egov_scaffold_msa 도구를 호출하여 domain_name='WelfareVoucher', korean_title='대민복지바우처클라우드서비스', service_port=8081로 전자정부 클라우드 네이티브 MSA 14종 파일을 생성해줘."
+    },
+    {
+      "name": "생성된 MSA 코드 행안부 시큐어코딩 감사",
+      "action": "ai_prompt",
+      "prompt": "@egov egov_security_audit 도구를 사용해 방금 생성된 egov-msa-generated 폴더의 시큐어코딩 및 전자정부 표준 준수 점수를 검증해줘."
+    }
+  ]
+}

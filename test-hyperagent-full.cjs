@@ -318,6 +318,50 @@ async function runTests() {
     fs.rmSync(path.join(workspaceRoot, testImportDir), { recursive: true, force: true });
     console.log('  ✔ eGovFrame 4.x AI Coding Engine 100% verified!\n');
 
+    // Suite 11: Cloud-Native eGovFrame 4.x MSA 14-File Generator, Monolith-to-MSA Decomposer & AST Code-Graph
+    console.log('[SUITE 11] Cloud-Native eGovFrame MSA (Spring Cloud + K-PaaS 14-File), Monolith-to-MSA & AST Code-Graph...');
+    const testMsaDir = 'egov-test-msa-tmp';
+    const msaRes = await agent.executeTool('egov_scaffold_msa', {
+        domain_name: 'WelfareOrder',
+        korean_title: '대민복지바우처신청',
+        sub_package: 'welfare',
+        service_port: 8085,
+        table_name: 'TB_MSA_WELFARE_ORDER',
+        columns: 'orderId:String:바우처신청ID, citizenId:String:국민ID, supportAmt:int:지원금액, statusCd:String:진행상태코드',
+        output_dir: testMsaDir
+    });
+    assert.ok(msaRes.includes('Successfully generated 14 Cloud-Native eGovFrame 4.x MSA & K-PaaS files'), `MSA Scaffold failed: ${msaRes}`);
+    assert.ok(fs.existsSync(path.join(workspaceRoot, testMsaDir, 'src/main/java/egovframework/msa/welfare/api/EgovWelfareOrderApiController.java')));
+    assert.ok(fs.existsSync(path.join(workspaceRoot, testMsaDir, 'src/main/java/egovframework/msa/welfare/client/WelfareOrderFeignClient.java')));
+    assert.ok(fs.existsSync(path.join(workspaceRoot, testMsaDir, 'src/main/java/egovframework/msa/welfare/event/WelfareOrderEventPublisher.java')));
+    assert.ok(fs.existsSync(path.join(workspaceRoot, testMsaDir, 'k8s-kpaas-deployment.yaml')));
+    assert.ok(fs.existsSync(path.join(workspaceRoot, testMsaDir, 'Dockerfile')));
+    assert.ok(fs.existsSync(path.join(workspaceRoot, testMsaDir, 'docker-compose.msa.yml')));
+    assert.ok(fs.existsSync(path.join(workspaceRoot, testMsaDir, 'openapi-welfare-v3.json')));
+    console.log('  ✔ Verified 14-file Cloud-Native eGovFrame 4.x MSA & K-PaaS Scaffolding (RestController+CircuitBreaker/Feign/Kafka/Docker/K8s/OpenAPI3).');
+
+    // Verify generated MSA Java/XML files pass MOIS 47 Secure Coding & eGovFrame Standard Audit with 100/100!
+    const msaAuditRes = await agent.executeTool('egov_security_audit', { target_path: testMsaDir });
+    assert.ok(msaAuditRes.includes('100/100점'), `Generated MSA code must pass MOIS Secure Coding with 100/100: ${msaAuditRes}`);
+    console.log('  ✔ Verified Cloud-Native MSA code passes MOIS 47 Secure Coding & eGovAbstractServiceImpl Audit (100/100 Grade A).');
+
+    // Test Monolith-to-MSA Strangler-Fig Decomposer on the generated MSA directory
+    const monoToMsaRes = await agent.executeTool('egov_monolith_to_msa', { target_path: testMsaDir });
+    assert.ok(monoToMsaRes.includes('Bounded Context') && monoToMsaRes.includes('flowchart TD'), `Monolith-to-MSA analyzer failed: ${monoToMsaRes}`);
+    console.log('  ✔ Verified Monolith-to-MSA Bounded Context & Strangler-Fig Architecture Analyzer.');
+
+    // Test AST / Repo-Map Code Dependency Graph Analyzer
+    const codeGraphRes = await agent.executeTool('analyze_code_graph', { target_path: 'hyperagent-data/extensions/hyperagent-core' });
+    assert.ok(codeGraphRes.includes('AST / Repo-Map') && codeGraphRes.includes('flowchart LR'), `Code graph analyzer failed: ${codeGraphRes}`);
+    console.log('  ✔ Verified AST / Repo-Map Code Dependency Graph Analyzer.');
+
+    // Test @msa and @graph context mentions
+    const msaEnriched = await agent.resolvePromptMentions('Check @msa and @graph architecture');
+    assert.ok(msaEnriched.includes('<context type="@msa">') && msaEnriched.includes('<context type="@graph">'));
+
+    fs.rmSync(path.join(workspaceRoot, testMsaDir), { recursive: true, force: true });
+    console.log('  ✔ Cloud-Native eGovFrame MSA & AST Code-Graph Suite 100% verified!\n');
+
     const totalMs = Date.now() - startTime;
     console.log('╔══════════════════════════════════════════════════════════════════════╗');
     console.log(`║  🎉 ALL NEXT-GEN SUITES PASSED IN ${String(totalMs + 'ms').padEnd(10)} (100% INTEGRITY)       ║`);
