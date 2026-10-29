@@ -44,7 +44,7 @@
       align-items: center;
       justify-content: space-between;
       z-index: 10;
-      gap: 12px;
+      gap: 10px;
       flex-wrap: wrap;
     }
     .logo-group {
@@ -86,7 +86,7 @@
     .controls {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       flex-wrap: wrap;
     }
     .layer-filter {
@@ -119,14 +119,14 @@
       background: #374151;
       color: #fff;
       border: 1px solid #4b5563;
-      padding: 5px 10px;
+      padding: 5px 9px;
       border-radius: 6px;
       font-size: 11px;
       font-weight: 600;
       cursor: pointer;
       display: flex;
       align-items: center;
-      gap: 5px;
+      gap: 4px;
       transition: all 0.2s;
       white-space: nowrap;
     }
@@ -142,7 +142,7 @@
       padding: 5px 10px;
       border-radius: 6px;
       font-size: 11px;
-      width: 170px;
+      width: 155px;
     }
     .search-box:focus { outline: none; border-color: #38bdf8; }
 
@@ -264,6 +264,15 @@
     .node.dynamic circle { fill: #78350f; stroke: var(--dynamic-color); filter: drop-shadow(0 0 6px var(--dynamic-glow)); }
     .node.egov circle { stroke: #38bdf8; filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.6)); }
 
+    /* eGov 5-Tier distinctive node fills */
+    .node.tier-controller circle { fill: #082f49; stroke: #38bdf8; }
+    .node.tier-serviceimpl circle { fill: #022c22; stroke: #34d399; }
+    .node.tier-service circle { fill: #064e3b; stroke: #6ee7b7; }
+    .node.tier-mapper circle { fill: #2e1065; stroke: #c084fc; }
+    .node.tier-mybatissql circle { fill: #451a03; stroke: #fbbf24; }
+    .node.tier-databasetable circle { fill: #450a0a; stroke: #f87171; }
+    .node.tier-vo circle { fill: #1e1b4b; stroke: #a5b4fc; }
+
     .node:hover circle, .node.selected circle {
       stroke-width: 4px;
       stroke: #fff;
@@ -302,7 +311,7 @@
       height: 100%;
     }
     .inspector-header {
-      padding: 12px 16px;
+      padding: 10px 14px;
       border-bottom: 1px solid var(--border-color);
       display: flex;
       align-items: center;
@@ -310,11 +319,14 @@
       background: #1e293b;
     }
     .inspector-title {
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 700;
       display: flex;
       align-items: center;
       gap: 6px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .close-btn {
       background: transparent;
@@ -355,10 +367,10 @@
     .inspector-body {
       flex: 1;
       overflow-y: auto;
-      padding: 16px;
+      padding: 14px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 12px;
     }
 
     /* SPO Triple Card */
@@ -466,6 +478,7 @@
     .code-header {
       display: flex;
       justify-content: space-between;
+      align-items: center;
       font-size: 10px;
       color: #64748b;
     }
@@ -546,6 +559,7 @@
       <!-- Mode & View Toggles -->
       <button class="btn" id="egov-mode-btn" onclick="toggleEgovMode()">🏛️ 전자정부 모드</button>
       <button class="btn" id="layout-toggle-btn" onclick="toggleLayout()">📊 3계층 스윔레인</button>
+      <button class="btn" id="focus-btn" onclick="toggleFocusMode()">🎯 집중 뷰</button>
       <button class="btn" id="freeze-btn" onclick="togglePhysicsFreeze()">📌 물리 고정</button>
       
       <!-- Modals & Tools -->
@@ -553,6 +567,7 @@
       <button class="btn" onclick="showEgovBridgeModal()" style="border-color:#38bdf8; color:#7dd3fc;">🏛️ 전자정부 감사</button>
       <button class="btn" onclick="showGovernanceModal()" style="border-color:#10b981; color:#6ee7b7;">🛡️ 거버넌스</button>
       <button class="btn" onclick="showExportModal()" style="border-color:#6366f1; color:#c7d2fe;">💾 익스포트</button>
+      <button class="btn" onclick="exportDiagramImage('png')" style="border-color:#10b981; color:#a7f3d0;">📸 PNG 저장</button>
 
       <!-- Search Input -->
       <input type="text" id="search-input" class="search-box" placeholder="🔍 노드/메서드/테이블..." oninput="onSearch(this.value)">
@@ -584,7 +599,10 @@
         <div class="inspector-title" id="inspector-title">
           <span>🔍</span> 온톨로지 상세 정보
         </div>
-        <button class="close-btn" onclick="closeInspector()">✕</button>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <button class="btn" style="font-size:10px; padding:2px 7px; background:#0284c7; border:none;" onclick="jumpToEditorCode()" title="VS Code 에디터에서 해당 소스 열기">📂 소스 열기</button>
+          <button class="close-btn" onclick="closeInspector()">✕</button>
+        </div>
       </div>
 
       <!-- Tab Navigation -->
@@ -592,7 +610,7 @@
         <button class="itab-btn active" id="btn-tab-spo" onclick="switchTab('spo')">📋 SPO 트리플</button>
         <button class="itab-btn" id="btn-tab-egov" onclick="switchTab('egov')">🏛️ 전자정부 연계</button>
         <button class="itab-btn" id="btn-tab-code" onclick="switchTab('code')">💻 소스 코드</button>
-        <button class="itab-btn" id="btn-tab-query" onclick="switchTab('query')">⚡ Cypher/SPARQL</button>
+        <button class="itab-btn" id="btn-tab-query" onclick="switchTab('query')">⚡ Cypher/Mermaid</button>
       </div>
 
       <div class="inspector-body">
@@ -664,15 +682,24 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
     return ResponseEntity.ok(result);
 }</code></pre>
           </div>
+          <button class="btn primary" style="width:100%; padding:8px; justify-content:center;" onclick="jumpToEditorCode()">
+            📂 VS Code 에디터에서 소스 열기 (해당 Line 바로가기)
+          </button>
         </div>
 
-        <!-- TAB 4: SPARQL / Cypher / W3C Turtle Exporter -->
+        <!-- TAB 4: SPARQL / Cypher / Mermaid Generator -->
         <div id="tab-query-content" style="display:none; flex-direction:column; gap:10px;">
           <div style="display:flex; justify-content:space-between; align-items:center;">
-            <span style="font-size:11px; color:#94a3b8;">선택 노드 기반 지식그래프 쿼리</span>
+            <span style="font-size:11px; color:#94a3b8;">Neo4j Cypher & W3C SPARQL</span>
             <button class="btn" style="padding:3px 8px; font-size:10px;" onclick="copyActiveQuery()">📋 쿼리 복사</button>
           </div>
-          <textarea id="node-query-preview" style="background:#0b0f19; border:1px solid #334155; color:#38bdf8; font-family:monospace; font-size:10px; height:180px; padding:8px; border-radius:6px; resize:none;" readonly></textarea>
+          <textarea id="node-query-preview" style="background:#0b0f19; border:1px solid #334155; color:#38bdf8; font-family:monospace; font-size:10px; height:110px; padding:8px; border-radius:6px; resize:none;" readonly></textarea>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px;">
+            <span style="font-size:11px; color:#94a3b8;">Mermaid 아키텍처 다이어그램</span>
+            <button class="btn" style="padding:3px 8px; font-size:10px;" onclick="copyMermaidDiagram()">📋 Mermaid 복사</button>
+          </div>
+          <textarea id="node-mermaid-preview" style="background:#0b0f19; border:1px solid #334155; color:#34d399; font-family:monospace; font-size:10px; height:120px; padding:8px; border-radius:6px; resize:none;" readonly></textarea>
         </div>
       </div>
     </div>
@@ -737,10 +764,21 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
   </footer>
 
   <script>
+    // --- VS Code Webview API hook ---
+    let vscode = null;
+    try {
+      if (typeof acquireVsCodeApi === 'function') {
+        vscode = acquireVsCodeApi();
+      }
+    } catch (e) {
+      vscode = null;
+    }
+
     // --- Global State ---
     let ontologyData = null;
     let currentLayout = 'force'; // 'force' | 'swimlane'
     let egovMode = false;
+    let focusMode = false;
     let physicsFrozen = false;
     let activeLayers = { semantic: true, kinetic: true, dynamic: true };
     let svg, g, linkElements, linkLabels, nodeElements, simulation;
@@ -751,22 +789,22 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
     // --- Built-in Fallback Data ---
     const defaultOntologyData = {
       nodes: [
-        { id: "EgovCalculatorApiController", label: "EgovCalculatorApiController", layer: "semantic", kind: "RestController", file: "src/api/EgovCalculatorApiController.java", line: 25, code: "@RestController\n@RequestMapping(\"/api/v1/calculators\")\npublic class EgovCalculatorApiController { ... }", metadata: { isEgovFrame: true, egovLayer: "Controller", egovComponentName: "공학용 계산기 클라우드 MSA" } },
-        { id: "EgovCalculatorMsaService", label: "EgovCalculatorMsaService", layer: "semantic", kind: "ServiceComponent", file: "src/service/EgovCalculatorMsaService.java", line: 15, code: "public interface EgovCalculatorMsaService { ... }", metadata: { isEgovFrame: true, egovLayer: "Service", egovComponentName: "공학용 계산기 클라우드 MSA" } },
-        { id: "CalculatorDto", label: "CalculatorDto", layer: "semantic", kind: "DataTransferObject", file: "src/model/CalculatorDto.java", line: 10, code: "public class CalculatorDto implements Serializable { private String expression; ... }", metadata: { isEgovFrame: true, egovLayer: "VO" } },
-        { id: "CalculatorMsaMapper", label: "CalculatorMsaMapper", layer: "semantic", kind: "DatabaseMapper", file: "src/mapper/CalculatorMsaMapper.java", line: 12, code: "@Mapper\npublic interface CalculatorMsaMapper { ... }", metadata: { isEgovFrame: true, egovLayer: "Mapper" } },
+        { id: "EgovCalculatorApiController", label: "EgovCalculatorApiController", layer: "semantic", kind: "RestController", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/api/EgovCalculatorApiController.java", line: 27, code: "@RestController\n@RequestMapping(\"/api/v1/calculators\")\npublic class EgovCalculatorApiController { ... }", metadata: { isEgovFrame: true, egovLayer: "Controller", egovComponentName: "공학용 계산기 클라우드 MSA" } },
+        { id: "EgovCalculatorMsaService", label: "EgovCalculatorMsaService", layer: "semantic", kind: "ServiceComponent", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/service/EgovCalculatorMsaService.java", line: 5, code: "public interface EgovCalculatorMsaService { ... }", metadata: { isEgovFrame: true, egovLayer: "Service", egovComponentName: "공학용 계산기 클라우드 MSA" } },
+        { id: "CalculatorDto", label: "CalculatorDto", layer: "semantic", kind: "DataTransferObject", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/service/CalculatorDto.java", line: 10, code: "public class CalculatorDto implements Serializable { private String expression; ... }", metadata: { isEgovFrame: true, egovLayer: "VO" } },
+        { id: "CalculatorMsaMapper", label: "CalculatorMsaMapper", layer: "semantic", kind: "DatabaseMapper", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/service/impl/CalculatorMsaMapper.java", line: 12, code: "@Mapper\npublic interface CalculatorMsaMapper { ... }", metadata: { isEgovFrame: true, egovLayer: "Mapper" } },
         { id: "Table:TB_CALCULATOR", label: "🗄️ TB_CALCULATOR", layer: "semantic", kind: "DatabaseTable", file: "schema.sql", line: 1, code: "CREATE TABLE TB_CALCULATOR ( CALC_ID VARCHAR(30) PRIMARY KEY );", metadata: { isEgovFrame: true, egovLayer: "DatabaseTable" } },
         
-        { id: "calculateCalculator()", label: "calculateCalculator()", layer: "kinetic", kind: "CalculationOperation", file: "EgovCalculatorMsaServiceImpl.java", line: 45, code: "public CalculatorDto calculateCalculator(CalculatorDto dto) {\n    double res = eval(dto.getExpression());\n    dto.setResult(res);\n    return dto;\n}", metadata: { isEgovFrame: true, egovLayer: "ServiceImpl" } },
-        { id: "insertCalculator()", label: "insertCalculator()", layer: "kinetic", kind: "DataMutation", file: "CalculatorMsaMapper.java", line: 20, code: "int insertCalculator(CalculatorDto dto);", metadata: { isEgovFrame: true, egovLayer: "Mapper" } },
-        { id: "Query:CalculatorMsaMapper.selectCalculatorList", label: "📜 selectCalculatorList (SELECT)", layer: "kinetic", kind: "MyBatisQuery", file: "Calculator_MSA_SQL_Mapper.xml", line: 35, code: "<select id=\"selectCalculatorList\"> SELECT * FROM TB_CALCULATOR </select>", metadata: { isEgovFrame: true, egovLayer: "MyBatisSQL" } },
-        { id: "PaginationInfo", label: "📊 PaginationInfo", layer: "kinetic", kind: "EgovPaginationEngine", file: "EgovCalculatorApiController.java", line: 38, code: "PaginationInfo paginationInfo = new PaginationInfo();", metadata: { isEgovFrame: true, egovLayer: "Pagination" } },
-        { id: "publishCalculateEvent()", label: "publishCalculateEvent()", layer: "kinetic", kind: "EventPublisher", file: "CalculatorEventPublisher.java", line: 30, code: "kafkaTemplate.send(\"calculator-events\", dto);", metadata: { isEgovFrame: true, egovLayer: "EventStream" } },
+        { id: "calculateCalculator()", label: "calculateCalculator()", layer: "kinetic", kind: "CalculationOperation", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/service/impl/EgovCalculatorMsaServiceImpl.java", line: 45, code: "public CalculatorDto calculateCalculator(CalculatorDto dto) {\n    double res = eval(dto.getExpression());\n    dto.setResult(res);\n    return dto;\n}", metadata: { isEgovFrame: true, egovLayer: "ServiceImpl" } },
+        { id: "insertCalculator()", label: "insertCalculator()", layer: "kinetic", kind: "DataMutation", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/service/impl/CalculatorMsaMapper.java", line: 20, code: "int insertCalculator(CalculatorDto dto);", metadata: { isEgovFrame: true, egovLayer: "Mapper" } },
+        { id: "Query:CalculatorMsaMapper.selectCalculatorList", label: "📜 selectCalculatorList (SELECT)", layer: "kinetic", kind: "MyBatisQuery", file: "egov-msa-generated/calculator-service/src/main/resources/egovframework/mapper/calculator/Calculator_MSA_SQL_Mapper.xml", line: 35, code: "<select id=\"selectCalculatorList\"> SELECT * FROM TB_CALCULATOR </select>", metadata: { isEgovFrame: true, egovLayer: "MyBatisSQL" } },
+        { id: "PaginationInfo", label: "📊 PaginationInfo", layer: "kinetic", kind: "EgovPaginationEngine", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/api/EgovCalculatorApiController.java", line: 38, code: "PaginationInfo paginationInfo = new PaginationInfo();", metadata: { isEgovFrame: true, egovLayer: "Pagination" } },
+        { id: "publishCalculateEvent()", label: "publishCalculateEvent()", layer: "kinetic", kind: "EventPublisher", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/event/CalculatorEventPublisher.java", line: 30, code: "kafkaTemplate.send(\"calculator-events\", dto);", metadata: { isEgovFrame: true, egovLayer: "EventStream" } },
 
-        { id: "POST /api/v1/calculators/calculate", label: "POST /api/v1/calculators/calculate", layer: "dynamic", kind: "RestEndpoint", file: "EgovCalculatorApiController.java", line: 103, code: "@PostMapping(\"/calculate\")\npublic ResponseEntity<CalculatorDto> calculateCalculator(@RequestBody CalculatorDto dto)", metadata: { isEgovFrame: true, egovLayer: "Controller" } },
-        { id: "GET /api/v1/calculators", label: "GET /api/v1/calculators", layer: "dynamic", kind: "RestEndpoint", file: "EgovCalculatorApiController.java", line: 35, code: "@GetMapping\npublic ResponseEntity<Map<String, Object>> selectCalculatorList(...)", metadata: { isEgovFrame: true, egovLayer: "Controller" } },
-        { id: "CircuitBreaker:calculatorCircuitBreaker", label: "🛡️ CircuitBreaker", layer: "dynamic", kind: "ResilienceCircuitBreaker", file: "EgovCalculatorApiController.java", line: 104, code: "@CircuitBreaker(name = \"calculatorCircuitBreaker\", fallbackMethod = \"fallbackCalculate\")", metadata: { isEgovFrame: true, egovLayer: "Resilience" } },
-        { id: "KafkaTopic:calculator-events", label: "⚡ Kafka Event Stream", layer: "dynamic", kind: "EventStreamSaga", file: "docker-compose.msa.yml", line: 1, code: "kafka-topic: calculator-events (CQRS Saga Event Stream)", metadata: { isEgovFrame: true, egovLayer: "EventStream" } }
+        { id: "POST /api/v1/calculators/calculate", label: "POST /api/v1/calculators/calculate", layer: "dynamic", kind: "RestEndpoint", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/api/EgovCalculatorApiController.java", line: 103, code: "@PostMapping(\"/calculate\")\npublic ResponseEntity<CalculatorDto> calculateCalculator(@RequestBody CalculatorDto dto)", metadata: { isEgovFrame: true, egovLayer: "Controller" } },
+        { id: "GET /api/v1/calculators", label: "GET /api/v1/calculators", layer: "dynamic", kind: "RestEndpoint", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/api/EgovCalculatorApiController.java", line: 35, code: "@GetMapping\npublic ResponseEntity<Map<String, Object>> selectCalculatorList(...)", metadata: { isEgovFrame: true, egovLayer: "Controller" } },
+        { id: "CircuitBreaker:calculatorCircuitBreaker", label: "🛡️ CircuitBreaker", layer: "dynamic", kind: "ResilienceCircuitBreaker", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/api/EgovCalculatorApiController.java", line: 104, code: "@CircuitBreaker(name = \"calculatorCircuitBreaker\", fallbackMethod = \"fallbackCalculate\")", metadata: { isEgovFrame: true, egovLayer: "Resilience" } },
+        { id: "KafkaTopic:calculator-events", label: "⚡ Kafka Event Stream", layer: "dynamic", kind: "EventStreamSaga", file: "egov-msa-generated/calculator-service/docker-compose.msa.yml", line: 1, code: "kafka-topic: calculator-events (CQRS Saga Event Stream)", metadata: { isEgovFrame: true, egovLayer: "EventStream" } }
       ],
       links: [
         { source: "POST /api/v1/calculators/calculate", target: "calculateCalculator()", predicate: "triggers_action", layer: "dynamic", action: { name: "HTTP 요청 수신 및 연산 액션 디스패치", type: "TRIGGER" } },
@@ -789,6 +827,17 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
     window.addEventListener('DOMContentLoaded', () => {
       initD3Graph();
       fetchLiveOntology();
+
+      if (vscode) {
+        window.addEventListener('message', event => {
+          const message = event.data;
+          if (message.type === 'ontologyData' && message.data) {
+            ontologyData = message.data;
+            renderGraph();
+          }
+        });
+        vscode.postMessage({ type: 'requestOntologyData' });
+      }
     });
 
     // Fetch live ontology data from REST API or fallback
@@ -855,10 +904,21 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
     function renderGraph() {
       if (!ontologyData) return;
 
-      // Filter Nodes based on active layers & eGov mode
+      // Filter Nodes based on active layers, eGov mode, and focus mode
       let nodes = ontologyData.nodes.filter(n => activeLayers[n.layer]);
       if (egovMode) {
         nodes = nodes.filter(n => n.metadata && n.metadata.isEgovFrame);
+      }
+
+      if (focusMode && selectedNode) {
+        const neighborIds = new Set([selectedNode.id]);
+        ontologyData.links.forEach(l => {
+          const s = typeof l.source === 'object' ? l.source.id : l.source;
+          const t = typeof l.target === 'object' ? l.target.id : l.target;
+          if (s === selectedNode.id) neighborIds.add(t);
+          if (t === selectedNode.id) neighborIds.add(s);
+        });
+        nodes = nodes.filter(n => neighborIds.has(n.id));
       }
 
       const nodeIds = new Set(nodes.map(n => n.id));
@@ -931,7 +991,10 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
         .selectAll('g')
         .data(nodes)
         .join('g')
-        .attr('class', d => `node ${d.layer} ${d.metadata && d.metadata.isEgovFrame ? 'egov' : ''}`)
+        .attr('class', d => {
+          const tierClass = d.metadata && d.metadata.egovLayer ? `tier-${d.metadata.egovLayer.toLowerCase()}` : '';
+          return `node ${d.layer} ${d.metadata && d.metadata.isEgovFrame ? 'egov' : ''} ${tierClass}`;
+        })
         .call(d3.drag()
           .on('start', dragstarted)
           .on('drag', dragged)
@@ -1008,7 +1071,6 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
       const mw = body.clientWidth || 210;
       const mh = body.clientHeight || 116;
 
-      // Calculate bounding box of graph nodes
       const xs = nodes.map(n => n.x || 0);
       const ys = nodes.map(n => n.y || 0);
       const minX = Math.min(...xs) - 80;
@@ -1023,7 +1085,6 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
 
       minimapSvg.selectAll('*').remove();
 
-      // Render mini dots
       minimapSvg.selectAll('circle')
         .data(nodes)
         .join('circle')
@@ -1102,7 +1163,7 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
       }
 
       document.getElementById('spo-inspector').classList.remove('collapsed');
-      document.getElementById('inspector-title').innerHTML = `<span>🟣</span> 온톨로지 노드: ${node.label || node.id}`;
+      document.getElementById('inspector-title').innerHTML = `<span>🟣</span> ${node.label || node.id}`;
 
       // Link for SPO
       const link = ontologyData.links.find(l => {
@@ -1137,8 +1198,9 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
       document.getElementById('code-line').textContent = `Line ${node.line || 1}`;
       document.getElementById('code-snippet').textContent = node.code || `// ${node.label} (${node.kind})\n// Layer: ${node.layer}`;
 
-      // Live Query Preview
+      // Live Query & Mermaid Previews
       updateNodeQueryPreview(node);
+      updateNodeMermaidPreview(node);
 
       highlightSubGraph(node.id);
     }
@@ -1178,16 +1240,53 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
       });
     }
 
+    function jumpToEditorCode() {
+      if (!selectedNode || !selectedNode.file) {
+        alert('연결된 소스 파일 정보가 없습니다.');
+        return;
+      }
+      if (vscode) {
+        vscode.postMessage({ type: 'openFile', file: selectedNode.file, line: selectedNode.line || 1 });
+      } else {
+        alert(`📂 소스 파일 위치: ${selectedNode.file} (Line ${selectedNode.line || 1})`);
+      }
+    }
+
     function updateNodeQueryPreview(node) {
       const cypher = `// Neo4j Cypher Query for [${node.id}]\nMATCH (s {id: "${node.id}"})-[r]->(o)\nRETURN s, r, o LIMIT 25;`;
-      const sparql = `# W3C SPARQL Query for [${node.id}]\nSELECT ?predicate ?object WHERE {\n  egov:${node.id} ?predicate ?object .\n}`;
+      const sparql = `# W3C SPARQL Query for [${node.id}]\nPREFIX egov: <http://egovframe.go.kr/ontology#>\nSELECT ?predicate ?object WHERE {\n  egov:${node.id} ?predicate ?object .\n}`;
       document.getElementById('node-query-preview').value = `${cypher}\n\n${sparql}`;
+    }
+
+    function updateNodeMermaidPreview(node) {
+      const cleanId = id => id.replace(/[^A-Za-z0-9_]/g, '_');
+      const lines = ['graph TD'];
+      lines.push(`  ${cleanId(node.id)}["<b>${node.label || node.id}</b><br/>(${node.kind})"]:::active`);
+
+      ontologyData.links.forEach(l => {
+        const s = typeof l.source === 'object' ? l.source.id : l.source;
+        const t = typeof l.target === 'object' ? l.target.id : l.target;
+        if (s === node.id) {
+          lines.push(`  ${cleanId(s)} -->|${l.predicate}| ${cleanId(t)}["${t}"]`);
+        } else if (t === node.id) {
+          lines.push(`  ${cleanId(s)}["${s}"] -->|${l.predicate}| ${cleanId(t)}`);
+        }
+      });
+
+      lines.push('  classDef active fill:#0284c7,stroke:#38bdf8,stroke-width:2px,color:#fff;');
+      document.getElementById('node-mermaid-preview').value = lines.join('\n');
     }
 
     function copyActiveQuery() {
       const q = document.getElementById('node-query-preview').value;
       navigator.clipboard.writeText(q);
-      alert('📋 온톨로지 Cypher & SPARQL 쿼리가 클립보드에 복사되었습니다!');
+      alert('📋 Neo4j Cypher & W3C SPARQL 쿼리가 클립보드에 복사되었습니다!');
+    }
+
+    function copyMermaidDiagram() {
+      const m = document.getElementById('node-mermaid-preview').value;
+      navigator.clipboard.writeText(m);
+      alert('📋 Mermaid 아키텍처 다이어그램이 클립보드에 복사되었습니다!');
     }
 
     // --- Controls & Toggles ---
@@ -1208,6 +1307,18 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
       } else {
         statusEl.textContent = '상태: Palantir Foundry 온톨로지 & 전자정부 브릿지 가동 중';
       }
+      renderGraph();
+    }
+
+    function toggleFocusMode() {
+      if (!selectedNode) {
+        alert('먼저 집중하고자 하는 온톨로지 노드를 클릭해 선택해주세요.');
+        return;
+      }
+      focusMode = !focusMode;
+      const btn = document.getElementById('focus-btn');
+      btn.classList.toggle('active-mode', focusMode);
+      btn.textContent = focusMode ? '🌐 전체 뷰' : '🎯 집중 뷰';
       renderGraph();
     }
 
@@ -1246,6 +1357,42 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
       }
     }
 
+    // Export diagram as High-Res PNG or SVG
+    function exportDiagramImage(format = 'png') {
+      const svgEl = document.getElementById('graph-canvas');
+      const svgString = new XMLSerializer().serializeToString(svgEl);
+      const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+      const URL = window.URL || window.webkitURL || window;
+      const blobURL = URL.createObjectURL(svgBlob);
+
+      if (format === 'svg') {
+        const dl = document.createElement('a');
+        dl.download = `hyperagent-ontology-${Date.now()}.svg`;
+        dl.href = blobURL;
+        dl.click();
+        return;
+      }
+
+      // Convert to PNG via off-screen Canvas
+      const img = new Image();
+      img.onload = function() {
+        const canvas = document.createElement('canvas');
+        canvas.width = svgEl.clientWidth * 2;
+        canvas.height = svgEl.clientHeight * 2;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#0a0f1d';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+        const pngUrl = canvas.toDataURL('image/png');
+        const dl = document.createElement('a');
+        dl.download = `hyperagent-ontology-${Date.now()}.png`;
+        dl.href = pngUrl;
+        dl.click();
+      };
+      img.src = blobURL;
+    }
+
     async function showEgovBridgeModal() {
       document.getElementById('egov-modal').style.display = 'flex';
       const body = document.getElementById('egov-modal-body');
@@ -1254,7 +1401,6 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
       try {
         const res = await fetch('/api/v1/ontology/egov-bridge');
         const data = await res.json();
-        const tier = data.architectureTier || {};
         body.innerHTML = `
           <div style="background:#0f172a; padding:12px; border-radius:8px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; border:1px solid #0284c7;">
             <div>
@@ -1448,7 +1594,6 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
         return matches ? 1 : 0.15;
       });
 
-      // Smooth camera pan to first match
       if (firstMatch && firstMatch.x && firstMatch.y) {
         const container = document.getElementById('main-container');
         svg.transition().duration(500).call(

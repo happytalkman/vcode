@@ -563,6 +563,33 @@ class HyperAgentChatViewProvider {
 							{ enableScripts: true, retainContextWhenHidden: true }
 						);
 						panel.webview.html = fs.readFileSync(viewerPath, 'utf8');
+
+						// Bidirectional message handler between D3 Ontology Viewer and VS Code Editor
+						panel.webview.onDidReceiveMessage(async (msg) => {
+							if (msg.type === 'openFile' && msg.file) {
+								const targetAbs = path.isAbsolute(msg.file) ? msg.file : path.resolve(rootPath, msg.file);
+								if (fs.existsSync(targetAbs)) {
+									const doc = await vscode.workspace.openTextDocument(targetAbs);
+									const editor = await vscode.window.showTextDocument(doc, vscode.ViewColumn.One);
+									const line = Math.max(0, (msg.line || 1) - 1);
+									const pos = new vscode.Position(line, 0);
+									editor.selection = new vscode.Selection(pos, pos);
+									editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
+								} else {
+									vscode.window.showWarningMessage(`파일을 찾을 수 없습니다: ${msg.file}`);
+								}
+							} else if (msg.type === 'requestOntologyData') {
+								const { getOntologyEngine } = require('./ontologyGraph');
+								const engine = getOntologyEngine(rootPath);
+								const data = engine.buildOntology();
+								panel.webview.postMessage({ type: 'ontologyData', data });
+							} else if (msg.type === 'requestEgovBridge') {
+								const { getOntologyEngine } = require('./ontologyGraph');
+								const engine = getOntologyEngine(rootPath);
+								const data = engine.bridgeEgovFrameToOntology();
+								panel.webview.postMessage({ type: 'egovBridgeData', data });
+							}
+						});
 					} catch (e) {
 						vscode.env.openExternal(vscode.Uri.parse('http://localhost:8080/ontology'));
 					}
