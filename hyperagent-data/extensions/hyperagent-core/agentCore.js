@@ -1071,6 +1071,47 @@ class HyperAgentCore {
                 return `[Base44 Schema-Contract Validator & Self-Healer] Scanned ${out.scannedFiles} files | Findings: ${out.findingsCount} | Auto-Healed: ${out.healedCount}\n${JSON.stringify(out.healedEntities, null, 2)}`;
             }
 
+            case 'egov_vibe_compile': {
+                const { getEgovVibeEngine } = require('./egovVibeEngine');
+                const vibe = getEgovVibeEngine(this.workspaceRoot, this.shadowGit);
+                const out = vibe.compileVibeIntentToFullStack({
+                    prompt: args.prompt || '',
+                    domainName: args.domain_name || '',
+                    koreanTitle: args.korean_title || '',
+                    columns: args.columns || ''
+                });
+                return `[eGov-Vibe Full-Stack Compiled] Domain: ${out.domainName} (${out.koreanTitle}) | KRDS App: ${out.krdsAppUrl} | Seeded Records: ${out.seededCount} | Guardrail: ${out.guardrail.badgeText} | Deliverable: ${out.deliverables.deliverableFile}`;
+            }
+
+            case 'egov_vibe_click_mutate': {
+                const { getEgovVibeEngine } = require('./egovVibeEngine');
+                const vibe = getEgovVibeEngine(this.workspaceRoot, this.shadowGit);
+                const out = vibe.applyVisualClickToVibeMutation({
+                    domainName: args.domain_name,
+                    targetField: args.target_field,
+                    mutationPrompt: args.mutation_prompt
+                });
+                return `[Click-to-Vibe 6-Layer Atomic Mutation Complete] Domain: ${out.domainName} | Added Field: ${out.addedField.name} (${out.addedField.label}) | Mutated Files (${out.mutatedFiles.length}): ${out.mutatedFiles.join(', ')} | Guardrail: ${out.guardrail.badgeText}`;
+            }
+
+            case 'egov_vibe_mybatis_emulator': {
+                const { getEgovVibeEngine } = require('./egovVibeEngine');
+                const vibe = getEgovVibeEngine(this.workspaceRoot, this.shadowGit);
+                const out = vibe.executeMyBatisQuery({
+                    domainName: args.domain_name || '',
+                    statementId: args.statement_id || '',
+                    params: args.params || {}
+                });
+                return `[MyBatis Dynamic SQL Emulator] ${out.telemetry.namespace}.${out.telemetry.statementId} (${out.telemetry.elapsedMs}ms)\nPrepared SQL: ${out.telemetry.preparedSql}\nParams: ${JSON.stringify(out.telemetry.boundValues)} | Rows: ${out.telemetry.rowCount}`;
+            }
+
+            case 'egov_vibe_compose_block': {
+                const { getEgovVibeEngine } = require('./egovVibeEngine');
+                const vibe = getEgovVibeEngine(this.workspaceRoot, this.shadowGit);
+                const out = vibe.composeCommonComponentBlock(args.domain_name, args.block_code);
+                return `[eGov Common Component Block Composed] ${out.block.code} (${out.block.name}) -> Domain: ${out.domainName} | Active Blocks: ${out.activeBlocks.join(', ')}`;
+            }
+
             default:
                 if (name.startsWith('mcp_')) {
                     return await mcpHub.executeMcpTool(this.workspaceRoot, name, args);

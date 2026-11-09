@@ -384,6 +384,64 @@ async function main() {
         return;
     }
 
+    // Handle --vibe flag (eGovFrame 4.x One-Prompt Vibe Coding Full-Stack Compiler)
+    const vibeIdx = args.indexOf('--vibe');
+    if (vibeIdx !== -1) {
+        const vibePrompt = (args[vibeIdx + 1] && !args[vibeIdx + 1].startsWith('--'))
+            ? args[vibeIdx + 1]
+            : '소상공인 정책자금 신청 및 심사 워크플로우 만들어줘';
+        const out = await agent.executeTool('egov_vibe_compile', { prompt: vibePrompt });
+        console.log(colors.cyan(`\n✨ [eGov-Vibe One-Prompt Full-Stack Compiler]`));
+        console.log(colors.green(out));
+        return;
+    }
+
+    // Handle --vibe-mutate flag (Visual Click-to-Vibe 6-Layer Atomic Mutator)
+    const vibeMutateIdx = args.indexOf('--vibe-mutate');
+    if (vibeMutateIdx !== -1) {
+        const specStr = (args[vibeMutateIdx + 1] && !args[vibeMutateIdx + 1].startsWith('--'))
+            ? args[vibeMutateIdx + 1]
+            : 'PolicyFundApply:applyAmount:1억 원 상한 검증 및 부가세 10% 자동계산 컬럼 추가';
+        const [domain_name, target_field, ...rest] = specStr.split(':');
+        const out = await agent.executeTool('egov_vibe_click_mutate', {
+            domain_name: domain_name || 'PolicyFundApply',
+            target_field: target_field || 'applyAmount',
+            mutation_prompt: rest.join(':') || '1억 원 상한 검증 및 부가세 10% 자동계산 컬럼 추가'
+        });
+        console.log(colors.cyan(`\n🎯 [Visual Click-to-Vibe 6-Layer Atomic Mutator]`));
+        console.log(colors.green(out));
+        return;
+    }
+
+    // Handle --vibe-mybatis flag (MyBatis Dynamic SQL Emulator)
+    const vibeMybatisIdx = args.indexOf('--vibe-mybatis');
+    if (vibeMybatisIdx !== -1) {
+        const specStr = (args[vibeMybatisIdx + 1] && !args[vibeMybatisIdx + 1].startsWith('--'))
+            ? args[vibeMybatisIdx + 1]
+            : 'PolicyFundApply';
+        const [domain_name, statement_id] = specStr.split(':');
+        const out = await agent.executeTool('egov_vibe_mybatis_emulator', {
+            domain_name: domain_name || 'PolicyFundApply',
+            statement_id: statement_id || ''
+        });
+        console.log(colors.cyan(`\n🗄️  [MyBatis Dynamic SQL Live Emulator]`));
+        console.log(colors.green(out));
+        return;
+    }
+
+    // Handle --pmo-deliverables flag (PMO 5 Major Public/Enterprise SI Deliverables)
+    if (args.includes('--pmo-deliverables')) {
+        const { getEgovVibeEngine } = require('../hyperagent-data/extensions/hyperagent-core/egovVibeEngine');
+        const vibe = getEgovVibeEngine(workspaceRoot, agent.shadowGit);
+        const out = vibe.generatePmoFiveDeliverables();
+        console.log(colors.cyan(`\n🏛️  [PMO 5대 핵심 산출물 생성 완료]`));
+        console.log(colors.green(`  ✔ 통합 마스터북: ${out.masterBook}`));
+        for (const f of out.files) {
+            console.log(colors.green(`  ✔ 산출물 파일: ${f}`));
+        }
+        return;
+    }
+
     if (!apiKey) {
         agent.setModel('zero-key/openai');
         console.log(colors.green(`⚡ Connected to Live Zero-Key Cloud LLM (Engine: zero-key/openai - No API Key Required)`));

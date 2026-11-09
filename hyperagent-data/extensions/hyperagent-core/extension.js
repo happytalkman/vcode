@@ -683,6 +683,59 @@ class HyperAgentChatViewProvider {
 					break;
 				}
 
+				case 'egovVibeCompile': {
+					try {
+						const { getEgovVibeEngine } = require('./egovVibeEngine');
+						const vibe = getEgovVibeEngine(agentInstance.workspaceRoot, agentInstance.shadowGit);
+						const out = vibe.compileVibeIntentToFullStack({
+							prompt: data.prompt || '',
+							domainName: data.domainName || '',
+							koreanTitle: data.koreanTitle || '',
+							columns: data.columns || ''
+						});
+						const runner = getLocalServerRunner(agentInstance.workspaceRoot);
+						const serverInfo = await runner.startServer({ port: 8080, openBrowser: false });
+						const appUrl = `${serverInfo.url}${out.krdsAppUrl}`;
+						vscode.env.openExternal(vscode.Uri.parse(appUrl));
+						webviewView.webview.postMessage({ type: 'egovVibeResult', result: out, appUrl });
+					} catch (e) {
+						webviewView.webview.postMessage({ type: 'error', error: e.message });
+					}
+					break;
+				}
+
+				case 'egovVibeClickMutate': {
+					try {
+						const { getEgovVibeEngine } = require('./egovVibeEngine');
+						const vibe = getEgovVibeEngine(agentInstance.workspaceRoot, agentInstance.shadowGit);
+						const out = vibe.applyVisualClickToVibeMutation({
+							domainName: data.domainName || 'PolicyFundApply',
+							targetField: data.targetField || 'applyAmount',
+							mutationPrompt: data.mutationPrompt || ''
+						});
+						webviewView.webview.postMessage({ type: 'egovVibeResult', result: out });
+					} catch (e) {
+						webviewView.webview.postMessage({ type: 'error', error: e.message });
+					}
+					break;
+				}
+
+				case 'egovVibeMyBatisExecute': {
+					try {
+						const { getEgovVibeEngine } = require('./egovVibeEngine');
+						const vibe = getEgovVibeEngine(agentInstance.workspaceRoot, agentInstance.shadowGit);
+						const out = vibe.executeMyBatisQuery({
+							domainName: data.domainName || 'PolicyFundApply',
+							statementId: data.statementId || '',
+							params: data.params || {}
+						});
+						webviewView.webview.postMessage({ type: 'egovVibeResult', result: out });
+					} catch (e) {
+						webviewView.webview.postMessage({ type: 'error', error: e.message });
+					}
+					break;
+				}
+
 				case 'runPrompt': {
 					try {
 						const finalResult = await agentInstance.runUserMessage(data.prompt, {

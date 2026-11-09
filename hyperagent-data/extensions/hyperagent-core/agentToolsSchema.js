@@ -692,6 +692,69 @@ const TOOLS_SCHEMA = [
                 }
             }
         }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'egov_vibe_compile',
+            description: '전자정부프레임워크(eGovFrame 4.x) 특화 바이브코딩 원프롬프트 풀스택 컴파일러: 자연어 요구사항 한 줄로 eGov 백엔드(Controller/ServiceImpl/Mapper/MyBatis XML/VO/DDL) + 대한민국 범정부 UI/UX(KRDS) 웹 앱 + 한국어 시드 데이터 + 행안부 47개 시큐어코딩 가드레일 + 공공 SI 5대 산출물을 원스톱 생성합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    prompt: { type: 'string', description: '자연어 바이브코딩 요구사항 (예: 소상공인 정책자금 신청 및 심사 워크플로우 만들어줘)' },
+                    domain_name: { type: 'string', description: '도메인명 (PascalCase, 예: PolicyFundApply)' },
+                    korean_title: { type: 'string', description: '한글 서비스명 (예: 소상공인 정책자금 신청·심사)' },
+                    columns: { type: 'string', description: '컬럼 명세 (예: reqId:String:신청번호, applicantNm:String:신청자명, applyAmount:int:신청금액)' }
+                },
+                required: ['prompt']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'egov_vibe_click_mutate',
+            description: 'Visual Click-to-Vibe 6계층 동시 수정기: 화면의 특정 컬럼/필드를 지정해 검증 규칙(@Max 등)이나 파생 자동계산 컬럼을 지시하면 KRDS UI, Java VO/DTO, ServiceImpl, MyBatis XML, SQL DDL, Base44 Entity를 단일 트랜잭션으로 동시 수정합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    domain_name: { type: 'string', description: '대상 도메인명 (예: PolicyFundApply)' },
+                    target_field: { type: 'string', description: '클릭/선택한 대상 필드명 (예: applyAmount)' },
+                    mutation_prompt: { type: 'string', description: '바이브 수정 지시어 (예: 1억 원 상한 검증을 추가하고 부가세 10% 자동계산 컬럼 vatAmount를 추가해줘)' }
+                },
+                required: ['domain_name', 'target_field', 'mutation_prompt']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'egov_vibe_mybatis_emulator',
+            description: '무설치 MyBatis Dynamic SQL (*_SQL_Mapper.xml) 실시간 해석 및 실행 에뮬레이터: XML 내 <select>/<insert>/<update>/<delete> 및 <if test="..."> 동적 쿼리와 #{param} 바인딩을 실시간 파싱·실행하고 SQL 텔레메트리를 반환합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    domain_name: { type: 'string', description: '도메인명 (예: PolicyFundApply)' },
+                    statement_id: { type: 'string', description: '실행할 MyBatis 구문 ID (예: selectPolicyFundApplyList)' },
+                    params: { type: 'object', description: '바인딩 파라미터 객체 (예: { searchKeyword: "스마트", statusCd: "APPROVED" })' }
+                }
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'egov_vibe_compose_block',
+            description: '전자정부 253개 공통컴포넌트 레고 블록 조합기: COM-UAT-UIA(표준 로그인/RLS), COM-SYM-CCM-CCA(공통코드), COM-CML-FUP(첨부파일), COM-COP-APV(행정결재 상태머신), COM-COP-BBS(통합게시판) 블록을 대상 도메인 서비스에 즉시 장착합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    domain_name: { type: 'string', description: '대상 도메인명 (예: PolicyFundApply)' },
+                    block_code: { type: 'string', description: '공통컴포넌트 블록 코드 (COM-UAT-UIA | COM-SYM-CCM-CCA | COM-CML-FUP | COM-COP-APV | COM-COP-BBS)' }
+                },
+                required: ['domain_name', 'block_code']
+            }
+        }
     }
 ];
 

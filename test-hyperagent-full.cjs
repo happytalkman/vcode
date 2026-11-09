@@ -536,7 +536,7 @@ async function runTests() {
     console.log('[SUITE 17] Instant Local Dev Server & Live Web Preview Runner ("실행시켜줘" Engine)...');
     const { getLocalServerRunner } = require('./hyperagent-data/extensions/hyperagent-core/localServerRunner');
     const suite17Tools = agent.getAllTools();
-    assert.strictEqual(suite17Tools.length, 45, 'Total autonomous tools must be exactly 45 (40 core + 5 MCP)');
+    assert.strictEqual(suite17Tools.length, 49, 'Total autonomous tools must be exactly 49 (44 core + 5 MCP)');
 
     const serverRunner = getLocalServerRunner(workspaceRoot);
     const testPort = 8999;
@@ -959,9 +959,74 @@ async function runTests() {
 
     console.log('  ✔ Verified all 6 Base44 Full-Stack BaaS Pillars (Entities+RLS, Universal SDK, Core Integrations, Serverless Functions, Contract Self-Healer & CLI Sync).\n');
 
+    // =========================================================================
+    // [SUITE 22] eGovFrame 4.x Next-Gen Vibe Coding Engine (6 Pillars)
+    // =========================================================================
+    console.log('[SUITE 22] eGovFrame 4.x Next-Gen Vibe Coding Engine (Intent-to-eGovFullStack, Live MyBatis Emulator, 253 Lego Blocks, Click-to-Vibe, Guardrail & SI Deliverables)...');
+    const { getEgovVibeEngine } = require('./hyperagent-data/extensions/hyperagent-core/egovVibeEngine');
+    const vibe = getEgovVibeEngine(workspaceRoot, agent.shadowGit);
+
+    // 1. One-Prompt Intent-to-eGovFullStack Compiler + KRDS Live Web App + Realistic Seed Data
+    const vibeCompiled = vibe.compileVibeIntentToFullStack({
+        prompt: '소상공인 정책자금 신청 및 심사 워크플로우 만들어줘 (사업자번호, 대표자명, 신청금액, 심사상태 포함)'
+    });
+    assert.strictEqual(vibeCompiled.status, 'SUCCESS', 'eGov-Vibe full-stack compile must succeed');
+    assert.strictEqual(vibeCompiled.domainName, 'PolicyFundApply', 'Natural language intent must infer PolicyFundApply domain');
+    assert.ok(vibeCompiled.seededCount >= 5, 'Must seed at least 5 realistic Korean public-service records');
+    assert.ok(fs.existsSync(path.join(workspaceRoot, 'egov-vibe-app/policyfundapply/index.html')), 'Must generate KRDS live web app index.html');
+
+    // 2. Live MyBatis Dynamic SQL (`*_SQL_Mapper.xml`) Parser & In-Memory Execution Emulator
+    const mybatisSelect = vibe.executeMyBatisQuery({
+        domainName: 'PolicyFundApply',
+        statementId: 'selectPolicyFundApplyList',
+        params: { searchKeyword: '스마트' }
+    });
+    assert.strictEqual(mybatisSelect.status, 'SUCCESS', 'MyBatis emulator SELECT must succeed');
+    assert.strictEqual(mybatisSelect.telemetry.secureCodingCompliant, true, 'MyBatis query must use safe #{param} bindings');
+    assert.ok(mybatisSelect.data.length >= 1, 'MyBatis dynamic <if test> searchKeyword filter must match seeded record');
+
+    // 3. Composable eGov 253 Common Component Lego Blocks & Approval State Machine
+    const blockOut = vibe.composeCommonComponentBlock('PolicyFundApply', 'COM-UAT-UIA');
+    assert.strictEqual(blockOut.status, 'COMPOSED', 'Common component block must compose');
+    assert.ok(blockOut.activeBlocks.includes('COM-UAT-UIA'), 'Active blocks must include COM-UAT-UIA');
+    const firstRecordId = mybatisSelect.data[0].id;
+    const wfOut = vibe.transitionWorkflowState({
+        domainName: 'PolicyFundApply',
+        recordId: firstRecordId,
+        nextStatus: 'APPROVED',
+        comment: '심사 통과 승인'
+    });
+    assert.strictEqual(wfOut.updatedRecord.statusCd, 'APPROVED', 'Workflow state machine must transition record to APPROVED');
+
+    // 4. Visual Click-to-Vibe Full-Stack 6-Layer Atomic Mutator
+    const clickMutateOut = vibe.applyVisualClickToVibeMutation({
+        domainName: 'PolicyFundApply',
+        targetField: 'applyAmount',
+        mutationPrompt: '이 필드에 1억 원 상한 검증(@Max)을 추가하고, 부가세 10% 자동계산 컬럼(vatAmount)을 옆에 추가해줘'
+    });
+    assert.strictEqual(clickMutateOut.status, 'SUCCESS', 'Click-to-Vibe mutation must succeed');
+    assert.strictEqual(clickMutateOut.addedField.name, 'vatAmount', 'Click-to-Vibe must infer vatAmount field');
+    assert.strictEqual(clickMutateOut.mutatedLayersCount, 6, 'Click-to-Vibe must synchronize all 6 full-stack layers');
+    const afterMutateRows = vibe.executeMyBatisQuery({ domainName: 'PolicyFundApply' }).data;
+    assert.ok(typeof afterMutateRows[0].vatAmount === 'number' && afterMutateRows[0].vatAmount > 0, 'Existing records must be backfilled with computed vatAmount');
+
+    // 5 & 6. Zero-Defect SI Guardrail Loop & Real-Time Public SI 5-Deliverables + JUnit5 Sync
+    assert.strictEqual(clickMutateOut.guardrail.moisScore, 100, 'MOIS 47 secure coding score must remain 100/100 Grade A');
+    assert.ok(fs.existsSync(path.join(workspaceRoot, clickMutateOut.deliverables.deliverableFile)), 'Public SI 5-deliverables markdown must be synced');
+
+    // Clean up temporary test artifacts
+    try {
+        for (const p of ['egov-vibe-app', 'egov-generated', 'egov-msa-generated/policyfundapply-service', 'entities', 'functions', '.hyperagent/base44', 'deliverables/egov-vibe-deliverables-PolicyFundApply.md']) {
+            const abs = path.join(workspaceRoot, p);
+            if (fs.existsSync(abs)) fs.rmSync(abs, { recursive: true, force: true });
+        }
+    } catch (_) {}
+
+    console.log('  ✔ Verified all 6 eGovFrame 4.x Next-Gen Vibe Coding Pillars (Intent-to-eGovFullStack, Live MyBatis Emulator, 253 Lego Blocks, Click-to-Vibe 6-Layer Sync, Guardrail & SI Deliverables).\n');
+
     const totalMs = Date.now() - startTime;
     console.log('╔══════════════════════════════════════════════════════════════════════╗');
-    console.log(`║  🎉 ALL 21 NEXT-GEN SUITES PASSED IN ${String(totalMs + 'ms').padEnd(8)} (100% INTEGRITY)      ║`);
+    console.log(`║  🎉 ALL 22 NEXT-GEN SUITES PASSED IN ${String(totalMs + 'ms').padEnd(8)} (100% INTEGRITY)      ║`);
     console.log('╚══════════════════════════════════════════════════════════════════════╝');
 }
 

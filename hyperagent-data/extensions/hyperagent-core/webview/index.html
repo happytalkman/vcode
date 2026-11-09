@@ -767,6 +767,43 @@
   <!-- ========================================================================= -->
   <div id="tab-egov" class="tab-pane">
     <div class="scrollable-pane">
+      <!-- 0. eGovFrame 4.x Next-Gen Vibe Coding Studio (6 Pillars) -->
+      <div class="section-card" style="border-color: rgba(168, 85, 247, 0.65); background: linear-gradient(180deg, rgba(168, 85, 247, 0.12), rgba(15, 23, 42, 0.96));">
+        <div class="section-header">
+          <span class="section-title">✨ 전자정부프레임워크 4.x 특화 바이브코딩 스튜디오 (eGov-Vibe 6대 엔진)</span>
+          <span class="badge-tag" style="background:rgba(168,85,247,0.25);color:#d8b4fe;">KRDS · MyBatis Live · Click-to-Vibe</span>
+        </div>
+        <div style="font-size: 12px; color: var(--text-sub);">
+          자연어 한 줄로 <strong>① eGov 4.x 백엔드(MSA+CRUD) + KRDS 범정부 표준 웹앱 + 한국어 시드 데이터 원스톱 생성 ② 무설치 MyBatis XML 실시간 쿼리 에뮬레이터 ③ 253 공통컴포넌트 레고 조합 ④ Click-to-Vibe 6계층 동시 수정 ⑤ 행안부 시큐어코딩·온톨로지 자동 가드레일 ⑥ 공공 SI 5대 산출물 실시간 동기화</strong>를 즉시 실행합니다.
+        </div>
+        <div class="form-group" style="margin-top: 6px;">
+          <label class="form-label">💬 바이브코딩 프롬프트 (자연어 비즈니스 의도)</label>
+          <input type="text" id="egovVibePrompt" value="소상공인 정책자금 신청 및 심사 워크플로우 만들어줘 (사업자번호, 대표자명, 신청금액, 심사상태 포함)" />
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px;">
+          <div class="form-group">
+            <label class="form-label">도메인명 (PascalCase)</label>
+            <input type="text" id="egovVibeDomain" value="PolicyFundApply" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Click-to-Vibe 수정 대상 필드</label>
+            <input type="text" id="egovVibeTargetField" value="applyAmount" />
+          </div>
+        </div>
+        <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px;">
+          <button class="btn" style="flex: 1.5; background: #9333ea; color: #fff;" onclick="triggerEgovVibeCompile()">
+            ✨ 원프롬프트 eGov 풀스택 + KRDS 앱 생성 & 실행
+          </button>
+          <button class="btn btn-secondary" style="flex: 1;" onclick="triggerEgovVibeMutate()">
+            🎯 Click-to-Vibe 6계층 수정
+          </button>
+          <button class="btn btn-secondary" style="flex: 1;" onclick="triggerEgovVibeMyBatis()">
+            🗄️ MyBatis XML 실시간 실행
+          </button>
+        </div>
+        <div id="egovVibeResultBox" class="tool-result" style="display: none; max-height: 180px;"></div>
+      </div>
+
       <!-- 1. eGovFrame 4.x Full-Stack CRUD Scaffolding Wizard -->
       <div class="section-card" style="border-color: rgba(16, 185, 129, 0.45);">
         <div class="section-header">
@@ -2610,6 +2647,29 @@
 
     function triggerBase44ValidateContracts() {
       vscode.postMessage({ type: 'base44ValidateContracts' });
+    }
+
+    // ─── eGov-Vibe 6-Pillar Full-Stack Studio Handlers ───
+    function triggerEgovVibeCompile() {
+      const prompt = (document.getElementById('egovVibePrompt') && document.getElementById('egovVibePrompt').value.trim()) || '';
+      const domainName = (document.getElementById('egovVibeDomain') && document.getElementById('egovVibeDomain').value.trim()) || 'PolicyFundApply';
+      vscode.postMessage({ type: 'egovVibeCompile', prompt, domainName });
+    }
+
+    function triggerEgovVibeMutate() {
+      const domainName = (document.getElementById('egovVibeDomain') && document.getElementById('egovVibeDomain').value.trim()) || 'PolicyFundApply';
+      const targetField = (document.getElementById('egovVibeTargetField') && document.getElementById('egovVibeTargetField').value.trim()) || 'applyAmount';
+      vscode.postMessage({
+        type: 'egovVibeClickMutate',
+        domainName,
+        targetField,
+        mutationPrompt: '이 필드에 1억 원 상한 검증(@Max)을 추가하고, 부가세 10% 자동계산 컬럼(vatAmount)을 옆에 추가해줘'
+      });
+    }
+
+    function triggerEgovVibeMyBatis() {
+      const domainName = (document.getElementById('egovVibeDomain') && document.getElementById('egovVibeDomain').value.trim()) || 'PolicyFundApply';
+      vscode.postMessage({ type: 'egovVibeMyBatisExecute', domainName });
     }
 
     // ─── Palantir Foundry 3-Layer Ontology Handlers ───
