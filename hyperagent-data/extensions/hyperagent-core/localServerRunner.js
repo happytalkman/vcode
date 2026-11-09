@@ -17,6 +17,7 @@ const fs = require('fs');
 const path = require('path');
 const cp = require('child_process');
 const { getOntologyEngine } = require('./ontologyGraph');
+const { getBase44Engine } = require('./base44Engine');
 
 class LocalServerRunner {
     constructor(workspaceRoot = process.cwd()) {
@@ -515,6 +516,30 @@ class LocalServerRunner {
             return res.end(this._generateDynamicSwaggerHtml(meta, port));
         }
 
+        // 4.5. Base44 Universal Client SDK & Full-Stack BaaS Routes (Entities + RLS + SSE, Core Integrations, Serverless Functions)
+        const base44 = getBase44Engine(this.workspaceRoot);
+
+        if (url === '/sdk/base44-sdk.js' || url === '/sdk/hyperagent-sdk.js') {
+            res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+            return res.end(base44.generateClientSdkCode(`http://localhost:${port}`));
+        }
+
+        if (url.startsWith('/api/v1/entities')) {
+            return this._handleBase44EntitiesRoute(req, res, parsedUrl, base44);
+        }
+
+        if (url.startsWith('/api/v1/integrations/')) {
+            return this._handleBase44IntegrationsRoute(req, res, parsedUrl, base44);
+        }
+
+        if (url.startsWith('/api/v1/functions')) {
+            return this._handleBase44FunctionsRoute(req, res, parsedUrl, base44);
+        }
+
+        if (url.startsWith('/api/v1/base44/')) {
+            return this._handleBase44AdminRoute(req, res, parsedUrl, base44);
+        }
+
         // 5. Universal Dynamic REST API Router (`/api/...` or `*.do`)
         if (url.startsWith('/api/') || url.endsWith('.do')) {
             const body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await this._readJsonBody(req) : {};
@@ -800,6 +825,149 @@ class LocalServerRunner {
         });
     }
 
+    _extractUserContext(req, body = {}) {
+        if (req.headers && req.headers['x-hyperagent-user']) {
+            try { return JSON.parse(req.headers['x-hyperagent-user']); } catch (_) {}
+        }
+        if (body && body.$user) return body.$user;
+        return { id: 'dev_admin', role: 'ADMIN', authenticated: true };
+    }
+
+    async _handleBase44EntitiesRoute(req, res, parsedUrl, base44) {
+        const segments = parsedUrl.pathname.replace(/^\/api\/v1\/entities\/?/, '').split('/').filter(Boolean);
+        const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ? await this._readJsonBody(req) : {};
+        const user = this._extractUserContext(req, body);
+
+        try {
+            // GET /api/v1/entities -> list all entity schemas
+            if (segments.length === 0) {
+                if (req.method === 'POST') {
+                    const defined = base44.defineEntity(body);
+                    res.writeHead(201, { 'Content-Type': 'application/json; charset=utf-8' });
+                    return res.end(JSON.stringify({ status: 'CREATED', ...defined }, null, 2));
+                }
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                return res.end(JSON.stringify({ status: 'SUCCESS', entities: base44.listEntities() }, null, 2));
+            }
+
+            const entityName = segments[0];
+            const subAction = segments[1] || '';
+
+            // GET /api/v1/entities/:entityName/subscribe (SSE Real-Time Stream)
+            if (subAction === 'subscribe' && req.method === 'GET') {
+                res.writeHead(200, {
+                    'Content-Type': 'text/event-stream; charset=utf-8',
+                    'Cache-Control': 'no-cache',
+                    'Connection': 'keep-alive'
+                });
+                res.write(`data: ${JSON.stringify({ type: 'connected', entity: entityName })}\n\n`);
+                base44.registerSseSubscriber(entityName, res);
+                return;
+            }
+
+            // GET /api/v1/entities/:entityName/schema
+            if (subAction === 'schema' && req.method === 'GET') {
+                const schema = base44.getEntitySchema(entityName);
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                return res.end(JSON.stringify({ status: 'SUCCESS', entity: entityName, schema }, null, 2));
+            }
+
+            // POST /api/v1/entities/:entityName/bulk
+            if (subAction === 'bulk' && req.method === 'POST') {
+                const created = base44.bulkCreateEntityRecords(entityName, body.items || body, user);
+                res.writeHead(201, { 'Content-Type': 'application/json; charset=utf-8' });
+                return res.end(JSON.stringify({ status: 'CREATED', count: created.length, data: created }, null, 2));
+            }
+
+            if (req.method === 'GET') {
+                if (subAction) {
+                    const item = base44.getEntityRecord(entityName, subAction, user);
+                    res.writeHead(item ? 200 : 404, { 'Content-Type': 'application/json; charset=utf-8' });
+                    return res.end(JSON.stringify({ status: item ? 'SUCCESS' : 'NOT_FOUND', data: item }, null, 2));
+                }
+                let filter = {};
+                const rawFilter = parsedUrl.searchParams.get('filter');
+                if (rawFilter) {
+                    try { filter = JSON.parse(rawFilter); } catch (_) {}
+                }
+                const sort = parsedUrl.searchParams.get('sort') || '-created_date';
+                const limit = Number(parsedUrl.searchParams.get('limit')) || 100;
+                const skip = Number(parsedUrl.searchParams.get('skip')) || 0;
+                const result = base44.queryEntityRecords(entityName, { filter, sort, limit, skip, user });
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                return res.end(JSON.stringify({ status: 'SUCCESS', ...result }, null, 2));
+            }
+
+            if (req.method === 'POST') {
+                const created = base44.createEntityRecord(entityName, body, user);
+                res.writeHead(201, { 'Content-Type': 'application/json; charset=utf-8' });
+                return res.end(JSON.stringify({ status: 'CREATED', data: created }, null, 2));
+            }
+
+            if (req.method === 'PUT' || req.method === 'PATCH') {
+                const updated = base44.updateEntityRecord(entityName, subAction || body.id, body, user);
+                res.writeHead(updated ? 200 : 404, { 'Content-Type': 'application/json; charset=utf-8' });
+                return res.end(JSON.stringify({ status: updated ? 'SUCCESS' : 'NOT_FOUND', data: updated }, null, 2));
+            }
+
+            if (req.method === 'DELETE') {
+                const deleted = base44.deleteEntityRecord(entityName, subAction || body.id, user);
+                res.writeHead(deleted ? 200 : 404, { 'Content-Type': 'application/json; charset=utf-8' });
+                return res.end(JSON.stringify({ status: deleted ? 'DELETED' : 'NOT_FOUND', deleted }, null, 2));
+            }
+        } catch (err) {
+            res.writeHead(err.statusCode || 400, { 'Content-Type': 'application/json; charset=utf-8' });
+            return res.end(JSON.stringify({ status: 'ERROR', error: err.message }, null, 2));
+        }
+    }
+
+    async _handleBase44IntegrationsRoute(req, res, parsedUrl, base44) {
+        const action = parsedUrl.pathname.replace(/^\/api\/v1\/integrations\//, '');
+        const body = req.method === 'POST' ? await this._readJsonBody(req) : {};
+        try {
+            const result = await base44.invokeCoreIntegration(action, body);
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            return res.end(JSON.stringify(result, null, 2));
+        } catch (err) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            return res.end(JSON.stringify({ status: 'ERROR', error: err.message }, null, 2));
+        }
+    }
+
+    async _handleBase44FunctionsRoute(req, res, parsedUrl, base44) {
+        const fnName = parsedUrl.pathname.replace(/^\/api\/v1\/functions\/?/, '');
+        const body = req.method === 'POST' ? await this._readJsonBody(req) : {};
+        const user = this._extractUserContext(req, body);
+        try {
+            if (!fnName && req.method === 'GET') {
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                return res.end(JSON.stringify({ status: 'SUCCESS', functions: base44.listServerlessFunctions() }, null, 2));
+            }
+            const out = await base44.invokeServerlessFunction(fnName, body, user);
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            return res.end(JSON.stringify(out, null, 2));
+        } catch (err) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            return res.end(JSON.stringify({ status: 'ERROR', error: err.message }, null, 2));
+        }
+    }
+
+    async _handleBase44AdminRoute(req, res, parsedUrl, base44) {
+        const action = parsedUrl.pathname.replace(/^\/api\/v1\/base44\//, '');
+        if (action === 'validate-contracts') {
+            const out = base44.validateAndHealSchemaContracts({ autoHeal: true });
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            return res.end(JSON.stringify(out, null, 2));
+        }
+        if (action === 'sync') {
+            const out = base44.syncSchemasWithWorkspace();
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            return res.end(JSON.stringify({ status: 'SUCCESS', ...out }, null, 2));
+        }
+        res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ status: 'NOT_FOUND' }));
+    }
+
     _generateCodingStudioHtml(meta, port) {
         const initialMetaJson = JSON.stringify(meta).replace(/</g, '\\u003c');
         return `<!DOCTYPE html>
@@ -808,6 +976,7 @@ class LocalServerRunner {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>⚡ HyperAgent AI Coding Engine & Dynamic Live Studio (Port ${port})</title>
+  <script src="/sdk/base44-sdk.js"></script>
   <style>
     :root {
       --bg: #0f172a;

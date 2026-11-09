@@ -593,6 +593,42 @@ class HyperAgentChatViewProvider {
 					break;
 				}
 
+				case 'base44DefineEntity': {
+					const { getBase44Engine } = require('./base44Engine');
+					const b44 = getBase44Engine(rootPath, shadowGit);
+					const res = b44.defineEntity(data.options || {});
+					webviewView.webview.postMessage({ type: 'base44ActionResult', result: { title: `⚡ Base44 엔티티 [${res.entityName}] 스키마 & RLS 생성 완료`, file: res.file, details: JSON.stringify(res.schema.rls) } });
+					vscode.window.showInformationMessage(`⚡ Base44 엔티티 스키마 생성 완료: ${res.file}`);
+					break;
+				}
+
+				case 'base44SyncSchemas': {
+					const { getBase44Engine } = require('./base44Engine');
+					const b44 = getBase44Engine(rootPath, shadowGit);
+					const res = b44.syncSchemasWithWorkspace();
+					webviewView.webview.postMessage({ type: 'base44ActionResult', result: { title: `🔄 Base44 ↔ 전자정부 VO/DDL 양방향 스키마 동기화 완료 (${res.totalEntities}개 엔티티)`, file: res.generatedDdlFiles[0] || '', details: `엔티티: ${res.entities.join(', ')}` } });
+					vscode.window.showInformationMessage(`🔄 Base44 ↔ 전자정부 스키마 동기화 완료 (${res.totalEntities}개 엔티티)`);
+					break;
+				}
+
+				case 'base44ValidateContracts': {
+					const { getBase44Engine } = require('./base44Engine');
+					const b44 = getBase44Engine(rootPath, shadowGit);
+					const res = b44.validateAndHealSchemaContracts({ autoHeal: true });
+					webviewView.webview.postMessage({ type: 'base44ActionResult', result: { title: `🩺 Base44 스키마-코드 계약 검증 및 자동 치유 완료`, details: `스캔 파일: ${res.scannedFiles}개 | 발견 불일치: ${res.findingsCount}건 | 자동 치유: ${res.healedCount}건` } });
+					vscode.window.showInformationMessage(`🩺 Base44 스키마 계약 검증 완료 (치유: ${res.healedCount}건)`);
+					break;
+				}
+
+				case 'base44CreateFunction': {
+					const { getBase44Engine } = require('./base44Engine');
+					const b44 = getBase44Engine(rootPath, shadowGit);
+					const res = b44.createServerlessFunction(data.functionName || 'customHandler');
+					webviewView.webview.postMessage({ type: 'base44ActionResult', result: { title: `🚀 Base44 서버리스 함수 [${res.name}] 생성 및 핫리로드 마운트 완료`, file: res.file, details: `엔드포인트: POST ${res.endpoint}` } });
+					vscode.window.showInformationMessage(`🚀 Base44 서버리스 함수 생성 완료: ${res.file}`);
+					break;
+				}
+
 				case 'openOntologyGraph': {
 					try {
 						const viewerPath = path.join(__dirname, 'webview', 'ontologyGraphViewer.html');

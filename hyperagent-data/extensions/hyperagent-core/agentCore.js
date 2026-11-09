@@ -1014,6 +1014,63 @@ class HyperAgentCore {
                     `\n💡 브라우저 http://localhost:8080/ontology 에서 🏛️ 전자정부 모드 및 3계층 온톨로지 지식그래프를 실시간으로 확인하실 수 있습니다.`;
             }
 
+            case 'base44_manage_entity': {
+                const { getBase44Engine } = require('./base44Engine');
+                const b44 = getBase44Engine(this.workspaceRoot);
+                const action = args.action || 'list';
+                if (action === 'define') {
+                    const res = b44.defineEntity({
+                        name: args.entity_name,
+                        title: args.title,
+                        columns: args.columns,
+                        rls: args.rls
+                    });
+                    return `[Base44 Entity Defined] Created declarative schema [${res.file}] with Row-Level Security (RLS): ${JSON.stringify(res.schema.rls)}`;
+                }
+                if (action === 'create_record') {
+                    const rec = b44.createEntityRecord(args.entity_name, args.payload || {});
+                    return `[Base44 Entity Record Created] ${args.entity_name} -> ID: ${rec.id}`;
+                }
+                if (action === 'query_records') {
+                    const out = b44.queryEntityRecords(args.entity_name, { filter: args.payload || {} });
+                    return `[Base44 Entity Query] ${out.entity}: ${out.totalCount} records\n${JSON.stringify(out.data.slice(0, 10), null, 2)}`;
+                }
+                if (action === 'sync') {
+                    const out = b44.syncSchemasWithWorkspace();
+                    return `[Base44 Two-Way Schema Sync] Total Entities: ${out.totalEntities} (${out.entities.join(', ')}) | Generated DDL: ${out.generatedDdlFiles.join(', ')}`;
+                }
+                return `[Base44 Entities] ${JSON.stringify(b44.listEntities(), null, 2)}`;
+            }
+
+            case 'base44_invoke_function': {
+                const { getBase44Engine } = require('./base44Engine');
+                const b44 = getBase44Engine(this.workspaceRoot);
+                const action = args.action || 'invoke';
+                if (action === 'create') {
+                    const created = b44.createServerlessFunction(args.function_name, args.code || '');
+                    return `[Base44 Serverless Function Created] ${created.file} -> Mounted at POST ${created.endpoint}`;
+                }
+                if (action === 'list') {
+                    return `[Base44 Serverless Functions] ${JSON.stringify(b44.listServerlessFunctions(), null, 2)}`;
+                }
+                const out = await b44.invokeServerlessFunction(args.function_name, args.payload || {});
+                return `[Base44 Serverless Function Executed] ${out.functionName} -> ${JSON.stringify(out.result)}`;
+            }
+
+            case 'base44_core_integration': {
+                const { getBase44Engine } = require('./base44Engine');
+                const b44 = getBase44Engine(this.workspaceRoot);
+                const out = await b44.invokeCoreIntegration(args.integration, args.params || {});
+                return `[Base44 Core.${args.integration}] ${JSON.stringify(out, null, 2)}`;
+            }
+
+            case 'base44_validate_contracts': {
+                const { getBase44Engine } = require('./base44Engine');
+                const b44 = getBase44Engine(this.workspaceRoot);
+                const out = b44.validateAndHealSchemaContracts({ autoHeal: args.auto_heal !== false });
+                return `[Base44 Schema-Contract Validator & Self-Healer] Scanned ${out.scannedFiles} files | Findings: ${out.findingsCount} | Auto-Healed: ${out.healedCount}\n${JSON.stringify(out.healedEntities, null, 2)}`;
+            }
+
             default:
                 if (name.startsWith('mcp_')) {
                     return await mcpHub.executeMcpTool(this.workspaceRoot, name, args);

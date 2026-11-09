@@ -329,6 +329,61 @@ async function main() {
         return;
     }
 
+    // Handle --entity-create flag (Base44 Declarative Entity + RLS Generator)
+    const entityCreateIdx = args.indexOf('--entity-create');
+    if (entityCreateIdx !== -1) {
+        const spec = (args[entityCreateIdx + 1] && !args[entityCreateIdx + 1].startsWith('--')) ? args[entityCreateIdx + 1] : 'Order:주문관리';
+        const [entityName = 'Order', title = `${entityName} 관리`, columns = ''] = spec.split(':');
+        const out = await agent.executeTool('base44_manage_entity', {
+            action: 'define',
+            entity_name: entityName,
+            title,
+            columns
+        });
+        console.log(colors.cyan(`\n⚡ [Base44 Declarative Entity & RLS Schema]`));
+        console.log(colors.green(out));
+        return;
+    }
+
+    // Handle --sync-schema flag (Base44 <-> eGovFrame Two-Way Schema Sync)
+    if (args.includes('--sync-schema')) {
+        const out = await agent.executeTool('base44_manage_entity', { action: 'sync' });
+        console.log(colors.cyan(`\n🔄 [Base44 <-> eGovFrame Two-Way Schema Synchronization]`));
+        console.log(colors.green(out));
+        return;
+    }
+
+    // Handle --function-create flag (Base44 Hot-Reload Serverless Function)
+    const fnCreateIdx = args.indexOf('--function-create');
+    if (fnCreateIdx !== -1) {
+        const fnName = (args[fnCreateIdx + 1] && !args[fnCreateIdx + 1].startsWith('--')) ? args[fnCreateIdx + 1] : 'customFunction';
+        const out = await agent.executeTool('base44_invoke_function', { action: 'create', function_name: fnName });
+        console.log(colors.cyan(`\n⚡ [Base44 Serverless Function Created]`));
+        console.log(colors.green(out));
+        return;
+    }
+
+    // Handle --function-invoke flag
+    const fnInvokeIdx = args.indexOf('--function-invoke');
+    if (fnInvokeIdx !== -1) {
+        const fnName = (args[fnInvokeIdx + 1] && !args[fnInvokeIdx + 1].startsWith('--')) ? args[fnInvokeIdx + 1] : 'customFunction';
+        const rawPayload = (args[fnInvokeIdx + 2] && !args[fnInvokeIdx + 2].startsWith('--')) ? args[fnInvokeIdx + 2] : '{}';
+        let payload = {};
+        try { payload = JSON.parse(rawPayload); } catch (_) {}
+        const out = await agent.executeTool('base44_invoke_function', { action: 'invoke', function_name: fnName, payload });
+        console.log(colors.cyan(`\n🚀 [Base44 Serverless Function Executed]`));
+        console.log(colors.green(out));
+        return;
+    }
+
+    // Handle --validate-contracts flag (Base44 Skills Schema-Contract Self-Healer)
+    if (args.includes('--validate-contracts')) {
+        const out = await agent.executeTool('base44_validate_contracts', { auto_heal: true });
+        console.log(colors.cyan(`\n🩺 [Base44 Schema-Contract Validator & Self-Healer]`));
+        console.log(colors.green(out));
+        return;
+    }
+
     if (!apiKey) {
         agent.setModel('zero-key/openai');
         console.log(colors.green(`⚡ Connected to Live Zero-Key Cloud LLM (Engine: zero-key/openai - No API Key Required)`));

@@ -623,8 +623,72 @@ const TOOLS_SCHEMA = [
             parameters: {
                 type: 'object',
                 properties: {
-                    project_path: { type: 'string', description: '분석 대상 전자정부/Spring Boot 프로젝트 경로 (기본값: egov-msa-generated/calculator-service 또는 현재 워크스페이스)' },
+                    project_path: { type: 'string', description: '분석 대상 전자정부/Spring Boot 프로젝트 경로 (기본값: 현재 워크스페이스)' },
                     include_blast_radius: { type: 'boolean', description: '핵심 DTO 및 DB테이블 변경 파급도(Blast Radius) 자동 계산 포함 여부 (기본값: true)' }
+                }
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'base44_manage_entity',
+            description: 'Base44 선언형 엔티티 스키마(entities/<Name>.json) 및 Row-Level Security(RLS) 규칙을 생성·조회·동기화하거나 엔티티 데이터를 CRUD 조작합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    action: { type: 'string', description: 'define | list | create_record | query_records | sync', enum: ['define', 'list', 'create_record', 'query_records', 'sync'] },
+                    entity_name: { type: 'string', description: '엔티티명 (PascalCase, 예: Order, Customer, Task)' },
+                    title: { type: 'string', description: '엔티티 한글명/제목' },
+                    columns: { type: 'string', description: '필드 명세 (예: title:string:제목, amount:number:금액, status:string:상태)' },
+                    rls: { type: 'object', description: 'Row-Level Security 규칙 ({ read, create, update, delete })' },
+                    payload: { type: 'object', description: '레코드 생성 또는 필터링 조건 객체' }
+                },
+                required: ['action']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'base44_invoke_function',
+            description: 'Base44 스타일의 핫리로드 서버리스 백엔드 함수(functions/<name>.js)를 생성하거나 즉시 호출합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    action: { type: 'string', description: 'create | invoke | list', enum: ['create', 'invoke', 'list'] },
+                    function_name: { type: 'string', description: '서버리스 함수 이름 (예: calculateOrderDiscount)' },
+                    code: { type: 'string', description: '생성할 함수 JavaScript 소스코드 (action=create 시)' },
+                    payload: { type: 'object', description: '함수 실행 인자 객체 (action=invoke 시)' }
+                },
+                required: ['action']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'base44_core_integration',
+            description: 'Base44 Core Integrations(InvokeLLM 구조화 JSON 출력, UploadFile, ExtractDataFromUploadedFile, SendEmail, GenerateImage)를 실행합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    integration: { type: 'string', description: 'InvokeLLM | UploadFile | ExtractDataFromUploadedFile | SendEmail | GenerateImage' },
+                    params: { type: 'object', description: '통합 모듈 호출 파라미터 (prompt, response_json_schema, file_url, json_schema, to, subject, body 등)' }
+                },
+                required: ['integration']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'base44_validate_contracts',
+            description: 'Base44 Skills 패턴에 따라 프론트엔드/백엔드 코드의 entities.<Name> 호출과 entities/<Name>.json 스키마 간 정합성을 검사하고 누락된 엔티티/필드를 자동 치유(Self-Heal)합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    auto_heal: { type: 'boolean', description: '누락된 스키마/필드 자동 보완 여부 (기본값: true)' }
                 }
             }
         }

@@ -1011,6 +1011,40 @@
         <div id="localServerResultBox" class="tool-result" style="display: none; max-height: 180px;"></div>
       </div>
 
+      <!-- 6.5. Base44 Full-Stack BaaS (Declarative Entities + RLS + Universal SDK + Serverless Functions + Core Integrations) -->
+      <div class="section-card" style="border-color: rgba(236, 72, 153, 0.5); background: linear-gradient(180deg, rgba(236, 72, 153, 0.08), rgba(15, 23, 42, 0.95));">
+        <div class="section-header">
+          <span class="section-title">⚡ Base44 풀스택 BaaS (Entities · RLS · Universal SDK · Serverless)</span>
+          <span class="badge-tag" style="background:rgba(236,72,153,0.22);color:#f472b6;">Base44 Engine v2.0</span>
+        </div>
+        <div style="font-size: 12px; color: var(--text-sub);">
+          <strong>선언형 엔티티(entities/*.json) + Row-Level Security(RLS) + SSE 실시간 구독 + Zero-Config 클라이언트 SDK(/sdk/base44-sdk.js) + 핫리로드 서버리스 함수(functions/*.js) + Core Integrations(InvokeLLM) + 스키마 계약 자동 치유</strong>를 원클릭으로 제어합니다.
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 4px;">
+          <input type="text" id="base44EntityName" value="" placeholder="엔티티명 (예: Order, Task)" />
+          <input type="text" id="base44EntityColumns" value="" placeholder="필드 (예: title:string, amount:number)" />
+          <input type="text" id="base44FunctionName" value="" placeholder="서버리스 함수명 (예: calcTax)" />
+        </div>
+
+        <div style="display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap;">
+          <button class="btn" style="background: #ec4899; color: #fff; font-weight: 700;" onclick="triggerBase44DefineEntity()">
+            ⚡ 엔티티 + RLS 생성
+          </button>
+          <button class="btn btn-secondary" onclick="triggerBase44SyncSchemas()">
+            🔄 eGov VO/DDL 양방향 동기화
+          </button>
+          <button class="btn btn-secondary" onclick="triggerBase44CreateFunction()">
+            🚀 서버리스 함수 생성
+          </button>
+          <button class="btn btn-secondary" onclick="triggerBase44ValidateContracts()">
+            🩺 스키마-코드 계약 자동 치유
+          </button>
+        </div>
+
+        <div id="base44ResultBox" class="tool-result" style="display: none; max-height: 180px;"></div>
+      </div>
+
       <!-- Card 7: Palantir Foundry 3-Layer Ontology & SPO Knowledge Graph -->
       <div class="feature-card" style="border-left: 3px solid #818cf8;">
         <div style="display: flex; align-items: center; justify-content: space-between;">
@@ -1732,6 +1766,23 @@
               if (badge) badge.innerText = `🛑 서버 중지됨 (포트 ${r.port})`;
               if (box) box.style.display = 'none';
             }
+          }
+          break;
+        }
+
+        case 'base44ActionResult': {
+          const box = document.getElementById('base44ResultBox');
+          if (box && msg.result) {
+            box.style.display = 'block';
+            const r = msg.result;
+            const fileBtn = r.file ? `<button class="code-action-btn" onclick="openWorkspaceFile('${escapeHtml(r.file)}')">📂 ${escapeHtml(r.file)} 열기</button>` : '';
+            box.innerHTML = `
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                <strong style="color:#f472b6;">${escapeHtml(r.title)}</strong>
+                ${fileBtn}
+              </div>
+              <div style="color:#cbd5e1;font-size:11.5px;">${escapeHtml(r.details || '')}</div>
+            `;
           }
           break;
         }
@@ -2536,6 +2587,29 @@
         type: 'openBrowserUrl',
         url
       });
+    }
+
+    // ─── Base44 Full-Stack BaaS Studio Handlers ───
+    function triggerBase44DefineEntity() {
+      const name = (document.getElementById('base44EntityName') && document.getElementById('base44EntityName').value.trim()) || 'Order';
+      const columns = (document.getElementById('base44EntityColumns') && document.getElementById('base44EntityColumns').value.trim()) || '';
+      vscode.postMessage({
+        type: 'base44DefineEntity',
+        options: { name, columns }
+      });
+    }
+
+    function triggerBase44SyncSchemas() {
+      vscode.postMessage({ type: 'base44SyncSchemas' });
+    }
+
+    function triggerBase44CreateFunction() {
+      const functionName = (document.getElementById('base44FunctionName') && document.getElementById('base44FunctionName').value.trim()) || 'customHandler';
+      vscode.postMessage({ type: 'base44CreateFunction', functionName });
+    }
+
+    function triggerBase44ValidateContracts() {
+      vscode.postMessage({ type: 'base44ValidateContracts' });
     }
 
     // ─── Palantir Foundry 3-Layer Ontology Handlers ───

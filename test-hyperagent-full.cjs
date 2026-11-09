@@ -536,7 +536,7 @@ async function runTests() {
     console.log('[SUITE 17] Instant Local Dev Server & Live Web Preview Runner ("실행시켜줘" Engine)...');
     const { getLocalServerRunner } = require('./hyperagent-data/extensions/hyperagent-core/localServerRunner');
     const suite17Tools = agent.getAllTools();
-    assert.strictEqual(suite17Tools.length, 41, 'Total autonomous tools must be exactly 41 (36 core + 5 MCP)');
+    assert.strictEqual(suite17Tools.length, 45, 'Total autonomous tools must be exactly 45 (40 core + 5 MCP)');
 
     const serverRunner = getLocalServerRunner(workspaceRoot);
     const testPort = 8999;
@@ -854,11 +854,114 @@ async function runTests() {
     assert.strictEqual(terminalSandbox.checkCommandSafety('git reset --hard HEAD~1').safe, false, 'Must block destructive git reset --hard');
     assert.strictEqual(terminalSandbox.checkCommandSafety('dd if=/dev/zero of=/dev/sda').safe, false, 'Must block dd if=');
 
-    console.log('  ✔ Verified all 6 Architectural Enhancement Areas & Dynamic AI Coding Engine (20/20 Suites Passed).\n');
+    console.log('  ✔ Verified all 6 Architectural Enhancement Areas & Dynamic AI Coding Engine (20/21 Suites Passed).\n');
+
+    // Suite 21: Base44 Full-Stack BaaS (6 Pillars: Entities+RLS+SSE, Universal SDK, Core Integrations, Serverless Functions, Schema-Contract Self-Healer & CLI Sync)
+    console.log('[SUITE 21] Base44 Full-Stack BaaS (Entities+RLS+SSE, Universal SDK, Core Integrations, Serverless & Contract Self-Healer)...');
+    const { getBase44Engine } = require('./hyperagent-data/extensions/hyperagent-core/base44Engine');
+    const b44 = getBase44Engine(workspaceRoot, shadowGit);
+
+    // 1. Declarative Entity Schema + Row-Level Security (RLS)
+    const defRes = b44.defineEntity({
+        name: 'PurchaseOrder',
+        title: '구매발주관리',
+        columns: 'orderTitle:string:발주명, totalAmount:number:발주금액, status:string:상태',
+        rls: {
+            read: 'public',
+            create: 'authenticated',
+            update: '$user.id == created_by || $user.role == "ADMIN"',
+            delete: '$user.role == "ADMIN"'
+        }
+    });
+    assert.strictEqual(defRes.entityName, 'PurchaseOrder', 'Base44 must normalize entity name');
+    assert.ok(fs.existsSync(path.join(workspaceRoot, 'entities/PurchaseOrder.json')), 'Declarative schema file must be created on disk');
+
+    // Verify RLS blocks anonymous create when create='authenticated'
+    assert.throws(() => {
+        b44.createEntityRecord('PurchaseOrder', { orderTitle: 'Anon Order', totalAmount: 100 }, { id: 'anonymous', role: 'GUEST', authenticated: false });
+    }, /Authentication required/, 'RLS must block unauthenticated create when rule is authenticated');
+
+    // Verify authenticated user can create & query
+    const createdOrder = b44.createEntityRecord('PurchaseOrder', { orderTitle: 'Cloud Server Cluster', totalAmount: 8500000, status: 'ACTIVE' }, { id: 'user_01', role: 'USER', authenticated: true });
+    assert.ok(createdOrder.id.startsWith('purchaseorder_'), 'Created entity record must have generated ID');
+    const queriedOrders = b44.queryEntityRecords('PurchaseOrder', { filter: { status: 'ACTIVE' } });
+    assert.ok(queriedOrders.totalCount >= 1 && queriedOrders.data[0].orderTitle === 'Cloud Server Cluster', 'Entity query must return filtered records');
+
+    // Verify RLS blocks non-admin delete when delete='$user.role == "ADMIN"'
+    assert.throws(() => {
+        b44.deleteEntityRecord('PurchaseOrder', createdOrder.id, { id: 'user_01', role: 'USER', authenticated: true });
+    }, /RLS policy expression/, 'RLS must block non-ADMIN delete');
+
+    // 2. Universal Client SDK Bridge (/sdk/base44-sdk.js) & HTTP Entity/Function/Integration Routes
+    const sdkCode = b44.generateClientSdkCode('http://localhost:8994');
+    assert.ok(sdkCode.includes('window.base44 = base44Client') && sdkCode.includes('entitiesProxy'), 'Generated Client SDK must expose base44.entities proxy and integrations');
+
+    // 3. Core Integrations (InvokeLLM with response_json_schema, UploadFile, ExtractDataFromUploadedFile, SendEmail, GenerateImage)
+    const llmStructured = await b44.invokeLLM({
+        prompt: 'Extract invoice total 42000',
+        response_json_schema: {
+            type: 'object',
+            properties: {
+                invoiceTitle: { type: 'string' },
+                amount: { type: 'number' },
+                approved: { type: 'boolean' }
+            }
+        }
+    });
+    assert.strictEqual(llmStructured.structured, true, 'InvokeLLM must support response_json_schema');
+    assert.strictEqual(llmStructured.data.amount, 42000, 'InvokeLLM must synthesize numeric value from prompt');
+    assert.strictEqual(typeof llmStructured.data.approved, 'boolean', 'InvokeLLM must synthesize boolean property');
+
+    const upRes = b44.uploadFile({ fileName: 'invoice.txt', content: 'vendor: AcmeCorp\namount: 77000' });
+    assert.ok(upRes.file_url.startsWith('file://uploads/'), 'UploadFile must return file_url');
+    const extRes = b44.extractDataFromUploadedFile({
+        file_url: upRes.file_url,
+        json_schema: { type: 'object', properties: { vendor: { type: 'string' }, amount: { type: 'number' } } }
+    });
+    assert.strictEqual(extRes.output.vendor, 'AcmeCorp', 'ExtractDataFromUploadedFile must parse key-value content');
+    assert.strictEqual(extRes.output.amount, 77000, 'ExtractDataFromUploadedFile must parse numeric content');
+
+    // 4. Hot-Reload Serverless Backend Functions (`functions/*.js`)
+    const fnSpec = b44.createServerlessFunction('computeOrderTax', `
+        module.exports = async function computeOrderTax({ payload }) {
+            const amount = Number(payload.amount || 0);
+            return { amount, vat: Math.round(amount * 0.1), totalWithTax: Math.round(amount * 1.1) };
+        };
+    `);
+    assert.ok(fs.existsSync(path.join(workspaceRoot, fnSpec.file)), 'Serverless function file must be created');
+    const fnExec = await b44.invokeServerlessFunction('computeOrderTax', { amount: 50000 });
+    assert.strictEqual(fnExec.result.vat, 5000, 'Serverless function must compute VAT accurately');
+    assert.strictEqual(fnExec.result.totalWithTax, 55000, 'Serverless function must return totalWithTax');
+
+    // 5. Schema-Contract Validator & Self-Healing Troubleshooter (`base44/skills`)
+    const dummyUiFile = path.join(workspaceRoot, 'functions', '_tempContractTestUi.js');
+    fs.writeFileSync(dummyUiFile, `
+        async function submitForm() {
+            await base44.entities.PurchaseOrder.create({ orderTitle: 'Test', supplierCode: 'SUP-99', deliveryDate: '2026-12-01' });
+        }
+    `, 'utf8');
+    const contractReport = b44.validateAndHealSchemaContracts({ autoHeal: true });
+    assert.ok(contractReport.healedCount >= 1, 'Contract validator must detect and auto-heal missing fields');
+    const healedSchema = b44.getEntitySchema('PurchaseOrder');
+    assert.ok(healedSchema.properties.supplierCode && healedSchema.properties.deliveryDate, 'Healed schema must include supplierCode and deliveryDate');
+
+    // 6. Two-Way Sync with Workspace Java VO/DTO & DDL
+    const syncOut = b44.syncSchemasWithWorkspace();
+    assert.ok(syncOut.totalEntities >= 1 && syncOut.generatedDdlFiles.includes('entities/base44-synced-schema.sql'), 'Two-way sync must generate synchronized SQL DDL');
+
+    // Clean up temporary test artifacts
+    try {
+        if (fs.existsSync(dummyUiFile)) fs.unlinkSync(dummyUiFile);
+        if (fs.existsSync(path.join(workspaceRoot, 'functions/computeOrderTax.js'))) fs.unlinkSync(path.join(workspaceRoot, 'functions/computeOrderTax.js'));
+        if (fs.existsSync(path.join(workspaceRoot, 'entities/PurchaseOrder.json'))) fs.unlinkSync(path.join(workspaceRoot, 'entities/PurchaseOrder.json'));
+        if (fs.existsSync(path.join(workspaceRoot, 'entities/base44-synced-schema.sql'))) fs.unlinkSync(path.join(workspaceRoot, 'entities/base44-synced-schema.sql'));
+    } catch (_) {}
+
+    console.log('  ✔ Verified all 6 Base44 Full-Stack BaaS Pillars (Entities+RLS, Universal SDK, Core Integrations, Serverless Functions, Contract Self-Healer & CLI Sync).\n');
 
     const totalMs = Date.now() - startTime;
     console.log('╔══════════════════════════════════════════════════════════════════════╗');
-    console.log(`║  🎉 ALL 20 NEXT-GEN SUITES PASSED IN ${String(totalMs + 'ms').padEnd(8)} (100% INTEGRITY)      ║`);
+    console.log(`║  🎉 ALL 21 NEXT-GEN SUITES PASSED IN ${String(totalMs + 'ms').padEnd(8)} (100% INTEGRITY)      ║`);
     console.log('╚══════════════════════════════════════════════════════════════════════╝');
 }
 
