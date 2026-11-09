@@ -1165,7 +1165,26 @@ class LocalServerRunner {
       <div class="nav-links">
         <a class="nav-btn" href="/ontology" target="_blank">🌐 Palantir 3계층 온톨로지 뷰어</a>
         <a class="nav-btn" href="/swagger-ui.html" target="_blank">📑 동적 OpenAPI 3.0 명세서</a>
+        <a class="nav-btn" href="/sdk/base44-sdk.js" target="_blank">🧱 Base44 Client SDK (/sdk/base44-sdk.js)</a>
         <a class="nav-btn" href="/actuator/health" target="_blank">🩺 Actuator Health</a>
+      </div>
+
+      <h2 style="margin-top: 10px;">🧱 Base44 Full-Stack BaaS 라이브 워크벤치 (Entities + RLS + SDK + Serverless)</h2>
+      <div class="row">
+        <div>
+          <label>Base44 엔티티명 (entities/*.json)</label>
+          <input id="b44EntityName" type="text" value="${meta.primaryDomain || 'Order'}" />
+        </div>
+        <div>
+          <label>서버리스 함수명 (functions/*.js)</label>
+          <input id="b44FnName" type="text" value="calculateTax" />
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="btn accent" onclick="testBase44EntitySdk()">📦 SDK 엔티티 생성 & 조회</button>
+        <button class="btn" onclick="testBase44InvokeLlm()">🤖 Core.InvokeLLM (JSON 스키마)</button>
+        <button class="btn" onclick="testBase44ServerlessFn()">⚡ 서버리스 함수 생성 & 호출</button>
+        <button class="btn secondary" onclick="testBase44SyncAndHeal()">🩹 eGov 동기화 & 스키마 자가치유</button>
       </div>
     </div>
 
@@ -1290,6 +1309,81 @@ class LocalServerRunner {
         log('<< HTTP ' + res.status + ':\\n' + JSON.stringify(data, null, 2));
       } catch (err) {
         log('<< ERROR: ' + err.message);
+      }
+    }
+
+    async function testBase44EntitySdk() {
+      const entityName = (document.getElementById('b44EntityName').value || 'Order').trim();
+      log('>> [Base44 SDK] base44.entities.' + entityName + '.create(...) & .list() 실행');
+      try {
+        await fetch('/api/v1/base44/entities', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: entityName,
+            properties: {
+              title: { type: 'string', description: '제목' },
+              amount: { type: 'number', description: '금액' },
+              status: { type: 'string', description: '상태' }
+            }
+          })
+        });
+        const created = await window.base44.entities[entityName].create({
+          title: entityName + ' 샘플 레코드',
+          amount: 125000,
+          status: 'ACTIVE'
+        });
+        const list = await window.base44.entities[entityName].list('-created_date', 10);
+        log('<< [Base44 SDK 완료] 생성된 ID=' + created.id + ', 전체 레코드 수=' + list.length + '\\n' + JSON.stringify(created, null, 2));
+      } catch (err) {
+        log('<< [Base44 SDK 오류]: ' + err.message);
+      }
+    }
+
+    async function testBase44InvokeLlm() {
+      log('>> [Base44 Core.InvokeLLM] 정형 JSON 스키마 추론 요청');
+      try {
+        const res = await window.base44.integrations.Core.InvokeLLM({
+          prompt: '현재 워크스페이스의 아키텍처 요약 및 품질 점수를 JSON 스키마에 맞춰 반환하세요.',
+          response_json_schema: {
+            type: 'object',
+            properties: {
+              summary: { type: 'string' },
+              qualityScore: { type: 'number' },
+              approved: { type: 'boolean' }
+            }
+          }
+        });
+        log('<< [Core.InvokeLLM 응답]:\\n' + JSON.stringify(res, null, 2));
+      } catch (err) {
+        log('<< [Core.InvokeLLM 오류]: ' + err.message);
+      }
+    }
+
+    async function testBase44ServerlessFn() {
+      const fnName = (document.getElementById('b44FnName').value || 'calculateTax').trim();
+      log('>> [Base44 Serverless] functions/' + fnName + '.js 생성 및 즉시 호출');
+      try {
+        await fetch('/api/v1/functions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: fnName })
+        });
+        const res = await window.base44.functions.invoke(fnName, { amount: 250000, currency: 'KRW' });
+        log('<< [Base44 Serverless 응답]:\\n' + JSON.stringify(res, null, 2));
+      } catch (err) {
+        log('<< [Base44 Serverless 오류]: ' + err.message);
+      }
+    }
+
+    async function testBase44SyncAndHeal() {
+      log('>> [Base44 Sync & Contract Healer] eGov 스키마 동기화 및 계약 검증 실행');
+      try {
+        const syncRes = await fetch('/api/v1/base44/sync-schema', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(r => r.json());
+        const healRes = await fetch('/api/v1/base44/validate-contracts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ autoHeal: true }) }).then(r => r.json());
+        log('<< [Base44 Sync & Healer 완료]:\\n' + JSON.stringify({ sync: syncRes, contracts: healRes }, null, 2));
+      } catch (err) {
+        log('<< [Base44 Sync 오류]: ' + err.message);
       }
     }
 
