@@ -44,7 +44,6 @@ class ShadowGitService {
             try {
                 const loaded = JSON.parse(fs.readFileSync(idxPath, 'utf8'));
                 if (Array.isArray(loaded)) {
-                    // Merge with in-memory checkpoints
                     const existingIds = new Set(this.checkpoints.map(c => c.id));
                     for (const item of loaded) {
                         if (!existingIds.has(item.id)) {
@@ -128,12 +127,10 @@ class ShadowGitService {
             files: {}
         };
 
-        // Fast git HEAD lookup (<50ms) without scanning massive untracked binary trees
         const headRes = await this.execGit(workspaceRoot, ['rev-parse', '--short', 'HEAD'], 1500);
         const isGit = headRes.success;
         if (isGit) {
             manifest.headCommit = headRes.stdout || 'HEAD';
-            // Fast modified tracked files check (-uno avoids scanning huge untracked dirs)
             const statusRes = await this.execGit(workspaceRoot, ['status', '--porcelain', '-uno'], 2000);
             if (statusRes.success && statusRes.stdout) {
                 const lines = statusRes.stdout.split(/\r?\n/).filter(Boolean);
@@ -158,7 +155,6 @@ class ShadowGitService {
             }
         }
 
-        // Also include any in-memory tracked files
         const trackedMap = this.trackedFilesPerWorkspace.get(workspaceRoot);
         if (trackedMap) {
             for (const [relPath, info] of trackedMap.entries()) {
@@ -238,7 +234,6 @@ class ShadowGitService {
             }
         }
 
-        // Also restore any session-tracked files that were created after the checkpoint
         const trackedMap = this.trackedFilesPerWorkspace.get(workspaceRoot);
         if (trackedMap && !checkpointId) {
             for (const [relPath, info] of trackedMap.entries()) {
@@ -267,6 +262,37 @@ class ShadowGitService {
         };
     }
 
+    /**
+     * Generates a compact unified diff hunk between two strings
+     */
+    _computeUnifiedDiff(relPath, oldText, newText, maxHunkLines = 40) {
+        const oldArr = (oldText || '').replace(/\r\n/g, '\n').split('\n');
+        const newArr = (newText || '').replace(/\r\n/g, '\n').split('\n');
+        const out = [`--- a/${relPath}`, `+++ b/${relPath}`];
+        const maxLen = Math.max(oldArr.length, newArr.length);
+        let diffLines = 0;
+
+        for (let i = 0; i < maxLen; i++) {
+            const oLine = i < oldArr.length ? oldArr[i] : undefined;
+            const nLine = i < newArr.length ? newArr[i] : undefined;
+            if (oLine !== nLine) {
+                if (oLine !== undefined) {
+                    out.push(`-${i + 1}: ${oLine}`);
+                    diffLines++;
+                }
+                if (nLine !== undefined) {
+                    out.push(`+${i + 1}: ${nLine}`);
+                    diffLines++;
+                }
+                if (diffLines >= maxHunkLines) {
+                    out.push(`... (truncated after ${maxHunkLines} diff lines)`);
+                    break;
+                }
+            }
+        }
+        return out.join('\n');
+    }
+
     getCheckpointDiff(workspaceRoot, checkpointId) {
         this._loadPersistedCheckpoints(workspaceRoot);
         const target = checkpointId
@@ -289,9 +315,10 @@ class ShadowGitService {
                 const absPath = path.resolve(workspaceRoot, relPath);
                 const currentlyExists = fs.existsSync(absPath);
                 if (!meta.existed && currentlyExists) {
-                    diffs.push({ file: relPath, status: 'CREATED' });
+                    diffs.push({ file: relPath, status: 'CREATED', absPath });
                 } else if (meta.existed && !currentlyExists) {
-                    diffs.push({ file: relPath, status: 'DELETED' });
+                    const backupFile = path.join(target.backupDir, 'files', relPath);
+                    diffs.push({ file: relPath, status: 'DELETED', backupFile });
                 } else if (meta.existed && currentlyExists) {
                     const backupFile = path.join(target.backupDir, 'files', relPath);
                     if (fs.existsSync(backupFile)) {
@@ -302,7 +329,10 @@ class ShadowGitService {
                                 file: relPath,
                                 status: 'MODIFIED',
                                 oldLines: oldText.split('\n').length,
-                                newLines: newText.split('\n').length
+                                newLines: newText.split('\n').length,
+                                backupFile,
+                                absPath,
+                                unifiedDiff: this._computeUnifiedDiff(relPath, oldText, newText)
                             });
                         }
                     }

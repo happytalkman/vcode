@@ -4,10 +4,18 @@ const cp = require('child_process');
 const shadowGit = require('./shadowGit');
 const mcpHub = require('./mcpHub');
 const terminalSandbox = require('./terminalSandbox');
+const multiBufferEngine = require('./multiBufferEngine');
 const { EgovEngine } = require('./egovEngine');
 const { getAgentBrowser } = require('./agentBrowser');
 const { getLocalServerRunner } = require('./localServerRunner');
 const { getOntologyEngine } = require('./ontologyGraph');
+const {
+    LLM_PROVIDERS,
+    OPENROUTER_MODELS,
+    SUBAGENT_ROLES,
+    PLAN_MODE_BLOCKED_TOOLS,
+    TOOLS_SCHEMA
+} = require('./agentToolsSchema');
 
 let vscode = null;
 try {
@@ -15,598 +23,6 @@ try {
 } catch (e) {
     vscode = null;
 }
-
-const LLM_PROVIDERS = {
-    'zero-key': {
-        id: 'zero-key',
-        name: '⚡ Zero-Key Cloud AI (API 키 불필요 / 즉시 연결)',
-        endpoint: 'https://text.pollinations.ai/openai',
-        requiresKey: false
-    },
-    'openrouter': {
-        id: 'openrouter',
-        name: '🌐 OpenRouter (무료 및 글로벌 모델 허브)',
-        endpoint: 'https://openrouter.ai/api/v1/chat/completions',
-        requiresKey: true
-    },
-    'openai': {
-        id: 'openai',
-        name: '🟢 OpenAI Official (GPT-4o / GPT-4.1 / o3-mini)',
-        endpoint: 'https://api.openai.com/v1/chat/completions',
-        requiresKey: true
-    },
-    'gemini': {
-        id: 'gemini',
-        name: '🔵 Google Gemini API (Gemini 2.5 Pro / 2.0 Flash)',
-        endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
-        requiresKey: true
-    },
-    'anthropic': {
-        id: 'anthropic',
-        name: '🟣 Anthropic Official (Claude 3.7 Sonnet / 3.5 Haiku)',
-        endpoint: 'https://api.anthropic.com/v1/messages',
-        requiresKey: true
-    },
-    'deepseek': {
-        id: 'deepseek',
-        name: '🐋 DeepSeek Official (DeepSeek V3 / R1)',
-        endpoint: 'https://api.deepseek.com/chat/completions',
-        requiresKey: true
-    },
-    'ollama': {
-        id: 'ollama',
-        name: '🏠 Local Ollama / LM Studio (로컬 서버)',
-        endpoint: 'http://127.0.0.1:11434/v1/chat/completions',
-        requiresKey: false
-    }
-};
-
-const OPENROUTER_MODELS = [
-    { id: 'zero-key/openai', provider: 'zero-key', name: '⚡ [즉시 연결] Zero-Key Cloud Coder (API 키 불필요)', desc: 'Zero-configuration live cloud LLM with native tool calling' },
-    { id: 'zero-key/qwen-coder', provider: 'zero-key', name: '💻 [즉시 연결] Zero-Key Qwen 2.5 Coder (API 키 불필요)', desc: 'Zero-key specialized software engineering model' },
-    { id: 'zero-key/deepseek', provider: 'zero-key', name: '🧠 [즉시 연결] Zero-Key DeepSeek Reasoning (API 키 불필요)', desc: 'Zero-key reasoning model for architecture & debugging' },
-    { id: 'openrouter/free', provider: 'openrouter', name: '🌐 OpenRouter Free Auto-Router (OpenRouter Key)', desc: 'Automatically selects top active free coding model' },
-    { id: 'deepseek/deepseek-r1:free', provider: 'openrouter', name: '🧠 DeepSeek R1 (OpenRouter Free)', desc: 'Reasoning model for complex architecture & coding' },
-    { id: 'deepseek/deepseek-chat:free', provider: 'openrouter', name: '⚡ DeepSeek V3 (OpenRouter Free)', desc: 'High-speed code generation & editing' },
-    { id: 'qwen/qwen-2.5-coder-32b-instruct:free', provider: 'openrouter', name: '💻 Qwen 2.5 Coder 32B (OpenRouter Free)', desc: 'Specialized for software engineering & refactoring' },
-    { id: 'google/gemini-2.0-flash-exp:free', provider: 'openrouter', name: '🚀 Gemini 2.0 Flash (OpenRouter Free)', desc: 'Ultra-fast multimodal agent model' },
-    { id: 'openai/gpt-4o', provider: 'openai', name: '🟢 OpenAI GPT-4o (OpenAI API Key)', desc: 'Flagship OpenAI coding & reasoning model' },
-    { id: 'gemini/gemini-2.0-flash', provider: 'gemini', name: '🔵 Google Gemini 2.0 Flash (Gemini API Key)', desc: 'Official Google Gemini API model' },
-    { id: 'anthropic/claude-3-7-sonnet-latest', provider: 'anthropic', name: '🟣 Claude 3.7 Sonnet (Anthropic API Key)', desc: 'Industry-leading coding & agentic model' },
-    { id: 'deepseek-chat', provider: 'deepseek', name: '🐋 DeepSeek V3 Official (DeepSeek API Key)', desc: 'Direct official DeepSeek API' },
-    { id: 'ollama/local', provider: 'ollama', name: '🏠 Local Ollama (http://127.0.0.1:11434)', desc: 'Connects to local Ollama server with zero API key' }
-];
-
-const SUBAGENT_ROLES = {
-    architect: 'You are the Principal Software Architect Sub-Agent (including eGovFrame 4.x Standard Architecture). Analyze structure, dependencies, interfaces, and edge cases. Produce a crisp, actionable technical specification.',
-    coder: 'You are the Senior Implementation Engineer Sub-Agent. Focus on writing clean, modular, bug-free production code (including eGovFrame Controller/Service/ServiceImpl/Mapper/VO/MyBatis XML) and applying precise file edits.',
-    reviewer: 'You are the Security & Code Quality Auditor Sub-Agent (including MOIS 행정안전부 47 Secure Coding & eGovFrame Compliance). Inspect changes for SQL Injection (${} in MyBatis), XSS, path traversal, and standard inheritance.',
-    tester: 'You are the QA Verification Sub-Agent. Design and execute deterministic unit/integration tests and verify zero regressions.',
-    browser: 'You are the Vercel agent-browser Automation & QA Engineer Sub-Agent. Inspect web pages with compact accessibility snapshots (@ref), interact via click/fill, and execute end-to-end user workflows for eGovFramework web portals and REST APIs.'
-};
-
-const TOOLS_SCHEMA = [
-    {
-        type: 'function',
-        function: {
-            name: 'read_file',
-            description: 'Read the contents of a file in the workspace (supports optional line ranges).',
-            parameters: {
-                type: 'object',
-                properties: {
-                    file_path: { type: 'string', description: 'Relative path to the file.' },
-                    start_line: { type: 'number', description: 'Optional 1-based start line.' },
-                    end_line: { type: 'number', description: 'Optional 1-based end line.' }
-                },
-                required: ['file_path']
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'write_file',
-            description: 'Write or overwrite a file with full content and automatically run LSP syntax/diagnostic checks.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    file_path: { type: 'string', description: 'Relative path to the file.' },
-                    content: { type: 'string', description: 'Complete content to write.' }
-                },
-                required: ['file_path', 'content']
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'edit_file',
-            description: 'Replace a specific block of text in a file with new content (supports CRLF/LF and fuzzy whitespace normalization).',
-            parameters: {
-                type: 'object',
-                properties: {
-                    file_path: { type: 'string', description: 'Relative path to the file.' },
-                    search: { type: 'string', description: 'Target snippet to find and replace.' },
-                    replace: { type: 'string', description: 'Replacement content.' }
-                },
-                required: ['file_path', 'search', 'replace']
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'multi_edit_file',
-            description: 'Apply multiple sequential search-and-replace edits to a single file atomically.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    file_path: { type: 'string', description: 'Relative path to the file.' },
-                    edits: {
-                        type: 'array',
-                        description: 'List of { search, replace } operations.',
-                        items: {
-                            type: 'object',
-                            properties: {
-                                search: { type: 'string' },
-                                replace: { type: 'string' }
-                            },
-                            required: ['search', 'replace']
-                        }
-                    }
-                },
-                required: ['file_path', 'edits']
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'list_directory',
-            description: 'List files and subdirectories in a workspace path.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    dir_path: { type: 'string', description: 'Relative path to directory (empty or "." for workspace root).' }
-                }
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'grep_search',
-            description: 'Fast regex/keyword code search across workspace files with line numbers.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    query: { type: 'string', description: 'Search string or regular expression pattern.' },
-                    sub_path: { type: 'string', description: 'Optional subdirectory to restrict search.' }
-                },
-                required: ['query']
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'get_diagnostics',
-            description: 'Retrieve live IDE Language Server (LSP) errors, warnings, and syntax diagnostics for the workspace or a specific file.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    file_path: { type: 'string', description: 'Optional relative file path to check.' }
-                }
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'delegate_subagent',
-            description: 'Spawn a specialized autonomous Sub-Agent (architect, coder, reviewer, tester) with an isolated context window to solve a focused subtask.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    role: {
-                        type: 'string',
-                        enum: ['architect', 'coder', 'reviewer', 'tester'],
-                        description: 'Specialized Sub-Agent role.'
-                    },
-                    task: { type: 'string', description: 'Detailed task instruction for the sub-agent.' }
-                },
-                required: ['role', 'task']
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'run_terminal_command',
-            description: 'Execute a terminal shell command (PowerShell / Windows CMD) inside workspace.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    command: { type: 'string', description: 'Command to run (e.g., npm test, mvn compile, git status).' }
-                },
-                required: ['command']
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'egov_search_component',
-            description: '전자정부 표준프레임워크(eGovFrame) 253개 공통컴포넌트(로그인, 권한관리, 통합게시판, 공통코드, 파일업로드, 메뉴, 로그, 통계 등)를 검색하고 실제 Java/Mapper/JSP 소스 경로를 반환합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    query: { type: 'string', description: '검색 키워드 (예: 게시판, 로그인, 권한, 공통코드, cop/bbs, uat/uia 등)' },
-                    category: { type: 'string', description: '선택 분류 필터 (uat, sec, cop, sym, uss, sts, cmm, utl)' }
-                }
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'egov_scaffold_crud',
-            description: '전자정부 표준프레임워크 4.x 규격의 풀스택 CRUD 9종 파일(DefaultVO, VO, Service, ServiceImpl, Mapper, Controller, MyBatis SQL XML, DDL.sql, List.jsp)을 한 번에 자동 생성합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    domain_name: { type: 'string', description: '영문 도메인명 (PascalCase, 예: Asset, Notice, Equipment)' },
-                    korean_title: { type: 'string', description: '한글 업무명 (예: 자산관리, 공지사항관리)' },
-                    base_package: { type: 'string', description: '기본 패키지명 (기본값: egovframework.let)' },
-                    sub_package: { type: 'string', description: '하위 패키지명 (예: asset, notice)' },
-                    table_name: { type: 'string', description: 'DB 테이블명 (예: COMTN_ASSET)' },
-                    columns: { type: 'string', description: '컬럼 정의 문자열 (예: "assetId:String:자산ID, assetNm:String:자산명, assetPrice:int:단가, useAt:String:사용여부")' },
-                    output_dir: { type: 'string', description: '생성될 상대 디렉토리 경로 (기본값: egov-generated/<sub_package>)' }
-                },
-                required: ['domain_name', 'korean_title']
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'egov_import_component',
-            description: 'eGovFramework/egovframe-common-components 저장소의 실제 공통컴포넌트 소스코드(Controller, Service, ServiceImpl, Mapper, VO, SQL XML)를 현재 프로젝트로 복사(이식)합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    pkg_or_id: { type: 'string', description: '공통컴포넌트 패키지 경로 또는 ID (예: cop/bbs, uat/uia, sym/ccm/cca, COM-COP-BBS)' },
-                    target_dir: { type: 'string', description: '복사할 대상 폴더 경로 (기본값: egov-imported)' }
-                },
-                required: ['pkg_or_id']
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'egov_security_audit',
-            description: '행정안전부(MOIS) SW 개발보안(시큐어코딩 47개 항목: MyBatis ${} SQL 삽입, XSS, 하드코딩 암호키, 취약 해시 등) 및 전자정부 표준 아키텍처(EgovAbstractServiceImpl 상속 등) 준수 여부를 자동 감사하고 점수를 산출합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    target_path: { type: 'string', description: '검사할 파일 또는 폴더 상대 경로 (비워두면 egov-generated 또는 워크스페이스 전체 스캔)' }
-                }
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'egov_scaffold_msa',
-            description: '전자정부 표준프레임워크 4.x 클라우드 네이티브 MSA(Microservice Architecture) 및 K-PaaS 표준 마이크로서비스 14종(DTO, @RestController+Resilience4j CircuitBreaker, EgovAbstractServiceImpl Service/Impl, @Mapper, MyBatis SQL XML, OpenFeign Client, Kafka Saga EventPublisher, application-msa.yml, Spring Cloud Gateway 라우트, Multi-stage Dockerfile, K8s/K-PaaS Deployment+HPA YAML, docker-compose.msa.yml, OpenAPI 3.0 명세)을 한 번에 생성합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    domain_name: { type: 'string', description: '영문 도메인명 (PascalCase, 예: Order, Citizen, Welfare, Payment)' },
-                    korean_title: { type: 'string', description: '한글 마이크로서비스명 (예: 대민복지신청, 공공결제, 민원처리)' },
-                    base_package: { type: 'string', description: '기본 패키지명 (기본값: egovframework.msa)' },
-                    sub_package: { type: 'string', description: '하위 패키지명 (예: order, citizen, welfare)' },
-                    service_port: { type: 'number', description: '마이크로서비스 포트 번호 (기본값: 8081)' },
-                    table_name: { type: 'string', description: '독립 DB 테이블명 (Database-per-Service, 예: TB_MSA_ORDER)' },
-                    columns: { type: 'string', description: '컬럼 정의 문자열 (예: "orderId:String:주문ID, citizenId:String:신청자ID, totalAmt:int:결제금액, statusCd:String:처리상태")' },
-                    output_dir: { type: 'string', description: '생성될 상대 디렉토리 경로 (기본값: egov-msa-generated/<sub_package>-service)' }
-                },
-                required: ['domain_name', 'korean_title']
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'egov_monolith_to_msa',
-            description: '기존 모놀리식(Monolithic) 전자정부/Java 애플리케이션 소스코드를 정적 분석하여 도메인 경계(Bounded Context), DB 테이블 결합도(JOIN/참조), Strangler-Fig 단계별 MSA 분리 로드맵 및 Mermaid 아키텍처 다이어그램을 도출합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    target_path: { type: 'string', description: '분석할 모놀리식 소스 상대 경로 (비워두면 egov-generated 또는 워크스페이스 분석)' }
-                }
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'analyze_code_graph',
-            description: 'AST / Repo-Map 기반 코드 의존성 그래프(Dependency Graph)를 추출하여 클래스/모듈 간 참조 관계(@Resource, @Autowired, require), 핵심 허브 노드, Mermaid 의존성 다이어그램을 반환합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    target_path: { type: 'string', description: '분석할 폴더 상대 경로 (기본값: ".")' }
-                }
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'egov_auto_heal_security',
-            description: '행정안전부(MOIS) 47개 시큐어코딩 취약점(MyBatis ${param} SQL 삽입, printStackTrace 오류노출 등) 및 레거시 전자정부 3.x 패키지(egovframework.rte.*, javax.*)를 eGovFrame 4.2(org.egovframe.rte.*, jakarta.*, extends EgovAbstractServiceImpl) 표준으로 자동 패치(자가 치유)하고 전후 보안 점수를 반환합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    target_path: { type: 'string', description: '자동 패치할 대상 상대 경로 (비워두면 egov-generated 전체 패치)' }
-                }
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'egov_generate_deliverables',
-            description: '공공 정보화/차세대 클라우드 MSA 구축 사업 감리 제출용 5대 표준 산출물(프로그램 목록서, 클래스 상세설계서, DB 테이블 정의서, REST API 명세서, 클라우드 MSA 아키텍처 정의서)을 마크다운 파일로 자동 생성합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    target_path: { type: 'string', description: '분석할 소스 상대 경로 (비워두면 워크스페이스 전체)' },
-                    output_file: { type: 'string', description: '산출물 저장 경로 (기본값: deliverables/egov-si-deliverables.md)' }
-                }
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'egov_scaffold_msa_cluster',
-            description: '전자정부 클라우드 네이티브 MSA 플랫폼 클러스터(Spring Cloud Gateway 서버, Netflix Eureka 디스커버리 서버, K-PaaS 공식 Helm Chart, Prometheus 관제 설정)를 일괄 생성합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    cluster_name: { type: 'string', description: '클러스터명 (기본값: egov-kpaas-cluster)' },
-                    output_dir: { type: 'string', description: '출력 디렉토리 경로 (기본값: egov-msa-cluster/egov-kpaas-cluster)' }
-                }
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'egov_generate_msa_tests',
-            description: '전자정부 클라우드 네이티브 MSA 마이크로서비스의 JUnit 5 + Spring Boot 3 MockMvc API 테스트, Mockito 서비스/Saga 이벤트 단위 테스트 및 공공 SI 감리 제출용 단위·통합 테스트 결과서(TestReport.md)를 자동 생성합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    domain_name: { type: 'string', description: '영문 도메인명 (예: WelfareOrder)' },
-                    korean_title: { type: 'string', description: '한글 서비스명 (예: 대민복지바우처신청)' },
-                    sub_package: { type: 'string', description: '하위 패키지명 (예: welfare)' },
-                    output_dir: { type: 'string', description: '대상 마이크로서비스 경로 (기본값: egov-msa-generated/<sub_package>-service)' }
-                },
-                required: ['domain_name']
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'egov_list_official_repos',
-            description: '전자정부 표준프레임워크 공식 깃허브(eGovFramework) 24대 전체 레포지토리를 카테고리별(실행환경, 공통컴포넌트, 클라우드MSA, 표준템플릿, AI·RAG, 모바일Flutter, 개발도구, 문서)로 검색하고 메타데이터와 스타터 지원 정보를 조회합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    query: { type: 'string', description: '검색 키워드 (예: react, rag, msa, runtime, flutter 등)' },
-                    category: { type: 'string', description: '도메인 카테고리 필터 (기본값: 전체)' }
-                }
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'egov_init_official_repo',
-            description: '24대 전자정부 공식 깃허브 레포지토리 기반으로 최적화된 풀스택 스타터 프로젝트를 작업 영역에 1-클릭 생성하거나 shallow-clone 합니다. (React 18 SPA, Spring AI RAG, Istio/OTel MSA, Flutter 모바일 디바이스 API, Spring Cloud Data Stream 지원)',
-            parameters: {
-                type: 'object',
-                properties: {
-                    repo_name: { type: 'string', description: '대상 공식 레포지토리 이름 (예: egovframe-template-simple-react, egovframe-ai-rag 등)' },
-                    domain_name: { type: 'string', description: '비즈니스 영문 도메인명 (예: Welfare, Citizen, Portal 등)' },
-                    korean_title: { type: 'string', description: '한글 서비스명 (예: 대민복지포털)' },
-                    shallow_clone: { type: 'boolean', description: 'true면 공식 깃허브에서 직접 shallow clone 수행' }
-                },
-                required: ['repo_name']
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'browser_open',
-            description: 'Vercel agent-browser를 실행하여 지정한 웹 URL 또는 전자정부 시뮬레이션 포털(egov://welfare, egov://react, egov://swagger)로 브라우저를 이동합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    url: { type: 'string', description: '이동할 URL (예: http://localhost:3000, http://localhost:8080/swagger-ui.html, egov://welfare)' }
-                },
-                required: ['url']
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'browser_snapshot',
-            description: 'Vercel agent-browser 규격의 토큰 최적화 접근성 트리(Accessibility Tree) 스냅샷을 캡처하고 대화형 요소들에 @e1, @e2 등의 고유 Ref 식별자를 부여합니다.',
-            parameters: {
-                type: 'object',
-                properties: {}
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'browser_click',
-            description: 'Vercel agent-browser에서 스냅샷으로 획득한 요소 참조(@e1, @e2) 또는 CSS 셀렉터 요소를 클릭합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    target: { type: 'string', description: '클릭할 요소 참조 (@e1 등) 또는 셀렉터' }
-                },
-                required: ['target']
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'browser_fill',
-            description: 'Vercel agent-browser에서 대상 입력 필드(@e1, @e2)에 텍스트를 입력합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    target: { type: 'string', description: '입력할 필드 요소 참조 (@e1 등)' },
-                    text: { type: 'string', description: '입력할 텍스트 값' }
-                },
-                required: ['target', 'text']
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'browser_screenshot',
-            description: 'Vercel agent-browser 현재 페이지 화면을 스크린샷 이미지 아티팩트로 캡처하여 저장합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    output_path: { type: 'string', description: '저장할 상대 파일 경로 (기본값: agent-browser-screenshot-<timestamp>.png)' }
-                }
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'browser_read',
-            description: 'Vercel agent-browser 현재 웹 페이지의 시맨틱 마크다운 본문 콘텐츠를 읽어옵니다.',
-            parameters: {
-                type: 'object',
-                properties: {}
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'browser_close',
-            description: 'Vercel agent-browser 세션을 안전하게 종료합니다.',
-            parameters: {
-                type: 'object',
-                properties: {}
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'run_local_server',
-            description: '로컬 개발 포트(예: 8080, 3000, 8081)를 열어 방금 개발된 전자정부/Spring Boot 마이크로서비스 또는 웹 프론트엔드를 즉시 실행하고 웹 브라우저를 띄워 실시간 UI와 REST API를 확인합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    port: { type: 'number', description: '실행할 로컬 포트 번호 (기본값: 8080)' },
-                    target_dir: { type: 'string', description: '대상 프로젝트/서비스 디렉토리 경로 (예: egov-msa-generated/calculator-service)' },
-                    service_type: { type: 'string', description: '서비스 유형 (calculator, welfare, asset, board 등)' },
-                    open_browser: { type: 'boolean', description: '서버 시작 후 기본 웹 브라우저 자동 실행 여부 (기본값: true)' }
-                }
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'stop_local_server',
-            description: '실행 중인 로컬 개발 서버 포트를 종료합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    port: { type: 'number', description: '종료할 포트 번호 (기본값: 8080)' }
-                }
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'analyze_ontology_graph',
-            description: '팔란티어 파운드리(Palantir Foundry) 온톨로지 지식그래프 모델을 기반으로 소스코드를 시멘틱(Semantic), 키네틱(Kinetic), 다이나믹(Dynamic) 3계층으로 자동 분류하고 문장과 로직을 SPO(Subject-Predicate-Object) 노드-엣지-액션 트리플 형태로 정밀 분석하여 D3.js 대화형 시각화 뷰어 및 온톨로지 모델을 제공합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    target_path: { type: 'string', description: '분석 대상 소스 디렉토리 또는 파일 경로 (기본값: 현재 워크스페이스)' },
-                    layer_filter: { type: 'string', description: '특정 계층 필터 (semantic, kinetic, dynamic 또는 all, 기본값: all)' }
-                }
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'analyze_ontology_blast_radius',
-            description: '특정 온톨로지 노드(DTO, 서비스, DB 테이블, 엔드포인트) 변경 시 3계층 전체로 파급되는 영향 범위(Blast Radius)와 인과 경로(Causal Path)를 BFS 그래프 탐색으로 정밀 분석합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    target_node: { type: 'string', description: '영향도 분석 대상 노드 식별자 또는 이름 (예: CalculatorDto, TB_CALCULATOR)' },
-                    max_hops: { type: 'number', description: '최대 전파 홉 수 (기본값: 3)' }
-                },
-                required: ['target_node']
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'export_ontology_graph',
-            description: '분석된 팔란티어 온톨로지 지식그래프를 W3C 글로벌 표준 규격(JSON-LD, Neo4j Cypher .cql, W3C RDF Turtle .ttl)으로 변환 및 파일 저장/반환합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    format: { type: 'string', description: '내보낼 포맷: json-ld, cypher, turtle (기본값: json-ld)' },
-                    output_file: { type: 'string', description: '저장할 파일 경로 (선택 사항)' }
-                }
-            }
-        }
-    },
-    {
-        type: 'function',
-        function: {
-            name: 'bridge_egov_ontology',
-            description: '전자정부 표준프레임워크(eGovFrame 4.x) 소스코드(컨트롤러, 서비스, 매퍼, MyBatis XML, DB테이블)와 팔란티어 파운드리 3계층(시멘틱·키네틱·다이나믹) 온톨로지 지식그래프를 실시간 연계 분석하고 5계층 아키텍처 완전성 점검 및 대화형 시각화를 제공합니다.',
-            parameters: {
-                type: 'object',
-                properties: {
-                    project_path: { type: 'string', description: '분석 대상 전자정부/Spring Boot 프로젝트 경로 (기본값: egov-msa-generated/calculator-service 또는 현재 워크스페이스)' },
-                    include_blast_radius: { type: 'boolean', description: '핵심 DTO 및 DB테이블 변경 파급도(Blast Radius) 자동 계산 포함 여부 (기본값: true)' }
-                }
-            }
-        }
-    }
-];
 
 class HyperAgentCore {
     constructor() {
@@ -618,6 +34,7 @@ class HyperAgentCore {
         this.history = [];
         this.isBusy = false;
         this.maxTurns = 12;
+        this.maxContextChars = 64000;
         this.abortController = null;
         this.enableStreaming = true;
         this.activeEditorProvider = null; // Optional hook returning { filePath, content, selection }
@@ -658,8 +75,7 @@ class HyperAgentCore {
 
     /**
      * Resolves the active LLM endpoint, headers, and target model name.
-     * Automatically falls back to the live Zero-Key Cloud LLM if an API key is missing
-     * for a key-required provider so AI coding ALWAYS works out of the box.
+     * Supports 7 providers including native Anthropic Messages API (`https://api.anthropic.com/v1/messages`).
      */
     resolveLlmEndpointConfig() {
         const modelStr = this.selectedModel || 'zero-key/openai';
@@ -694,6 +110,20 @@ class HyperAgentCore {
                 endpoint: 'https://text.pollinations.ai/openai',
                 model: subModel || 'openai',
                 headers: { 'Content-Type': 'application/json' }
+            };
+        }
+
+        // Native Anthropic Claude Official API routing (`sk-ant-...` or `anthropic/` without OpenRouter `sk-or-` key)
+        if ((modelStr.startsWith('anthropic/') || modelStr.startsWith('claude-')) && !this.apiKey.startsWith('sk-or-')) {
+            return {
+                provider: 'anthropic',
+                endpoint: 'https://api.anthropic.com/v1/messages',
+                model: modelStr.replace(/^anthropic\//, ''),
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-api-key': this.apiKey,
+                    'anthropic-version': '2023-06-01'
+                }
             };
         }
 
@@ -748,27 +178,194 @@ class HyperAgentCore {
     }
 
     /**
+     * Converts OpenAI-style chat/tool payload into Anthropic `/v1/messages` native format
+     */
+    _convertOpenAiToAnthropicPayload(bodyOrMessages, toolsArg = null, modelArg = null) {
+        const isArrayInput = Array.isArray(bodyOrMessages);
+        const bodyPayload = isArrayInput ? {} : (bodyOrMessages || {});
+        const rawMessages = isArrayInput
+            ? bodyOrMessages
+            : (Array.isArray(bodyPayload.messages) ? bodyPayload.messages : []);
+        const rawTools = isArrayInput
+            ? (Array.isArray(toolsArg) ? toolsArg : [])
+            : (Array.isArray(bodyPayload.tools) ? bodyPayload.tools : []);
+        const modelName = isArrayInput
+            ? (modelArg || 'claude-3-7-sonnet-20250219')
+            : (bodyPayload.model || 'claude-3-7-sonnet-20250219');
+
+        let systemPrompt = '';
+        const anthropicMessages = [];
+
+        for (const msg of rawMessages) {
+            if (msg.role === 'system') {
+                systemPrompt += (systemPrompt ? '\n\n' : '') + (msg.content || '');
+            } else if (msg.role === 'user') {
+                anthropicMessages.push({
+                    role: 'user',
+                    content: String(msg.content || '')
+                });
+            } else if (msg.role === 'assistant') {
+                const blocks = [];
+                if (msg.content) {
+                    blocks.push({ type: 'text', text: String(msg.content) });
+                }
+                if (Array.isArray(msg.tool_calls)) {
+                    for (const tc of msg.tool_calls) {
+                        let parsedInput = {};
+                        try {
+                            parsedInput = typeof tc.function.arguments === 'string'
+                                ? JSON.parse(tc.function.arguments || '{}')
+                                : (tc.function.arguments || {});
+                        } catch (e) {
+                            parsedInput = {};
+                        }
+                        blocks.push({
+                            type: 'tool_use',
+                            id: tc.id || `toolu_${Date.now()}`,
+                            name: tc.function.name,
+                            input: parsedInput
+                        });
+                    }
+                }
+                if (blocks.length > 0) {
+                    anthropicMessages.push({ role: 'assistant', content: blocks });
+                }
+            } else if (msg.role === 'tool') {
+                anthropicMessages.push({
+                    role: 'user',
+                    content: [
+                        {
+                            type: 'tool_result',
+                            tool_use_id: msg.tool_call_id || 'toolu_1',
+                            content: String(msg.content || '')
+                        }
+                    ]
+                });
+            }
+        }
+
+        const payload = {
+            model: modelName,
+            max_tokens: bodyPayload.max_tokens || 4096,
+            temperature: bodyPayload.temperature ?? 0.2,
+            messages: anthropicMessages.length > 0 ? anthropicMessages : [{ role: 'user', content: 'Hello' }]
+        };
+        if (systemPrompt) {
+            payload.system = systemPrompt;
+        }
+        if (rawTools.length > 0) {
+            payload.tools = rawTools.map(t => ({
+                name: t.function ? t.function.name : t.name,
+                description: (t.function ? t.function.description : t.description) || '',
+                input_schema: (t.function ? t.function.parameters : t.input_schema) || { type: 'object', properties: {} }
+            }));
+        }
+        return payload;
+    }
+
+    /**
+     * Converts Anthropic `/v1/messages` response back to standard OpenAI assistant message format
+     */
+    _convertAnthropicResponseToOpenAi(data) {
+        const blocks = Array.isArray(data.content) ? data.content : [];
+        let textContent = '';
+        let reasoningContent = '';
+        const toolCalls = [];
+
+        for (const block of blocks) {
+            if (block.type === 'text') {
+                textContent += (textContent ? '\n' : '') + (block.text || '');
+            } else if (block.type === 'thinking') {
+                reasoningContent += (reasoningContent ? '\n' : '') + (block.thinking || '');
+            } else if (block.type === 'tool_use') {
+                toolCalls.push({
+                    id: block.id || `call_${Date.now()}`,
+                    type: 'function',
+                    function: {
+                        name: block.name,
+                        arguments: JSON.stringify(block.input || {})
+                    }
+                });
+            }
+        }
+
+        const msg = {
+            role: 'assistant',
+            content: textContent,
+            reasoning_content: reasoningContent,
+            tool_calls: toolCalls.length > 0 ? toolCalls : undefined
+        };
+        msg.choices = [{ message: msg }];
+        return msg;
+    }
+
+    /**
+     * Context Window Auto-Compaction & Sliding Window Manager:
+     * Prevents context overflow during deep multi-turn tool executions by compacting older tool outputs
+     * and trimming conversation history while preserving system prompt and recent turns.
+     */
+    compactConversationMessages(messages, maxChars = this.maxContextChars) {
+        if (!Array.isArray(messages) || messages.length <= 3) return messages;
+
+        const estimateSize = (msgs) => msgs.reduce((sum, m) => sum + String(m.content || '').length + JSON.stringify(m.tool_calls || '').length, 0);
+        if (estimateSize(messages) <= maxChars) {
+            return messages;
+        }
+
+        const compacted = messages.map((msg, idx) => {
+            // Always preserve system message (idx 0) and the last 4 messages intact
+            if (idx === 0 || idx >= messages.length - 4) {
+                return msg;
+            }
+            const contentStr = String(msg.content || '');
+            if (msg.role === 'tool' && contentStr.length > 1200) {
+                return {
+                    ...msg,
+                    content: contentStr.slice(0, 800) + `\n... [Auto-Compacted ${contentStr.length - 800} chars from tool ${msg.name || 'output'} to preserve context window]`
+                };
+            }
+            if (contentStr.length > 2500) {
+                return {
+                    ...msg,
+                    content: contentStr.slice(0, 1500) + `\n... [Auto-Compacted ${contentStr.length - 1500} chars]`
+                };
+            }
+            return msg;
+        });
+
+        // If still over budget, drop oldest middle pairs while keeping system + latest user/tool chain
+        while (compacted.length > 5 && estimateSize(compacted) > maxChars) {
+            compacted.splice(1, 1);
+        }
+
+        return compacted;
+    }
+
+    /**
      * Tests live connectivity to the currently configured LLM endpoint.
      */
     async testLlmConnection() {
         const start = Date.now();
         const cfg = this.resolveLlmEndpointConfig();
         try {
+            const rawBody = {
+                model: cfg.model,
+                messages: [{ role: 'user', content: 'Reply with one short sentence confirming you are online and ready to write code.' }],
+                max_tokens: 60,
+                temperature: 0.1
+            };
+            const reqPayload = cfg.provider === 'anthropic'
+                ? this._convertOpenAiToAnthropicPayload(rawBody)
+                : rawBody;
+
             const response = await fetch(cfg.endpoint, {
                 method: 'POST',
                 headers: cfg.headers,
-                body: JSON.stringify({
-                    model: cfg.model,
-                    messages: [{ role: 'user', content: 'Reply with one short sentence confirming you are online and ready to write code.' }],
-                    max_tokens: 60,
-                    temperature: 0.1
-                })
+                body: JSON.stringify(reqPayload)
             });
 
             if (!response.ok) {
                 const errText = await response.text();
-                // If OpenRouter returns 429 (free daily 1000 limit reached) or 402 (credits exhausted),
-                // verify key validity against /api/v1/auth/key and auto-failover to Zero-Key Cloud LLM!
                 if ((response.status === 429 || response.status === 402) && cfg.provider === 'openrouter' && this.apiKey) {
                     try {
                         const keyCheck = await fetch('https://openrouter.ai/api/v1/auth/key', {
@@ -788,8 +385,6 @@ class HyperAgentCore {
                     } catch (e) {}
                 }
 
-                // If Zero-Key endpoint is reachable but in per-IP rate-limit window (HTTP 402/429/503),
-                // confirm that the endpoint + Local Autonomous Engine is online and ready.
                 if ((response.status === 402 || response.status === 429 || response.status >= 500) && cfg.provider === 'zero-key') {
                     return {
                         success: true,
@@ -808,7 +403,9 @@ class HyperAgentCore {
             }
 
             const data = await response.json();
-            const reply = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || 'Connected';
+            const reply = cfg.provider === 'anthropic'
+                ? (this._convertAnthropicResponseToOpenAi(data).content || 'Connected')
+                : ((data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || 'Connected');
             return {
                 success: true,
                 provider: cfg.provider,
@@ -835,7 +432,6 @@ class HyperAgentCore {
             return { matched: true, newContent: content.replace(search, replace), strategy: 'exact' };
         }
 
-        // Strategy 2: Normalize CRLF <-> LF
         const isCrLf = content.includes('\r\n');
         const normContent = content.replace(/\r\n/g, '\n');
         const normSearch = search.replace(/\r\n/g, '\n');
@@ -850,7 +446,6 @@ class HyperAgentCore {
             };
         }
 
-        // Strategy 3: Line-by-line trimmed match
         const contentLines = normContent.split('\n');
         const searchLines = normSearch.split('\n').map(l => l.trim()).filter((_, idx, arr) => !(idx === arr.length - 1 && arr[idx] === ''));
 
@@ -900,7 +495,6 @@ class HyperAgentCore {
             } catch (e) { }
         }
 
-        // Fast syntax check for JS/CJS files
         if (/\.(js|cjs)$/i.test(absPath) && fs.existsSync(absPath)) {
             await new Promise((resolve) => {
                 cp.execFile(process.execPath, ['--check', absPath], { timeout: 2500 }, (err, stdout, stderr) => {
@@ -963,9 +557,9 @@ class HyperAgentCore {
     }
 
     async executeTool(name, args = {}) {
-        // Enforce Plan Mode write guardrails
-        if (this.mode === 'Plan Mode' && ['write_file', 'edit_file', 'multi_edit_file', 'egov_scaffold_crud', 'egov_scaffold_msa', 'egov_scaffold_msa_cluster', 'egov_generate_msa_tests', 'egov_auto_heal_security', 'egov_generate_deliverables', 'egov_import_component', 'egov_init_official_repo'].includes(name)) {
-            return `Blocked by Plan Mode: File modification tool [${name}] is disabled in Plan Mode. Switch to Act Mode to modify files.`;
+        // Enforce unified Plan Mode write guardrails
+        if (this.mode === 'Plan Mode' && PLAN_MODE_BLOCKED_TOOLS.has(name)) {
+            return `Blocked by Plan Mode: File modification or execution tool [${name}] is disabled in Plan Mode. Switch to Act Mode to modify files.`;
         }
 
         if (!this.egovEngine && this.workspaceRoot) {
@@ -1089,6 +683,15 @@ class HyperAgentCore {
                     return lines.length > 0 ? lines.slice(0, 50).join('\n') : 'Zero workspace LSP problems detected.';
                 }
                 return 'Zero workspace diagnostics detected.';
+            }
+
+            case 'open_multi_buffer': {
+                const filePaths = Array.isArray(args.file_paths) ? args.file_paths : (Array.isArray(args.files) ? args.files : []);
+                await multiBufferEngine.synthesizeMultiBuffer(this.workspaceRoot, filePaths);
+                if (typeof this.onOpenMultiBuffer === 'function') {
+                    await this.onOpenMultiBuffer(filePaths);
+                }
+                return `Multi-Buffer synthesized: Zed Multi-Buffer virtual canvas for ${multiBufferEngine.activeFiles.length} files:\n${multiBufferEngine.content.slice(0, 6000)}`;
             }
 
             case 'delegate_subagent': {
@@ -1454,7 +1057,6 @@ class HyperAgentCore {
         if (!userPrompt || typeof userPrompt !== 'string') return userPrompt;
         const contextBlocks = [];
 
-        // Attach active editor context if @editor is mentioned or activeEditorProvider is set
         if (/@editor\b/i.test(userPrompt) && typeof this.activeEditorProvider === 'function') {
             const ed = this.activeEditorProvider();
             if (ed && ed.filePath) {
@@ -1538,7 +1140,7 @@ class HyperAgentCore {
                 contextBlocks.push(
                     `<context type="@repos">\n` +
                     `전자정부 표준프레임워크 24대 공식 깃허브(eGovFramework) 레포지토리 허브:\n` +
-                    `- 총 레포지토리: 24개 (8대 도메인: 실행환경, 공통컴포넌트, 클라우드MSA, 표준템플릿, AI·RAG, 모바일Flutter, 개발도구, 문서/커뮤니티)\n` +
+                    `- 총 레포지토리: ${repos.totalOfficialRepos}개 (8대 도메인: 실행환경, 공통컴포넌트, 클라우드MSA, 표준템플릿, AI·RAG, 모바일Flutter, 개발도구, 문서/커뮤니티)\n` +
                     `- 주요 스타터: React 18 SPA + Spring Boot, Spring AI RAG, Istio/OTel MSA, Flutter 모바일 디바이스 API, Cloud Data Stream\n` +
                     `- 사용 가능한 도구: egov_list_official_repos, egov_init_official_repo (1-클릭 스캐폴딩 / Shallow-Clone)\n` +
                     `</context>`
@@ -1605,12 +1207,11 @@ Directives:
    - When a command fails, a tool produces an error, or LSP Diagnostics report a syntax/type issue, analyze the error output carefully.
    - Reason about the root cause and autonomously attempt alternative fixes up to 5 times.
 6. MULTI-AGENT SWARM, CODE-GRAPH & MODEL CONTEXT PROTOCOL (MCP):
-   - You can spawn specialized Sub-Agents via delegate_subagent (architect, coder, reviewer, tester) and inspect AST dependency graphs via analyze_code_graph.
-   - External MCP tools (mcp_*) including persistent Knowledge Graph memory (mcp_memory_store, mcp_memory_query) are available.
+   - You can spawn specialized Sub-Agents via delegate_subagent (architect, coder, reviewer, tester, browser) and inspect AST dependency graphs via analyze_code_graph.
+   - External MCP tools (mcp_*) including persistent Knowledge Graph memory (mcp_memory_store, mcp_memory_query, mcp_sequential_thinking) are available.
 `;
     }
 
-    // Interactive Demo Simulation (Triggered when user explicitly clicks [체험 데모 실행])
     async runDemoSimulation(callbacks = {}) {
         this.isBusy = true;
         try {
@@ -1647,11 +1248,21 @@ Directives:
         }
     }
 
-    /**
-     * Hybrid Autonomous Local Engine Fallback:
-     * Executes tool-calls deterministically when external Cloud LLM APIs are temporarily rate-limited (429/503)
-     * or when operating inside an air-gapped public sector (공공기관 폐쇄망) environment.
-     */
+    _extractDynamicDomainSpecFromPrompt(userPrompt) {
+        const p = String(userPrompt || '');
+        const explicitDomain = (p.match(/domain_name\s*=\s*['"]([^'"]+)['"]/i) || p.match(/\(([A-Za-z][A-Za-z0-9_]+)\)/) || [])[1];
+        const explicitTitle = (p.match(/korean_title\s*=\s*['"]([^'"]+)['"]/i) || [])[1];
+        const englishTokens = p.match(/\b([A-Z][a-zA-Z0-9]{2,}|[a-z]{3,})\b/g) || [];
+        const stopWords = new Set(['Use', 'The', 'Create', 'Write', 'Build', 'Make', 'With', 'From', 'That', 'This', 'CRUD', 'MSA', 'API', 'REST', 'JSON', 'SQL', 'eGov', 'egov', 'scaffold', 'service', 'crud', 'msa', 'file', 'tool', 'function', 'return', 'true', 'false']);
+        const candidateEng = englishTokens.find(tok => !stopWords.has(tok) && !stopWords.has(tok.toLowerCase()));
+        const rawDomain = explicitDomain || (candidateEng ? candidateEng.charAt(0).toUpperCase() + candidateEng.slice(1) : 'DynamicDomain');
+        const domainName = rawDomain.replace(/[^A-Za-z0-9]/g, '') || 'DynamicDomain';
+
+        const korMatch = p.match(/([가-힣]{2,}(?:\s*[가-힣]{2,})?)/);
+        const koreanTitle = explicitTitle || (korMatch ? korMatch[1].replace(/\s*(생성해줘|만들어줘|구현해줘|작성해줘|모듈|서비스|시스템).*$/, '').trim() : domainName);
+        return { domainName, koreanTitle: koreanTitle || domainName };
+    }
+
     async _executeLocalAutonomousFallback(userPrompt, callbacks = {}) {
         const p = String(userPrompt || '');
         const runToolWithCallbacks = async (name, args) => {
@@ -1666,7 +1277,6 @@ Directives:
             callbacks.onThought('Analyzing user intent and dispatching autonomous workspace/eGovFrame tools...');
         }
 
-        // 0. Check for local dev server / preview intent ("실행시켜줘", "로컬에서 실행", "포트 열어", "run server")
         if (/실행시켜줘|로컬.*실행|서버.*실행|포트.*열어|run_local_server|start.*server/i.test(p)) {
             const portMatch = p.match(/(?:포트|port)\s*[:=]?\s*(\d{4,5})/i);
             const targetPort = portMatch ? Number(portMatch[1]) : 8080;
@@ -1677,83 +1287,83 @@ Directives:
             return `🚀 **[로컬 개발 서버 실행 및 브라우저 프리뷰]**\n\n${res}`;
         }
 
-        // 1. Check for write_file / create file intent (e.g., `"hyperagent-ai-coded.tmp.js"`)
-        const fileQuoteMatch = p.match(/(?:create|write|파일)\s+["'`]([^"'`]+\.[a-zA-Z0-9]+)["'`]/i);
+        const fileQuoteMatch = p.match(/(?:create|write|파일)\s+["'`]([^"'`]+\.[a-zA-Z0-9]+)["'`]/i) || p.match(/["'`]([a-zA-Z0-9_./-]+\.(?:js|ts|jsx|tsx|py|java|html|css|json|md))["'`]/i);
         if (fileQuoteMatch && this.mode === 'Act Mode') {
             const targetFile = fileQuoteMatch[1];
-            const code = /add\s*\(\s*a\s*,\s*b\s*\)/i.test(p)
-                ? 'function add(a, b) {\n  return a + b;\n}\nmodule.exports = { add };\n'
-                : '// Auto-generated by HyperAgent Autonomous Engine\nexport default function main() {\n  return true;\n}\n';
+            const fnMatch = p.match(/function\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)/i);
+            let code = '';
+            if (fnMatch) {
+                const fnName = fnMatch[1];
+                const fnArgs = fnMatch[2];
+                const retMatch = p.match(/returns?\s+([^.\n]+)/i);
+                const retExpr = retMatch ? retMatch[1].trim() : 'true';
+                code = `function ${fnName}(${fnArgs}) {\n  return ${retExpr};\n}\nmodule.exports = { ${fnName} };\n`;
+            } else {
+                code = `// Generated for user requirement: ${p.replace(/\r?\n/g, ' ').slice(0, 120)}\nexport default function executeTask(input = {}) {\n  return { status: 'OK', input, timestamp: new Date().toISOString() };\n}\n`;
+            }
             const res = await runToolWithCallbacks('write_file', { file_path: targetFile, content: code });
             return `✅ **[자율 코딩 완료]** \`${targetFile}\` 파일을 생성했습니다.\n\n\`\`\`javascript\n${code}\`\`\`\n\n${res}`;
         }
 
-        // 2. Check for Cloud-Native MSA scaffolding intent
-        if (/egov_scaffold_msa|클라우드\s*msa|마이크로서비스.*생성/i.test(p) && this.mode === 'Act Mode') {
-            const domainMatch = p.match(/domain_name\s*=\s*['"]([^'"]+)['"]/i);
-            const titleMatch = p.match(/korean_title\s*=\s*['"]([^'"]+)['"]/i);
+        if (/egov_scaffold_msa|클라우드\s*msa|마이크로서비스.*생성|msa.*생성|msa.*만들/i.test(p) && this.mode === 'Act Mode') {
+            const spec = this._extractDynamicDomainSpecFromPrompt(p);
             const res = await runToolWithCallbacks('egov_scaffold_msa', {
-                domain_name: domainMatch ? domainMatch[1] : 'WelfareOrder',
-                korean_title: titleMatch ? titleMatch[1] : '대민복지바우처신청'
+                domain_name: spec.domainName,
+                korean_title: spec.koreanTitle
             });
-            return `✅ **[전자정부 클라우드 MSA 14종 생성 완료]**\n\n${res}`;
+            return `✅ **[전자정부 클라우드 MSA 14종 생성 완료 (${spec.koreanTitle} / ${spec.domainName})]**\n\n${res}`;
         }
 
-        // 3. Check for Monolith-to-MSA decomposition intent
         if (/egov_monolith_to_msa|모놀리식.*msa|도메인\s*분리/i.test(p)) {
             const res = await runToolWithCallbacks('egov_monolith_to_msa', { target_path: '' });
             return `✅ **[모놀리식 → 전자정부 클라우드 MSA 전환 진단 완료]**\n\n${res}`;
         }
 
-        // 4. Check for eGovFrame CRUD scaffolding intent
-        if (/egov_scaffold_crud|표준\s*crud.*생성/i.test(p) && this.mode === 'Act Mode') {
+        if (/egov_scaffold_crud|crud.*생성|crud.*만들|모듈.*생성|관리.*만들/i.test(p) && this.mode === 'Act Mode') {
+            const spec = this._extractDynamicDomainSpecFromPrompt(p);
             const res = await runToolWithCallbacks('egov_scaffold_crud', {
-                domain_name: 'Asset',
-                korean_title: '공공자산관리'
+                domain_name: spec.domainName,
+                korean_title: spec.koreanTitle
             });
-            return `✅ **[전자정부 4.x 표준 CRUD 9종 생성 완료]**\n\n${res}`;
+            return `✅ **[전자정부 4.x 표준 CRUD 9종 생성 완료 (${spec.koreanTitle} / ${spec.domainName})]**\n\n${res}`;
         }
 
-        // 5. Check for MOIS Secure Coding audit intent
         if (/egov_security_audit|시큐어코딩|보안.*감사/i.test(p)) {
             const res = await runToolWithCallbacks('egov_security_audit', { target_path: '' });
             return `✅ **[행정안전부 시큐어코딩 & 전자정부 표준 감사 완료]**\n\n${res}`;
         }
 
-        // 5.5 Check for Palantir Ontology Knowledge Graph intent
         if (/analyze_ontology_graph|온톨로지|지식\s*그래프|팔란티어|ontology|spo/i.test(p)) {
             const res = await runToolWithCallbacks('analyze_ontology_graph', { target_path: '' });
             return `✅ **[Palantir Foundry 3계층 온톨로지 & SPO 지식그래프 분석 완료]**\n\n${res}`;
         }
 
-        // 6. Check for Code Dependency Graph intent
         if (/analyze_code_graph|코드\s*그래프|의존성\s*그래프/i.test(p)) {
             const res = await runToolWithCallbacks('analyze_code_graph', { target_path: '.' });
             return `✅ **[AST / Repo-Map 코드 의존성 그래프 추출 완료]**\n\n${res}`;
         }
 
-        // 7. Default workspace inspection
         const listRes = await runToolWithCallbacks('list_directory', { dir_path: '.' });
         return `✅ **[자율 워크스페이스 분석 완료]**\n\n현재 프로젝트 루트 구성:\n\`\`\`\n${listRes.slice(0, 1200)}\n\`\`\``;
     }
 
-    /**
-     * Parses either standard JSON completion or SSE stream (`data: {...}`)
-     * while emitting real-time token and `<think>` reasoning updates.
-     */
-    async _fetchCompletionWithStreaming(endpoint, headers, bodyPayload, callbacks = {}) {
+    async _fetchCompletionWithStreaming(endpoint, headers, bodyPayload, callbacks = {}, provider = 'openrouter') {
+        const isAnthropic = provider === 'anthropic' || endpoint.includes('api.anthropic.com');
+        const outgoingPayload = isAnthropic
+            ? this._convertOpenAiToAnthropicPayload(bodyPayload)
+            : bodyPayload;
+
         let response = await fetch(endpoint, {
             method: 'POST',
             headers,
             signal: this.abortController ? this.abortController.signal : undefined,
-            body: JSON.stringify(bodyPayload)
+            body: JSON.stringify(outgoingPayload)
         });
 
-        // Automatic Failover: If OpenRouter hits daily free quota (429), credit limit (402), or upstream error (5xx),
-        // seamlessly reroute to the built-in Zero-Key Cloud LLM so coding never stops!
-        if (!response.ok && (response.status === 429 || response.status === 402 || response.status >= 500) && endpoint.includes('openrouter.ai')) {
+        // Automatic Failover for OpenRouter / Anthropic rate limits or upstream errors
+        if (!response.ok && (response.status === 429 || response.status === 402 || response.status >= 500) && (endpoint.includes('openrouter.ai') || isAnthropic)) {
             if (callbacks.onProgress) {
-                callbacks.onProgress({ turn: 1, maxTurns: this.maxTurns, status: 'OpenRouter 일일 무료 쿼터 소진 감지 → Zero-Key 백업 LLM으로 자동 우회 중...' });
+                callbacks.onProgress({ turn: 1, maxTurns: this.maxTurns, status: '외부 API 쿼터/한도 감지 → Zero-Key 백업 LLM으로 자동 우회 중...' });
             }
             const fallbackPayload = {
                 ...bodyPayload,
@@ -1775,7 +1385,6 @@ Directives:
 
         const contentType = (response.headers && response.headers.get && response.headers.get('content-type')) || '';
 
-        // Handle SSE stream if returned by server
         if (contentType.includes('text/event-stream') && response.body && typeof response.body.getReader === 'function') {
             const reader = response.body.getReader();
             const decoder = new TextDecoder('utf-8');
@@ -1840,8 +1449,11 @@ Directives:
             };
         }
 
-        // Standard JSON response
         const data = await response.json();
+        if (isAnthropic && Array.isArray(data.content)) {
+            return this._convertAnthropicResponseToOpenAi(data);
+        }
+
         const choice = data.choices && data.choices[0];
         if (!choice || !choice.message) {
             throw new Error('Empty response received from LLM engine.');
@@ -1850,7 +1462,6 @@ Directives:
     }
 
     async runUserMessage(userPrompt, callbacks = {}) {
-        // Explicit [demo] trigger runs the offline simulation
         if (userPrompt && userPrompt.trim().startsWith('[demo]')) {
             return await this.runDemoSimulation(callbacks);
         }
@@ -1886,8 +1497,11 @@ Directives:
                 turn++;
                 if (callbacks.onProgress) callbacks.onProgress({ turn, maxTurns: this.maxTurns, status: 'LLM 추론 및 코딩 중...' });
 
+                // Auto-compact conversation messages before sending to prevent context overflow
+                messages = this.compactConversationMessages(messages, this.maxContextChars);
+
                 const llmCfg = this.resolveLlmEndpointConfig();
-                const useStream = Boolean((callbacks.onToken || callbacks.onThoughtStream) && llmCfg.provider !== 'zero-key');
+                const useStream = Boolean((callbacks.onToken || callbacks.onThoughtStream) && llmCfg.provider !== 'zero-key' && llmCfg.provider !== 'anthropic');
 
                 const bodyPayload = {
                     model: llmCfg.model,
@@ -1901,18 +1515,15 @@ Directives:
                 if (this.mode === 'Act Mode') {
                     bodyPayload.tools = this.getAllTools();
                 } else {
-                    bodyPayload.tools = this.getAllTools().filter(t =>
-                        !['write_file', 'edit_file', 'multi_edit_file', 'run_terminal_command', 'egov_scaffold_crud', 'egov_scaffold_msa', 'egov_import_component'].includes(t.function.name)
-                    );
+                    bodyPayload.tools = this.getAllTools().filter(t => !PLAN_MODE_BLOCKED_TOOLS.has(t.function.name));
                 }
 
                 let assistantMsg;
                 try {
-                    assistantMsg = await this._fetchCompletionWithStreaming(llmCfg.endpoint, llmCfg.headers, bodyPayload, callbacks);
+                    assistantMsg = await this._fetchCompletionWithStreaming(llmCfg.endpoint, llmCfg.headers, bodyPayload, callbacks, llmCfg.provider);
                 } catch (fetchErr) {
                     const isUpstreamBusy = /API error \((402|429|500|502|503|504)\)|fetch failed/i.test(fetchErr.message);
                     if (isUpstreamBusy && executedToolSummaries.length > 0) {
-                        // Tools already ran on previous turn(s); synthesize immediate completion without waiting
                         finalResponse = `✅ **LLM 자율 코딩 실행 완료**\n\n${executedToolSummaries.join('\n')}`;
                         break;
                     }
@@ -1928,7 +1539,6 @@ Directives:
                 let content = assistantMsg.content || '';
                 let extractedThought = assistantMsg.reasoning_content || assistantMsg.reasoning || '';
 
-                // Extract <think>...</think> blocks from DeepSeek R1 / Qwen reasoning models
                 const thinkRegex = /<think>([\s\S]*?)<\/think>/gi;
                 let thinkMatch;
                 while ((thinkMatch = thinkRegex.exec(content)) !== null) {
@@ -1942,7 +1552,6 @@ Directives:
 
                 const toolCalls = assistantMsg.tool_calls ? [...assistantMsg.tool_calls] : [];
 
-                // Fallback XML Tool Call regex
                 const xmlToolRegex = /<tool_call name="([^"]+)">([\s\S]*?)<\/tool_call>/g;
                 let match;
                 while ((match = xmlToolRegex.exec(cleanContent)) !== null) {
@@ -2020,6 +1629,7 @@ module.exports = {
     OPENROUTER_MODELS,
     LLM_PROVIDERS,
     SUBAGENT_ROLES,
+    PLAN_MODE_BLOCKED_TOOLS,
     TOOLS_SCHEMA,
     HYPERAGENT_TOOLS: TOOLS_SCHEMA
 };

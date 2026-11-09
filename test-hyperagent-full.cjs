@@ -112,9 +112,11 @@ async function runTests() {
         'get_diagnostics',
         'delegate_subagent',
         'run_terminal_command',
+        'open_multi_buffer',
         'mcp_workspace_stats',
         'mcp_memory_store',
-        'mcp_memory_query'
+        'mcp_memory_query',
+        'mcp_sequential_thinking'
     ]) {
         assert.ok(toolNames.includes(requiredTool), `Missing required tool: ${requiredTool}`);
     }
@@ -242,7 +244,6 @@ async function runTests() {
 
     // Suite 9: Live LLM Connection & Real Autonomous AI Coding Verification
     console.log('[SUITE 9] Multi-Provider LLM Router & Live AI Coding Execution...');
-    // Verify multi-provider endpoint resolution
     agent.setModel('zero-key/openai');
     assert.strictEqual(agent.resolveLlmEndpointConfig().provider, 'zero-key');
     agent.setApiKey('sk-or-v1-test');
@@ -254,6 +255,9 @@ async function runTests() {
     agent.setApiKey('AIzaSy-test');
     agent.setModel('gemini/gemini-2.0-flash');
     assert.strictEqual(agent.resolveLlmEndpointConfig().provider, 'gemini');
+    agent.setApiKey('sk-ant-test');
+    agent.setModel('anthropic/claude-3-7-sonnet');
+    assert.strictEqual(agent.resolveLlmEndpointConfig().provider, 'anthropic');
     agent.setApiKey('');
     agent.setModel('zero-key/openai');
 
@@ -299,12 +303,10 @@ async function runTests() {
     assert.ok(fs.existsSync(path.join(workspaceRoot, testScaffoldDir, 'src/main/java/egovframework/let/asset/web/EgovAssetController.java')));
     console.log('  ✔ Verified 9-file eGovFrame 4.x Full-Stack CRUD Scaffolding (Controller/Service/ServiceImpl/Mapper/VO/SQL/DDL/JSP).');
 
-    // Audit the freshly generated eGovFrame CRUD files (must score 100/100 Grade A!)
     const auditCleanRes = await agent.executeTool('egov_security_audit', { target_path: testScaffoldDir });
     assert.ok(auditCleanRes.includes('100/100점'), `Generated eGov CRUD should pass MOIS audit with 100/100: ${auditCleanRes}`);
     console.log('  ✔ Verified MOIS 47 Secure Coding & eGovFrame Standard Compliance Auditor (100/100 Grade A).');
 
-    // Test Component Importer from egovframe-common-components
     const testImportDir = 'egov-test-import-tmp';
     const importRes = await agent.executeTool('egov_import_component', {
         pkg_or_id: 'cop/cmt',
@@ -313,7 +315,6 @@ async function runTests() {
     assert.ok(importRes.includes('Successfully imported'), `Component import failed: ${importRes}`);
     console.log('  ✔ Verified Real Component Source Importer from eGovFramework/egovframe-common-components.');
 
-    // Clean up temporary test directories
     fs.rmSync(path.join(workspaceRoot, testScaffoldDir), { recursive: true, force: true });
     fs.rmSync(path.join(workspaceRoot, testImportDir), { recursive: true, force: true });
     console.log('  ✔ eGovFrame 4.x AI Coding Engine 100% verified!\n');
@@ -340,22 +341,18 @@ async function runTests() {
     assert.ok(fs.existsSync(path.join(workspaceRoot, testMsaDir, 'openapi-welfare-v3.json')));
     console.log('  ✔ Verified 14-file Cloud-Native eGovFrame 4.x MSA & K-PaaS Scaffolding (RestController+CircuitBreaker/Feign/Kafka/Docker/K8s/OpenAPI3).');
 
-    // Verify generated MSA Java/XML files pass MOIS 47 Secure Coding & eGovFrame Standard Audit with 100/100!
     const msaAuditRes = await agent.executeTool('egov_security_audit', { target_path: testMsaDir });
     assert.ok(msaAuditRes.includes('100/100점'), `Generated MSA code must pass MOIS Secure Coding with 100/100: ${msaAuditRes}`);
     console.log('  ✔ Verified Cloud-Native MSA code passes MOIS 47 Secure Coding & eGovAbstractServiceImpl Audit (100/100 Grade A).');
 
-    // Test Monolith-to-MSA Strangler-Fig Decomposer on the generated MSA directory
     const monoToMsaRes = await agent.executeTool('egov_monolith_to_msa', { target_path: testMsaDir });
     assert.ok(monoToMsaRes.includes('Bounded Context') && monoToMsaRes.includes('flowchart TD'), `Monolith-to-MSA analyzer failed: ${monoToMsaRes}`);
     console.log('  ✔ Verified Monolith-to-MSA Bounded Context & Strangler-Fig Architecture Analyzer.');
 
-    // Test AST / Repo-Map Code Dependency Graph Analyzer
     const codeGraphRes = await agent.executeTool('analyze_code_graph', { target_path: 'hyperagent-data/extensions/hyperagent-core' });
     assert.ok(codeGraphRes.includes('AST / Repo-Map') && codeGraphRes.includes('flowchart LR'), `Code graph analyzer failed: ${codeGraphRes}`);
     console.log('  ✔ Verified AST / Repo-Map Code Dependency Graph Analyzer.');
 
-    // Test @msa and @graph context mentions
     const msaEnriched = await agent.resolvePromptMentions('Check @msa and @graph architecture');
     assert.ok(msaEnriched.includes('<context type="@msa">') && msaEnriched.includes('<context type="@graph">'));
 
@@ -380,12 +377,13 @@ async function runTests() {
         'hyperagent.egovScaffoldCrud',
         'hyperagent.egovAnalyzeMsa',
         'hyperagent.egovSecurityAudit',
-        'hyperagent.analyzeCodeGraph'
+        'hyperagent.analyzeCodeGraph',
+        'hyperagent.packageVsix'
     ]) {
         assert.ok(cmdList.includes(c), `Missing command in package.json: ${c}`);
     }
     assert.ok(fs.existsSync(path.join(workspaceRoot, '.github/workflows/hyperagent-ci.yml')), 'Missing GitHub Actions CI workflow');
-    console.log('  ✔ Verified VS Code Command Palette Manifest (13 commands, Ctrl+Alt+M / Ctrl+Alt+E) & GitHub Actions CI Pipeline.\n');
+    console.log('  ✔ Verified VS Code Command Palette Manifest & GitHub Actions CI Pipeline.\n');
 
     // Suite 13: MOIS 47 Secure Coding Auto-Healer, Public SI 5-Deliverable Generator & K-PaaS MSA Cluster + Helm
     console.log('[SUITE 13] MOIS Secure Coding Auto-Healer, Public SI Deliverables & K-PaaS MSA Cluster...');
@@ -464,8 +462,6 @@ async function runTests() {
     const repoSearchReact = await agent.executeTool('egov_list_official_repos', { query: 'react', category: 'template' });
     assert.ok(repoSearchReact.includes('egovframe-template-simple-react') && repoSearchReact.includes('262★'), 'Must filter React template with 262 stars');
 
-    // Test Scaffolding 3 Multi-Domain Starters
-    const testStartersDir = 'egov-starters-test-tmp';
     const initReactRes = await agent.executeTool('egov_init_official_repo', {
         repo_name: 'egovframe-template-simple-react',
         domain_name: 'CitizenPortal',
@@ -492,7 +488,6 @@ async function runTests() {
     assert.ok(fs.existsSync(path.join(workspaceRoot, 'egov-starters/egovframe-operating-environment-msa-govMesh/istio/istio-service-mesh-govMesh.yaml')), 'Istio YAML must exist');
     assert.ok(fs.existsSync(path.join(workspaceRoot, 'egov-starters/egovframe-operating-environment-msa-govMesh/opentelemetry/otel-collector-egov.yaml')), 'OTel YAML must exist');
 
-    // Clean up test starter directory
     fs.rmSync(path.join(workspaceRoot, 'egov-starters'), { recursive: true, force: true });
     console.log('  ✔ Verified Official 24-Repository Ecosystem Registry & Multi-Domain Initializr (React, Spring AI RAG, Istio/OTel).\n');
 
@@ -501,38 +496,31 @@ async function runTests() {
     const { getAgentBrowser } = require('./hyperagent-data/extensions/hyperagent-core/agentBrowser');
     const browser = getAgentBrowser(workspaceRoot);
 
-    // 1. Open Synthetic eGov Welfare Portal
     const openRes = await browser.open('egov://welfare');
     assert.strictEqual(openRes.status, 'success', 'Browser open must succeed');
     assert.ok(browser.refMap.size >= 10, `Must detect >= 10 interactive accessibility elements, got ${browser.refMap.size}`);
 
-    // 2. Token-Efficient Snapshot
     const snap = await browser.snapshot();
     assert.ok(snap.tree.includes('ref=@e1') && snap.tree.includes('ref=@e2'), 'Snapshot tree must include @ref references');
     assert.ok(snap.tree.includes('- document') && snap.tree.includes('- heading'), 'Snapshot tree must be token-efficient accessibility tree');
 
-    // 3. Fill by Ref & Click by Ref
     const fillRes = await browser.fill('@e8', '김정부');
     assert.strictEqual(fillRes.status, 'success', 'Fill by ref must succeed');
     assert.strictEqual(fillRes.value, '김정부', 'Value must match filled text');
 
-    // 4. Click Checkbox & Submit Button
     const clickCheck = await browser.click('@e11');
     assert.strictEqual(clickCheck.status, 'success', 'Checkbox click must succeed');
     const clickSubmit = await browser.click('@e6');
     assert.strictEqual(clickSubmit.status, 'success', 'Submit button click must succeed');
 
-    // 5. Screenshot Capture Artifact
     const testShotPath = 'temp-browser-shot.png';
-    const shotRes = await browser.screenshot(testShotPath);
+    await browser.screenshot(testShotPath);
     assert.ok(fs.existsSync(path.join(workspaceRoot, testShotPath)), 'Screenshot artifact file must be written');
     fs.unlinkSync(path.join(workspaceRoot, testShotPath));
 
-    // 6. Semantic Read
     const readRes = await browser.read();
     assert.ok(readRes.content.includes('전자정부 복지포털'), 'Read must return cleaned semantic content');
 
-    // 7. Full Automated eGov E2E Verification Workflow
     const e2eWelfare = await browser.runEgovVerification('welfare');
     assert.strictEqual(e2eWelfare.verified, true, 'Welfare scenario E2E verification must pass');
     assert.ok(e2eWelfare.executionLog.length >= 4, 'Welfare verification must complete all steps');
@@ -540,7 +528,6 @@ async function runTests() {
     const e2eReact = await browser.runEgovVerification('react');
     assert.strictEqual(e2eReact.verified, true, 'React SPA scenario E2E verification must pass');
 
-    // 8. Close Browser
     const closeRes = await browser.close();
     assert.strictEqual(closeRes.status, 'closed', 'Browser session must close');
     console.log('  ✔ Verified Vercel agent-browser Integration, Accessibility Trees (@ref), Form Automation & eGov E2E Workflows.\n');
@@ -549,7 +536,7 @@ async function runTests() {
     console.log('[SUITE 17] Instant Local Dev Server & Live Web Preview Runner ("실행시켜줘" Engine)...');
     const { getLocalServerRunner } = require('./hyperagent-data/extensions/hyperagent-core/localServerRunner');
     const suite17Tools = agent.getAllTools();
-    assert.strictEqual(suite17Tools.length, 39, 'Total autonomous tools must be exactly 39 (35 core + 4 MCP)');
+    assert.strictEqual(suite17Tools.length, 41, 'Total autonomous tools must be exactly 41 (36 core + 5 MCP)');
 
     const serverRunner = getLocalServerRunner(workspaceRoot);
     const testPort = 8999;
@@ -569,7 +556,7 @@ async function runTests() {
     assert.strictEqual(healthData.status, 'UP', 'Actuator health status must be UP');
     assert.ok(healthData.framework.includes('eGovFrame'), 'Framework must report eGovFrame');
 
-    // 2. Check REST API POST /api/v1/calculator/calculate
+    // 2. Check Dynamic REST Math Evaluation via Shunting-Yard on /api/v1/<domain>/eval
     const calcData = await new Promise((resolve, reject) => {
         const req = http.request(`http://localhost:${testPort}/api/v1/calculator/calculate`, {
             method: 'POST',
@@ -583,7 +570,7 @@ async function runTests() {
         req.write(JSON.stringify({ expression: '25 * 4 + 10' }));
         req.end();
     });
-    assert.strictEqual(calcData.status, 'SUCCESS', 'Calculator REST API must return SUCCESS');
+    assert.strictEqual(calcData.status, 'SUCCESS', 'Dynamic REST API must return SUCCESS');
     assert.strictEqual(calcData.result, 110, '25 * 4 + 10 must calculate to 110');
 
     // 3. Check Swagger UI /swagger-ui.html
@@ -616,24 +603,20 @@ async function runTests() {
     const ontologyEngine = getOntologyEngine(workspaceRoot);
     const ontologyResult = ontologyEngine.buildOntology('egov-msa-generated/calculator-service');
 
-    // 1. Verify 3-Layer Model Presence
     assert.ok(ontologyResult.nodes.length >= 10, `Expected >= 10 ontology nodes, got ${ontologyResult.nodes.length}`);
     assert.ok(ontologyResult.triples.length >= 10, `Expected >= 10 SPO triples, got ${ontologyResult.triples.length}`);
     assert.ok(ontologyResult.stats.byLayer.semantic > 0, 'Semantic layer must have nodes');
     assert.ok(ontologyResult.stats.byLayer.kinetic > 0, 'Kinetic layer must have nodes');
     assert.ok(ontologyResult.stats.byLayer.dynamic > 0, 'Dynamic layer must have nodes');
 
-    // 2. Verify SPO Triples Structure & Palantir Action Model
     const firstTriple = ontologyResult.triples[0];
     assert.ok(firstTriple.subject && firstTriple.predicate && firstTriple.object, 'Triple must have Subject, Predicate, Object');
     assert.ok(firstTriple.action && firstTriple.action.name && firstTriple.action.type, 'Triple must encapsulate Palantir Executable Action');
 
-    // 3. Verify Autonomous Tool 'analyze_ontology_graph'
     const ontologyToolRes = await agent.executeTool('analyze_ontology_graph', { target_path: 'egov-msa-generated/calculator-service' });
     assert.ok(ontologyToolRes.includes('Palantir Foundry'), 'Tool output must confirm Palantir Foundry analysis');
     assert.ok(ontologyToolRes.includes('시멘틱') && ontologyToolRes.includes('키네틱') && ontologyToolRes.includes('다이나믹'), 'Tool output must report 3 layers');
 
-    // 4. Verify Blast Radius & Ripple Impact Analyzer
     const blastRes = ontologyEngine.calculateBlastRadius('CalculatorDto', 3, 'egov-msa-generated/calculator-service');
     assert.strictEqual(blastRes.status, 'SUCCESS', 'Blast radius calculation must succeed');
     assert.ok(blastRes.totalImpactedCount > 0, 'Blast radius must detect impacted nodes');
@@ -642,12 +625,10 @@ async function runTests() {
     const blastToolRes = await agent.executeTool('analyze_ontology_blast_radius', { target_node: 'CalculatorDto', max_hops: 3 });
     assert.ok(blastToolRes.includes('Blast Radius') && blastToolRes.includes('파급 심각도'), 'Blast radius tool must return detailed report');
 
-    // 5. Verify Ontology Governance Compliance Audit
     const govRes = ontologyEngine.auditOntologyGovernance('egov-msa-generated/calculator-service');
     assert.ok(govRes.score >= 90, `Governance score must be >= 90, got ${govRes.score}`);
     assert.ok(govRes.rules.length >= 3, 'Must evaluate at least 3 ontology rules');
 
-    // 6. Verify W3C Standards & Neo4j Cypher Export
     const cypherExport = ontologyEngine.exportOntology('cypher', 'egov-msa-generated/calculator-service');
     assert.ok(cypherExport.content.includes('MERGE') && cypherExport.content.includes('[:'), 'Cypher export must contain MERGE graph statements');
 
@@ -657,7 +638,6 @@ async function runTests() {
     const exportToolRes = await agent.executeTool('export_ontology_graph', { format: 'cypher' });
     assert.ok(exportToolRes.includes('Neo4j Cypher'), 'Export tool must return Cypher export');
 
-    // 7. Verify Local Server Ontology Endpoints (/ontology, /api/v1/ontology, /blast-radius, /governance)
     await serverRunner.startServer({ port: 8997, openBrowser: false });
     const ontologyHtml = await new Promise((resolve, reject) => {
         http.get('http://localhost:8997/ontology', res => {
@@ -703,12 +683,10 @@ async function runTests() {
     console.log('[SUITE 19] Commercial-Grade eGovFrame 4.x & Palantir 3-Layer Ontology Bridge...');
     const bridgeResult = ontologyEngine.bridgeEgovFrameToOntology('egov-msa-generated/calculator-service', { includeBlastRadius: true });
 
-    // 1. Verify 100% Architecture Integrity Score & Grade A+
     assert.strictEqual(bridgeResult.status, 'SUCCESS', 'Bridge analysis must succeed');
     assert.strictEqual(bridgeResult.integrityScore, 100, `Expected 100% integrity score, got ${bridgeResult.integrityScore}`);
     assert.strictEqual(bridgeResult.grade, 'A+', `Expected Grade A+, got ${bridgeResult.grade}`);
 
-    // 2. Verify 5-Tier Architecture Mapping
     const tier = bridgeResult.architectureTier;
     assert.ok(tier.controllers.length >= 1, 'Must detect at least 1 eGov Controller');
     assert.ok(tier.services.length >= 1, 'Must detect at least 1 eGov Service interface');
@@ -721,19 +699,16 @@ async function runTests() {
     assert.ok(tier.kafkaTopics.length >= 1, 'Must detect Kafka EventStream');
     assert.ok(tier.paginationEngines.length >= 1, 'Must detect PaginationInfo engine');
 
-    // 3. Verify eGovFrame-Ontology SPO Triples Connectivity
     const egovTriples = bridgeResult.graph.triples;
     assert.ok(egovTriples.some(t => t.predicate === 'defines_sql_query'), 'Must contain Mapper -> MyBatis Query triple');
     assert.ok(egovTriples.some(t => t.predicate === 'accesses_table'), 'Must contain Query -> Table triple');
     assert.ok(egovTriples.some(t => t.predicate === 'uses_pagination'), 'Must contain PaginationInfo usage triple');
 
-    // 4. Verify Autonomous Tool 'bridge_egov_ontology'
     const bridgeToolRes = await agent.executeTool('bridge_egov_ontology', { project_path: 'egov-msa-generated/calculator-service' });
     assert.ok(bridgeToolRes.includes('전자정부 표준프레임워크 4.x ↔ Palantir Foundry 온톨로지 연계'), 'Bridge tool must report header');
     assert.ok(bridgeToolRes.includes('100/100점') && bridgeToolRes.includes('A+'), 'Bridge tool must report 100/100 A+ score');
     assert.ok(bridgeToolRes.includes('5계층 아키텍처 매핑 현황'), 'Bridge tool must detail 5 tiers');
 
-    // 5. Verify Local Server REST API Endpoint (/api/v1/ontology/egov-bridge)
     await serverRunner.startServer({ port: 8996, openBrowser: false });
     const egovBridgeApiData = await new Promise((resolve, reject) => {
         http.get('http://localhost:8996/api/v1/ontology/egov-bridge', res => {
@@ -749,9 +724,141 @@ async function runTests() {
 
     console.log('  ✔ Verified Commercial-Grade eGovFrame 4.x ↔ Palantir Ontology 5-Tier Bridge (100% Architecture Integrity, MyBatis Query Nodes, SPO Causal Triples & Live API).\n');
 
+    // Suite 20: 6-Stage Architectural Enhancement & Dynamic AI Coding Engine Verification
+    console.log('[SUITE 20] 6-Stage Architectural Enhancement & Dynamic AI Coding Engine Verification...');
+
+    // Area 1: VSIX Packager
+    const { packageHyperAgentVsix } = require('./scripts/package-vsix.cjs');
+    const vsixRes = packageHyperAgentVsix();
+    assert.strictEqual(vsixRes.success, true, 'VSIX packaging must succeed');
+    assert.ok(fs.existsSync(vsixRes.outputPath), 'Generated .vsix file must exist on disk');
+    assert.ok(vsixRes.fileCount >= 15, 'VSIX archive must package extension files');
+
+    // Area 2: Anthropic Native Adapter, Context Auto-Compaction & open_multi_buffer tool
+    const anthropicPayload = agent._convertOpenAiToAnthropicPayload(
+        [
+            { role: 'system', content: 'System prompt' },
+            { role: 'user', content: 'Hello Claude' }
+        ],
+        agent.getAllTools(),
+        'claude-3-7-sonnet-20250219'
+    );
+    assert.strictEqual(anthropicPayload.system, 'System prompt', 'Anthropic payload must extract top-level system field');
+    assert.ok(Array.isArray(anthropicPayload.tools) && anthropicPayload.tools[0].input_schema, 'Anthropic tools must use input_schema');
+    const convertedBack = agent._convertAnthropicResponseToOpenAi({
+        content: [
+            { type: 'text', text: 'Thinking...' },
+            { type: 'tool_use', id: 'toolu_123', name: 'list_files', input: { dir_path: '.' } }
+        ]
+    });
+    assert.strictEqual(convertedBack.choices[0].message.tool_calls[0].function.name, 'list_files', 'Anthropic tool_use must convert to OpenAI tool_calls');
+
+    const longMessages = [
+        { role: 'system', content: 'Sys' },
+        { role: 'user', content: 'Initial task' },
+        ...Array.from({ length: 16 }, (_, idx) => ({ role: 'assistant', content: 'Step ' + idx + ' '.repeat(3500) }))
+    ];
+    const compacted = agent.compactConversationMessages(longMessages, 8000);
+    assert.ok(compacted.length < longMessages.length, 'Context auto-compaction must reduce message array length when budget exceeded');
+
+    const multiBufToolOut = await agent.executeTool('open_multi_buffer', { files: ['package.json'] });
+    assert.ok(multiBufToolOut.includes('Multi-Buffer synthesized'), 'open_multi_buffer tool must synthesize virtual buffer');
+
+    // Area 3: MCP Sequential Thinking & Next-Edit Prediction
+    const seqThinkRes = await mcpHub.executeMcpTool(workspaceRoot, 'mcp_sequential_thinking', {
+        thought: 'Decompose Monolith into Order and Inventory domains',
+        thought_number: 1,
+        total_thoughts: 3,
+        next_thought_needed: true
+    });
+    assert.ok(seqThinkRes.includes('thoughtNumber') && seqThinkRes.includes('totalThoughts'), 'mcp_sequential_thinking must record structured reasoning step');
+
+    // Area 4: Dynamic AI Coding Engine (Prompt-to-Code Execution & Universal Dynamic REST Router)
+    await serverRunner.startServer({ port: 8995, openBrowser: false });
+    const engineExecRes = await new Promise((resolve, reject) => {
+        const req = http.request('http://localhost:8995/api/v1/coding-engine/execute', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+        }, res => {
+            let data = '';
+            res.on('data', chunk => { data += chunk; });
+            res.on('end', () => resolve(JSON.parse(data)));
+        });
+        req.on('error', reject);
+        req.write(JSON.stringify({
+            prompt: '실시간 재고자산(Inventory) 관리 CRUD 모듈을 생성해줘',
+            actionType: 'crud',
+            domainName: 'Inventory',
+            koreanTitle: '재고자산관리'
+        }));
+        req.end();
+    });
+    assert.strictEqual(engineExecRes.status, 'SUCCESS', 'Dynamic AI Coding Engine execute endpoint must return SUCCESS');
+    assert.strictEqual(engineExecRes.domainName, 'Inventory', 'Dynamic AI Coding Engine must scaffold requested user domain');
+    assert.ok(engineExecRes.generatedFiles.length >= 9, 'Must scaffold 9 CRUD files dynamically');
+
+    // Verify dynamic REST CRUD router works for any arbitrary user domain (/api/v1/inventory)
+    const createdItem = await new Promise((resolve, reject) => {
+        const req = http.request('http://localhost:8995/api/v1/inventory', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+        }, res => {
+            let data = '';
+            res.on('data', chunk => { data += chunk; });
+            res.on('end', () => resolve(JSON.parse(data)));
+        });
+        req.on('error', reject);
+        req.write(JSON.stringify({ title: 'AI GPU Server Rack', register: 'admin', quantity: 12 }));
+        req.end();
+    });
+    assert.strictEqual(createdItem.status, 'CREATED', 'Universal dynamic REST router must support POST creation on any domain');
+
+    const listedItems = await new Promise((resolve, reject) => {
+        http.get('http://localhost:8995/api/v1/inventory', res => {
+            let data = '';
+            res.on('data', chunk => { data += chunk; });
+            res.on('end', () => resolve(JSON.parse(data)));
+        }).on('error', reject);
+    });
+    assert.strictEqual(listedItems.status, 'SUCCESS', 'Universal dynamic REST router must list records for custom domain');
+    assert.ok(listedItems.totalCount >= 1, 'Custom domain store must contain created record');
+    await serverRunner.stopServer(8995);
+
+    // Clean up generated Inventory CRUD files so workspace stays clean
+    try {
+        for (const relF of engineExecRes.generatedFiles || []) {
+            const absF = path.resolve(workspaceRoot, relF);
+            if (fs.existsSync(absF)) fs.unlinkSync(absF);
+        }
+    } catch (_) {}
+
+    // Area 5: Ontology mtime Cache & ShadowGit unifiedDiff
+    const ontoFirst = ontologyEngine.buildOntology('egov-msa-generated/calculator-service');
+    const ontoSecond = ontologyEngine.buildOntology('egov-msa-generated/calculator-service');
+    assert.strictEqual(ontoSecond.cacheHit, true, 'Second ontology build without file changes must hit mtime cache');
+
+    const tempDiffFile = path.join(workspaceRoot, '.hyperagent', 'diff-test.txt');
+    fs.mkdirSync(path.dirname(tempDiffFile), { recursive: true });
+    fs.writeFileSync(tempDiffFile, 'line1\nline2\n', 'utf8');
+    shadowGit.recordFileBeforeEdit(workspaceRoot, '.hyperagent/diff-test.txt');
+    const chkDiff = await shadowGit.createCheckpoint(workspaceRoot, 'Diff test checkpoint');
+    fs.writeFileSync(tempDiffFile, 'line1\nline2_modified\nline3\n', 'utf8');
+    const diffOut = shadowGit.getCheckpointDiff(workspaceRoot, chkDiff.checkpoint.id);
+    const modEntry = (diffOut.diffs || []).find(d => d.file === '.hyperagent/diff-test.txt');
+    assert.ok(modEntry && modEntry.unifiedDiff && modEntry.unifiedDiff.includes('+2: line2_modified'), 'ShadowGit must generate unifiedDiff hunks');
+    try { fs.unlinkSync(tempDiffFile); } catch (_) {}
+
+    // Area 6: Hardened Terminal Sandbox
+    assert.strictEqual(terminalSandbox.checkCommandSafety('Remove-Item -Path ./foo -Force -Recurse').safe, false, 'Must block Remove-Item regardless of flag order');
+    assert.strictEqual(terminalSandbox.checkCommandSafety('rm -r -f /tmp/test').safe, false, 'Must block separated rm -r -f flags');
+    assert.strictEqual(terminalSandbox.checkCommandSafety('git reset --hard HEAD~1').safe, false, 'Must block destructive git reset --hard');
+    assert.strictEqual(terminalSandbox.checkCommandSafety('dd if=/dev/zero of=/dev/sda').safe, false, 'Must block dd if=');
+
+    console.log('  ✔ Verified all 6 Architectural Enhancement Areas & Dynamic AI Coding Engine (20/20 Suites Passed).\n');
+
     const totalMs = Date.now() - startTime;
     console.log('╔══════════════════════════════════════════════════════════════════════╗');
-    console.log(`║  🎉 ALL NEXT-GEN SUITES PASSED IN ${String(totalMs + 'ms').padEnd(10)} (100% INTEGRITY)       ║`);
+    console.log(`║  🎉 ALL 20 NEXT-GEN SUITES PASSED IN ${String(totalMs + 'ms').padEnd(8)} (100% INTEGRITY)      ║`);
     console.log('╚══════════════════════════════════════════════════════════════════════╝');
 }
 

@@ -1,8 +1,8 @@
 {
   "name": "hyperagent-core",
   "displayName": "HyperAgent Core Engine",
-  "description": "Hybrid AI Agent Studio integrating Void, Cline, OpenCode, Zed, and Goose",
-  "version": "1.0.0",
+  "description": "Hybrid AI Agent Studio integrating Void, Cline, OpenCode, Zed, Goose, eGovFrame 4.x & Palantir Ontology",
+  "version": "2.0.0",
   "publisher": "hyperagent",
   "engines": {
     "vscode": "^1.90.0"
@@ -115,6 +115,11 @@
         "command": "hyperagent.startLocalServer",
         "title": "HyperAgent [로컬 실행]: Start Local Dev Server & Open Browser (Port 8080)",
         "icon": "$(globe)"
+      },
+      {
+        "command": "hyperagent.packageVsix",
+        "title": "HyperAgent [VSIX 빌드]: Package Standalone Extension (.vsix)",
+        "icon": "$(package)"
       }
     ],
     "menus": {
@@ -133,6 +138,11 @@
       {
         "command": "hyperagent.inlineAiCode",
         "key": "ctrl+shift+i",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "hyperagent.nextEditJump",
+        "key": "ctrl+alt+n",
         "when": "editorTextFocus"
       },
       {

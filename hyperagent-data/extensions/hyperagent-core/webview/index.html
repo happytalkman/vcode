@@ -777,32 +777,37 @@
           도메인명과 컬럼만 입력하면 <strong>DefaultVO · VO · Service · ServiceImpl(EgovAbstractServiceImpl) · Mapper(@Mapper) · Controller(PaginationInfo) · MyBatis SQL XML(#{param}) · DDL.sql · List.jsp</strong> 9개 파일을 즉시 생성합니다.
         </div>
 
+        <div class="form-group" style="margin-top: 4px;">
+          <label class="form-label">✨ 사용자 요구사항 자연어 입력 (입력 시 도메인·테이블·컬럼 자동 추론)</label>
+          <input type="text" id="egovCrudPrompt" value="" placeholder="예: 도서 대출 및 반납 이력을 관리하는 시스템을 만들어줘" />
+        </div>
+
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px;">
           <div class="form-group">
-            <label class="form-label">영문 도메인명 (PascalCase)</label>
-            <input type="text" id="egovDomainName" value="Asset" placeholder="예: Asset, Notice, Equipment" />
+            <label class="form-label">영문 도메인명 (PascalCase, 비워두면 자동 추론)</label>
+            <input type="text" id="egovDomainName" value="" placeholder="예: BookRental, Reservation, Contract" />
           </div>
           <div class="form-group">
-            <label class="form-label">한글 업무명</label>
-            <input type="text" id="egovKoreanTitle" value="공공자산관리" placeholder="예: 공공자산관리, 공지사항관리" />
+            <label class="form-label">한글 업무명 (비워두면 요구사항에서 추론)</label>
+            <input type="text" id="egovKoreanTitle" value="" placeholder="예: 도서대출관리, 시설예약관리" />
           </div>
           <div class="form-group">
-            <label class="form-label">하위 패키지명</label>
-            <input type="text" id="egovSubPackage" value="asset" placeholder="예: asset (egovframework.let.asset)" />
+            <label class="form-label">하위 패키지명 (선택)</label>
+            <input type="text" id="egovSubPackage" value="" placeholder="비워두면 도메인명 기반 자동 설정" />
           </div>
           <div class="form-group">
-            <label class="form-label">DB 테이블명</label>
-            <input type="text" id="egovTableName" value="COMTN_ASSET" placeholder="예: COMTN_ASSET" />
+            <label class="form-label">DB 테이블명 (선택)</label>
+            <input type="text" id="egovTableName" value="" placeholder="비워두면 COMTN_<도메인> 자동 생성" />
           </div>
         </div>
 
         <div class="form-group">
-          <label class="form-label">컬럼 명세 (필드명:타입:한글설명 — 콤마로 구분)</label>
-          <input type="text" id="egovColumns" value="assetId:String:자산ID, assetNm:String:자산명, assetSn:String:관리번호, acquireAmount:int:취득금액, useAt:String:사용여부" />
+          <label class="form-label">컬럼 명세 (필드명:타입:한글설명 — 비워두면 요구사항에 맞춰 자동 구성)</label>
+          <input type="text" id="egovColumns" value="" placeholder="예: rentalId:String:대출ID, bookTitle:String:도서명, borrowerNm:String:대출자명, statusCd:String:상태" />
         </div>
 
         <button class="btn" style="width: 100%; background: #10b981; color: #052e16;" onclick="triggerEgovScaffold()">
-          🏛️ 표준 CRUD 9종 파일 즉시 생성 및 에디터 열기
+          🏛️ 요구사항 기반 표준 CRUD 9종 파일 생성 및 에디터 열기
         </button>
 
         <div id="egovCrudResultBox" class="tool-result" style="display: none; max-height: 180px;"></div>
@@ -815,17 +820,17 @@
           <span class="badge-tag" style="background:rgba(56,189,248,0.22);color:#38bdf8;">Spring Cloud · K-PaaS</span>
         </div>
         <div style="font-size: 12px; color: var(--text-sub);">
-          <strong>Spring Boot 3 · Spring Cloud Gateway · Eureka · OpenFeign · Resilience4j CircuitBreaker · Kafka Saga · Multi-stage Dockerfile · K-PaaS/K8s HPA · OpenAPI 3.0</strong> 풀스택 MSA 14개 파일을 원클릭 생성하거나, 기존 모놀리식 소스를 MSA Bounded Context로 분리 설계합니다.
+          <strong>Spring Boot 3 · Spring Cloud Gateway · Eureka · OpenFeign · Resilience4j CircuitBreaker · Kafka Saga · Multi-stage Dockerfile · K-PaaS/K8s HPA · OpenAPI 3.0</strong> 풀스택 MSA 14개 파일을 사용자 요구사항에 맞춰 생성하거나, 기존 모놀리식 소스를 MSA Bounded Context로 분리 설계합니다.
         </div>
 
         <div style="display: grid; grid-template-columns: 1fr 1fr 90px; gap: 8px; margin-top: 4px;">
           <div class="form-group">
-            <label class="form-label">MSA 도메인명 (PascalCase)</label>
-            <input type="text" id="egovMsaDomain" value="WelfareOrder" placeholder="예: WelfareOrder, Citizen" />
+            <label class="form-label">MSA 도메인명 (비워두면 요구사항에서 추론)</label>
+            <input type="text" id="egovMsaDomain" value="" placeholder="예: Order, Inventory, Payment" />
           </div>
           <div class="form-group">
-            <label class="form-label">한글 마이크로서비스명</label>
-            <input type="text" id="egovMsaTitle" value="대민복지바우처신청" placeholder="예: 대민복지바우처신청" />
+            <label class="form-label">한글 마이크로서비스명 / 요구사항</label>
+            <input type="text" id="egovMsaTitle" value="" placeholder="예: 실시간 재고 및 발주 관리 MSA" />
           </div>
           <div class="form-group">
             <label class="form-label">서비스 포트</label>
@@ -945,14 +950,14 @@
 
         <!-- Quick Presets -->
         <div style="display: flex; gap: 5px; flex-wrap: wrap; margin-top: 2px;">
-          <button class="btn btn-secondary" style="font-size: 11px; padding: 2px 7px;" onclick="setBrowserUrlPreset('egov://welfare')">🏛️ 대민복지포털 (egov://welfare)</button>
-          <button class="btn btn-secondary" style="font-size: 11px; padding: 2px 7px;" onclick="setBrowserUrlPreset('egov://react')">⚛️ React 18 SPA (egov://react)</button>
-          <button class="btn btn-secondary" style="font-size: 11px; padding: 2px 7px;" onclick="setBrowserUrlPreset('egov://swagger')">📑 Swagger API (egov://swagger)</button>
-          <button class="btn btn-secondary" style="font-size: 11px; padding: 2px 7px;" onclick="setBrowserUrlPreset('http://localhost:3000')">💻 로컬 개발서버 (:3000)</button>
+          <button class="btn btn-secondary" style="font-size: 11px; padding: 2px 7px;" onclick="setBrowserUrlPreset('http://localhost:8080')">⚡ AI 코딩 엔진 스튜디오 (:8080)</button>
+          <button class="btn btn-secondary" style="font-size: 11px; padding: 2px 7px;" onclick="setBrowserUrlPreset('http://localhost:8080/swagger-ui.html')">📑 동적 OpenAPI 3.0 명세 (:8080)</button>
+          <button class="btn btn-secondary" style="font-size: 11px; padding: 2px 7px;" onclick="setBrowserUrlPreset('http://localhost:8080/ontology')">🌐 온톨로지 D3 뷰어 (:8080)</button>
+          <button class="btn btn-secondary" style="font-size: 11px; padding: 2px 7px;" onclick="setBrowserUrlPreset('http://localhost:3000')">💻 프론트엔드 개발서버 (:3000)</button>
         </div>
 
         <div style="display: flex; gap: 6px; margin-top: 4px;">
-          <input type="text" id="browserTargetUrl" value="egov://welfare" placeholder="URL 입력 (http://, https://, egov://, file://)" style="flex: 1;" />
+          <input type="text" id="browserTargetUrl" value="http://localhost:8080" placeholder="검증할 URL 입력 (http://localhost:8080, https://..., file://...)" style="flex: 1;" />
           <button class="btn" style="background: #f43f5e; color: #fff;" onclick="triggerBrowserOpen()">🌐 이동</button>
           <button class="btn btn-secondary" onclick="triggerBrowserSnapshot()">📸 스냅샷</button>
           <button class="btn" style="background: #10b981; color: #052e16;" onclick="triggerBrowserEgovTest()">🧪 E2E 검증</button>
@@ -969,11 +974,11 @@
       <!-- 6. Instant Local Dev Server & Live Web Preview Runner -->
       <div class="section-card" style="border-color: rgba(16, 185, 129, 0.45); background: linear-gradient(180deg, rgba(16, 185, 129, 0.08), rgba(15, 23, 42, 0.95));">
         <div class="section-header">
-          <span class="section-title">⚡ 로컬 개발 서버 실행 & 웹 실시간 프리뷰 (Live Port Runner)</span>
-          <span class="badge-tag" style="background:rgba(16,185,129,0.22);color:#34d399;">Instant Port 8080/3000</span>
+          <span class="section-title">⚡ 동적 AI 코딩 엔진 & 실시간 웹 프리뷰 서버 (Live Coding Studio)</span>
+          <span class="badge-tag" style="background:rgba(16,185,129,0.22);color:#34d399;">Dynamic AI Coding Engine</span>
         </div>
         <div style="font-size: 12px; color: var(--text-sub);">
-          방금 개발된 전자정부/Spring Boot 마이크로서비스 또는 웹 프론트엔드를 <strong>로컬 포트(8080, 3000 등)를 열어 즉시 실행</strong>하고 웹 브라우저를 띄워 대화형 화면과 REST API를 즉시 확인합니다.
+          고정된 시나리오 없이 현재 워크스페이스의 모든 엔티티·컨트롤러·웹 파일을 <strong>실시간 인트로스펙션(Introspection)</strong>하여 동적 REST CRUD API와 대화형 AI 코딩 스튜디오를 로컬 포트(8080 등)에서 즉시 구동합니다.
         </div>
 
         <div style="display: grid; grid-template-columns: 100px 1fr; gap: 8px; margin-top: 4px;">
@@ -982,8 +987,8 @@
             <input type="number" id="localServerPort" value="8080" />
           </div>
           <div class="form-group">
-            <label class="form-label">대상 서비스 경로</label>
-            <input type="text" id="localServerTarget" value="egov-msa-generated/calculator-service" placeholder="대상 디렉토리" />
+            <label class="form-label">대상 프로젝트 경로 (비워두면 워크스페이스 전체 자동 감지)</label>
+            <input type="text" id="localServerTarget" value="" placeholder="비워두면 워크스페이스 전체 자동 인트로스펙션 (또는 하위 폴더 경로)" />
           </div>
         </div>
 
@@ -1115,7 +1120,7 @@
           특정 DTO 필드, 서비스 메서드, DB 테이블 수정 시 3계층 전체로 전파되는 영향 범위와 인과 경로를 분석합니다.
         </div>
         <div style="display: grid; grid-template-columns: 1fr 90px; gap: 8px; margin-top: 8px;">
-          <input type="text" id="blastRadiusTargetNode" value="CalculatorDto" placeholder="대상 노드명 (예: CalculatorDto)" />
+          <input type="text" id="blastRadiusTargetNode" value="" placeholder="대상 노드명 입력 (비워두면 핵심 허브 노드 자동 선택)" />
           <input type="number" id="blastRadiusMaxHops" value="3" title="최대 전파 홉수" />
         </div>
         <button class="btn" style="margin-top: 8px; background: #dc2626; color: #fff; font-weight: 700;" onclick="runBlastRadiusAnalysis()">
@@ -2280,14 +2285,16 @@
     }
 
     function triggerEgovScaffold() {
-      const options = {
-        domainName: document.getElementById('egovDomainName').value.trim() || 'Asset',
-        koreanTitle: document.getElementById('egovKoreanTitle').value.trim() || '공공자산관리',
-        subPackage: document.getElementById('egovSubPackage').value.trim() || 'asset',
-        tableName: document.getElementById('egovTableName').value.trim() || 'COMTN_ASSET',
-        columns: document.getElementById('egovColumns').value.trim()
-      };
-      vscode.postMessage({ type: 'egovScaffoldCrud', options });
+      const prompt = (document.getElementById('egovCrudPrompt') && document.getElementById('egovCrudPrompt').value.trim()) || '';
+      const domainName = (document.getElementById('egovDomainName') && document.getElementById('egovDomainName').value.trim()) || '';
+      const koreanTitle = (document.getElementById('egovKoreanTitle') && document.getElementById('egovKoreanTitle').value.trim()) || '';
+      const subPackage = (document.getElementById('egovSubPackage') && document.getElementById('egovSubPackage').value.trim()) || '';
+      const tableName = (document.getElementById('egovTableName') && document.getElementById('egovTableName').value.trim()) || '';
+      const columns = (document.getElementById('egovColumns') && document.getElementById('egovColumns').value.trim()) || '';
+      vscode.postMessage({
+        type: 'egovScaffoldCrud',
+        options: { prompt, domainName, koreanTitle, subPackage, tableName, columns }
+      });
     }
 
     function importEgovComponent(pkgOrId) {
@@ -2300,13 +2307,14 @@
     }
 
     function triggerEgovMsaScaffold() {
-      const domainName = (document.getElementById('egovMsaDomain') && document.getElementById('egovMsaDomain').value.trim()) || 'WelfareOrder';
-      const koreanTitle = (document.getElementById('egovMsaTitle') && document.getElementById('egovMsaTitle').value.trim()) || '대민복지바우처신청';
+      const prompt = (document.getElementById('egovCrudPrompt') && document.getElementById('egovCrudPrompt').value.trim()) || '';
+      const domainName = (document.getElementById('egovMsaDomain') && document.getElementById('egovMsaDomain').value.trim()) || '';
+      const koreanTitle = (document.getElementById('egovMsaTitle') && document.getElementById('egovMsaTitle').value.trim()) || '';
       const servicePort = Number((document.getElementById('egovMsaPort') && document.getElementById('egovMsaPort').value.trim()) || 8081) || 8081;
       const columns = (document.getElementById('egovColumns') && document.getElementById('egovColumns').value.trim()) || '';
       vscode.postMessage({
         type: 'egovScaffoldMsa',
-        options: { domainName, koreanTitle, servicePort, columns }
+        options: { prompt: prompt || koreanTitle, domainName, koreanTitle, servicePort, columns }
       });
     }
 
@@ -2335,9 +2343,10 @@
     }
 
     function triggerEgovMsaTests() {
-      const domainName = (document.getElementById('egovMsaDomain') && document.getElementById('egovMsaDomain').value.trim()) || 'WelfareOrder';
-      const koreanTitle = (document.getElementById('egovMsaTitle') && document.getElementById('egovMsaTitle').value.trim()) || '대민복지바우처신청';
-      vscode.postMessage({ type: 'egovGenerateMsaTests', options: { domainName, koreanTitle } });
+      const prompt = (document.getElementById('egovCrudPrompt') && document.getElementById('egovCrudPrompt').value.trim()) || '';
+      const domainName = (document.getElementById('egovMsaDomain') && document.getElementById('egovMsaDomain').value.trim()) || '';
+      const koreanTitle = (document.getElementById('egovMsaTitle') && document.getElementById('egovMsaTitle').value.trim()) || '';
+      vscode.postMessage({ type: 'egovGenerateMsaTests', options: { prompt: prompt || koreanTitle, domainName, koreanTitle } });
     }
 
     function renderEgovComponents(payload) {
@@ -2471,7 +2480,7 @@
     }
 
     function triggerBrowserOpen() {
-      const url = (document.getElementById('browserTargetUrl') && document.getElementById('browserTargetUrl').value.trim()) || 'egov://welfare';
+      const url = (document.getElementById('browserTargetUrl') && document.getElementById('browserTargetUrl').value.trim()) || 'http://localhost:8080';
       const badge = document.getElementById('browserStatusBadge');
       if (badge) badge.innerText = `🌐 브라우저 로딩 중: ${url}...`;
       vscode.postMessage({ type: 'browserOpen', url });
@@ -2484,12 +2493,13 @@
     }
 
     function triggerBrowserEgovTest() {
-      const url = (document.getElementById('browserTargetUrl') && document.getElementById('browserTargetUrl').value.trim()) || 'egov://welfare';
-      let scenario = 'welfare';
-      if (url.includes('react')) scenario = 'react';
-      else if (url.includes('swagger')) scenario = 'swagger';
+      const url = (document.getElementById('browserTargetUrl') && document.getElementById('browserTargetUrl').value.trim()) || 'http://localhost:8080';
+      let scenario = url;
+      if (url.startsWith('egov://')) {
+        scenario = url.replace('egov://', '');
+      }
       const badge = document.getElementById('browserStatusBadge');
-      if (badge) badge.innerText = `🧪 전자정부 E2E 시나리오 [${scenario}] 실행 중...`;
+      if (badge) badge.innerText = `🧪 E2E 시나리오 [${scenario}] 실행 중...`;
       vscode.postMessage({ type: 'browserRunEgovTest', scenario });
     }
 
@@ -2500,9 +2510,9 @@
     // ─── Local Dev Server Live Runner Logic ───
     function triggerStartLocalServer() {
       const port = Number((document.getElementById('localServerPort') && document.getElementById('localServerPort').value) || 8080);
-      const targetDir = (document.getElementById('localServerTarget') && document.getElementById('localServerTarget').value.trim()) || 'egov-msa-generated/calculator-service';
+      const targetDir = (document.getElementById('localServerTarget') && document.getElementById('localServerTarget').value.trim()) || '';
       const badge = document.getElementById('localServerBadge');
-      if (badge) badge.innerText = `⚡ 포트 ${port}에서 로컬 서버 시작 중...`;
+      if (badge) badge.innerText = `⚡ 포트 ${port}에서 동적 AI 코딩 엔진 & 프리뷰 서버 시작 중...`;
       vscode.postMessage({
         type: 'startLocalServer',
         port,
@@ -2542,9 +2552,13 @@
     }
 
     function runBlastRadiusAnalysis() {
-      const targetNode = (document.getElementById('blastRadiusTargetNode') && document.getElementById('blastRadiusTargetNode').value.trim()) || 'CalculatorDto';
+      const targetNode = (document.getElementById('blastRadiusTargetNode') && document.getElementById('blastRadiusTargetNode').value.trim()) || '';
       const hops = Number((document.getElementById('blastRadiusMaxHops') && document.getElementById('blastRadiusMaxHops').value) || 3);
-      sendQuickPrompt(`온톨로지 노드 [${targetNode}] 수정 시 3계층 전체로 전파되는 변경 파급도(Blast Radius, 최대 ${hops}홉)를 분석해줘`);
+      if (targetNode) {
+        sendQuickPrompt(`온톨로지 노드 [${targetNode}] 수정 시 3계층 전체로 전파되는 변경 파급도(Blast Radius, 최대 ${hops}홉)를 분석해줘`);
+      } else {
+        sendQuickPrompt(`현재 워크스페이스 온톨로지 지식그래프에서 연결도가 가장 높은 핵심 허브 노드를 자동 식별하여 수정 시 3계층 전체로 전파되는 변경 파급도(Blast Radius, 최대 ${hops}홉)를 분석해줘`);
+      }
     }
 
     function runOntologyGovernanceAudit() {

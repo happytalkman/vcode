@@ -48,6 +48,15 @@ class HyperAgentChatViewProvider {
 			};
 		};
 
+		// Hook open_multi_buffer tool to open the virtual document in VS Code editor
+		agentInstance.onOpenMultiBuffer = async (files) => {
+			try {
+				const uri = vscode.Uri.parse('hyperagent-multibuffer://view/workspace-synthesis.ts');
+				const doc = await vscode.workspace.openTextDocument(uri);
+				await vscode.window.showTextDocument(doc, { preview: true, viewColumn: vscode.ViewColumn.Beside });
+			} catch (_) {}
+		};
+
 		// Load saved API key and model (defaults to Zero-Key Cloud Coder so LLM works immediately)
 		const savedApiKey = this._context.globalState.get('hyperagent_openrouter_api_key', '');
 		const savedModel = this._context.globalState.get('hyperagent_model', 'zero-key/openai');
@@ -237,6 +246,15 @@ class HyperAgentChatViewProvider {
 						checkpointId: data.checkpointId,
 						diffs: diffRes.diffs || []
 					});
+					const firstMod = (diffRes.diffs || []).find(d => d.status === 'MODIFIED' && d.backupFile && d.absPath);
+					if (firstMod && fs.existsSync(firstMod.backupFile) && fs.existsSync(firstMod.absPath)) {
+						vscode.commands.executeCommand(
+							'vscode.diff',
+							vscode.Uri.file(firstMod.backupFile),
+							vscode.Uri.file(firstMod.absPath),
+							`ShadowGit Diff: ${firstMod.file} (${data.checkpointId || 'latest'})`
+						);
+					}
 					break;
 				}
 
@@ -347,7 +365,16 @@ class HyperAgentChatViewProvider {
 				case 'egovScaffoldCrud': {
 					if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
 					try {
-						const res = agentInstance.egovEngine.scaffoldCrud(data.options || {});
+						const opts = { ...(data.options || {}) };
+						if ((!opts.domainName || !opts.columns) && (opts.prompt || opts.koreanTitle)) {
+							const spec = agentInstance._extractDynamicDomainSpecFromPrompt(opts.prompt || opts.koreanTitle || opts.domainName || 'CustomDomain');
+							if (!opts.domainName) opts.domainName = spec.domainPascal;
+							if (!opts.koreanTitle) opts.koreanTitle = spec.koreanTitle;
+							if (!opts.subPackage) opts.subPackage = spec.subPackage;
+							if (!opts.tableName) opts.tableName = spec.tableName;
+							if (!opts.columns) opts.columns = spec.columns;
+						}
+						const res = agentInstance.egovEngine.scaffoldCrud(opts);
 						webviewView.webview.postMessage({ type: 'egovCrudScaffolded', result: res });
 						webviewView.webview.postMessage({ type: 'checkpointsLoaded', checkpoints: shadowGit.getHistory(rootPath) });
 						vscode.window.showInformationMessage(`🏛️ [전자정부 표준 CRUD] ${res.koreanTitle} (${res.domainName}) 9종 파일 생성 완료!`);
@@ -396,7 +423,14 @@ class HyperAgentChatViewProvider {
 				case 'egovScaffoldMsa': {
 					if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
 					try {
-						const res = agentInstance.egovEngine.scaffoldMsaService(data.options || {});
+						const opts = { ...(data.options || {}) };
+						if ((!opts.domainName || !opts.columns) && (opts.prompt || opts.koreanTitle)) {
+							const spec = agentInstance._extractDynamicDomainSpecFromPrompt(opts.prompt || opts.koreanTitle || opts.domainName || 'CustomService');
+							if (!opts.domainName) opts.domainName = spec.domainPascal;
+							if (!opts.koreanTitle) opts.koreanTitle = spec.koreanTitle;
+							if (!opts.columns) opts.columns = spec.columns;
+						}
+						const res = agentInstance.egovEngine.scaffoldMsaService(opts);
 						webviewView.webview.postMessage({ type: 'egovMsaScaffolded', result: res });
 						webviewView.webview.postMessage({ type: 'checkpointsLoaded', checkpoints: shadowGit.getHistory(rootPath) });
 						vscode.window.showInformationMessage(`☁️ [전자정부 클라우드 MSA] ${res.koreanTitle} (${res.serviceId}) 14종 MSA & K-PaaS 파일 생성 완료!`);
@@ -463,7 +497,13 @@ class HyperAgentChatViewProvider {
 
 				case 'egovGenerateMsaTests': {
 					if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
-					const res = agentInstance.egovEngine.generateMsaUnitTests(data.options || {});
+					const opts = { ...(data.options || {}) };
+					if (!opts.domainName && (opts.prompt || opts.koreanTitle)) {
+						const spec = agentInstance._extractDynamicDomainSpecFromPrompt(opts.prompt || opts.koreanTitle || 'CustomService');
+						opts.domainName = spec.domainPascal;
+						if (!opts.koreanTitle) opts.koreanTitle = spec.koreanTitle;
+					}
+					const res = agentInstance.egovEngine.generateMsaUnitTests(opts);
 					webviewView.webview.postMessage({ type: 'egovMsaTestsGenerated', result: res });
 					webviewView.webview.postMessage({ type: 'checkpointsLoaded', checkpoints: shadowGit.getHistory(rootPath) });
 					vscode.window.showInformationMessage(`🧪 [${res.koreanTitle}] JUnit 5 + MockMvc 테스트 & 감리 결과서 ${res.generatedCount}종 생성 완료!`);
@@ -488,7 +528,7 @@ class HyperAgentChatViewProvider {
 
 				case 'browserOpen': {
 					const browser = getAgentBrowser(rootPath);
-					const res = await browser.open(data.url || 'egov://welfare');
+					const res = await browser.open(data.url || 'http://localhost:8080');
 					webviewView.webview.postMessage({ type: 'browserStateUpdate', result: res });
 					break;
 				}
@@ -524,9 +564,9 @@ class HyperAgentChatViewProvider {
 
 				case 'browserRunEgovTest': {
 					const browser = getAgentBrowser(rootPath);
-					const res = await browser.runEgovVerification(data.scenario || 'welfare');
+					const res = await browser.runEgovVerification(data.scenario || 'http://localhost:8080');
 					webviewView.webview.postMessage({ type: 'browserEgovTestResult', result: res });
-					vscode.window.showInformationMessage(`🌐 agent-browser 전자정부 E2E 검증 통과: ${res.scenario}`);
+					vscode.window.showInformationMessage(`🌐 agent-browser E2E 검증 통과: ${res.scenario}`);
 					break;
 				}
 
@@ -540,14 +580,14 @@ class HyperAgentChatViewProvider {
 						openBrowser: data.openBrowser !== false
 					});
 					webviewView.webview.postMessage({ type: 'localServerStateUpdate', result: res });
-					vscode.window.showInformationMessage(`⚡ 로컬 개발 서버가 포트 ${res.port}에서 실행되었습니다 (${res.url})`);
+					vscode.window.showInformationMessage(`⚡ 로컬 AI 코딩 엔진 & 프리뷰 서버가 포트 ${res.port}에서 실행되었습니다 (${res.url})`);
 					break;
 				}
 
 				case 'stopLocalServer': {
 					const runner = getLocalServerRunner(rootPath);
 					const port = Number(data.port) || 8080;
-					const res = await runner.stopServer(port);
+					await runner.stopServer(port);
 					webviewView.webview.postMessage({ type: 'localServerStateUpdate', result: { status: 'stopped', port } });
 					vscode.window.showInformationMessage(`🛑 로컬 서버가 포트 ${port}에서 중지되었습니다.`);
 					break;
@@ -564,7 +604,6 @@ class HyperAgentChatViewProvider {
 						);
 						panel.webview.html = fs.readFileSync(viewerPath, 'utf8');
 
-						// Bidirectional message handler between D3 Ontology Viewer and VS Code Editor
 						panel.webview.onDidReceiveMessage(async (msg) => {
 							if (msg.type === 'openFile' && msg.file) {
 								const targetAbs = path.isAbsolute(msg.file) ? msg.file : path.resolve(rootPath, msg.file);
@@ -581,15 +620,15 @@ class HyperAgentChatViewProvider {
 							} else if (msg.type === 'requestOntologyData') {
 								const { getOntologyEngine } = require('./ontologyGraph');
 								const engine = getOntologyEngine(rootPath);
-								const data = engine.buildOntology();
-								panel.webview.postMessage({ type: 'ontologyData', data });
+								const ontologyData = engine.buildOntology();
+								panel.webview.postMessage({ type: 'ontologyData', data: ontologyData });
 							} else if (msg.type === 'requestEgovBridge') {
 								const { getOntologyEngine } = require('./ontologyGraph');
 								const engine = getOntologyEngine(rootPath);
-								const data = engine.bridgeEgovFrameToOntology();
-								panel.webview.postMessage({ type: 'egovBridgeData', data });
+								const bridgeData = engine.bridgeEgovFrameToOntology();
+								panel.webview.postMessage({ type: 'egovBridgeData', data: bridgeData });
 							} else if (msg.type === 'healArchitecture') {
-								const domainName = msg.domainName || 'Calculator';
+								const domainName = msg.domainName || 'CustomService';
 								if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
 								const res = agentInstance.egovEngine.scaffoldCrud({ domainName, koreanTitle: domainName + '관리' });
 								vscode.window.showInformationMessage(`🩺 [전자정부 5-Tier 자동 치유] ${domainName} 표준 CRUD 9종 완벽 동기화 완료!`);
@@ -782,18 +821,15 @@ function activate(context) {
 	});
 	context.subscriptions.push(openTUICmd);
 
-	// 10. Next-Edit Prediction Jump (Cursor Tab / Zed NEP style)
+	// 10. Next-Edit Prediction Jump (Cursor Tab / Zed NEP style, Ctrl+Alt+N)
 	let nextEditCmd = vscode.commands.registerCommand('hyperagent.nextEditJump', () => {
 		const editor = vscode.window.activeTextEditor;
 		if (!editor || !inlineProviderInstance) return;
-		const nextLoc = inlineProviderInstance.predictNextEditLocation(editor.document, editor.selection.active);
+		const nextLoc = inlineProviderInstance.jumpToNextEdit(editor);
 		if (nextLoc) {
-			const pos = new vscode.Position(nextLoc.line, nextLoc.character);
-			editor.selection = new vscode.Selection(pos, pos);
-			editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
-			vscode.window.showInformationMessage(`⚡ Next-Edit Jump -> Line ${nextLoc.line + 1}: ${nextLoc.preview}`);
+			vscode.window.showInformationMessage(`⚡ Next-Edit Jump -> Line ${nextLoc.line + 1} (${nextLoc.reason}): ${nextLoc.preview}`);
 		} else {
-			vscode.window.showInformationMessage('✅ No pending TODO/FIXME edit targets detected below cursor.');
+			vscode.window.showInformationMessage('✅ No pending TODO/FIXME/LSP edit targets detected in active file.');
 		}
 	});
 	context.subscriptions.push(nextEditCmd);
@@ -896,11 +932,11 @@ function activate(context) {
 		if (!agentInstance.egovEngine) agentInstance.setWorkspace(root);
 
 		const input = await vscode.window.showInputBox({
-			prompt: '☁️ [전자정부 클라우드 MSA 14종 생성] 영문도메인명:한글서비스명:포트 (예: WelfareOrder:대민복지바우처신청:8081)',
-			value: 'WelfareOrder:대민복지바우처신청:8081'
+			prompt: '☁️ [전자정부 클라우드 MSA 14종 생성] 영문도메인명:한글서비스명:포트 (예: OrderService:주문결제서비스:8081)',
+			value: 'OrderService:주문결제서비스:8081'
 		});
 		if (!input) return;
-		const [domainName = 'WelfareOrder', koreanTitle = '대민복지바우처신청', portStr = '8081'] = input.split(':').map(s => s.trim());
+		const [domainName = 'OrderService', koreanTitle = '주문결제서비스', portStr = '8081'] = input.split(':').map(s => s.trim());
 		const res = agentInstance.egovEngine.scaffoldMsaService({
 			domainName,
 			koreanTitle,
@@ -1003,15 +1039,15 @@ function activate(context) {
 			} else if (msg.type === 'requestOntologyData') {
 				const { getOntologyEngine } = require('./ontologyGraph');
 				const engine = getOntologyEngine(rootPath);
-				const data = engine.buildOntology();
-				panel.webview.postMessage({ type: 'ontologyData', data });
+				const ontologyData = engine.buildOntology();
+				panel.webview.postMessage({ type: 'ontologyData', data: ontologyData });
 			} else if (msg.type === 'requestEgovBridge') {
 				const { getOntologyEngine } = require('./ontologyGraph');
 				const engine = getOntologyEngine(rootPath);
 				const bridgeData = engine.bridgeEgovFrameToOntology(msg.projectPath || '');
 				panel.webview.postMessage({ type: 'egovBridgeData', bridgeData });
 			} else if (msg.type === 'healArchitecture') {
-				const domainName = msg.domainName || 'Calculator';
+				const domainName = msg.domainName || 'CustomService';
 				if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
 				const res = agentInstance.egovEngine.scaffoldCrud({ domainName, koreanTitle: domainName + '관리' });
 				vscode.window.showInformationMessage(`🩺 [전자정부 5-Tier 자동 치유] ${domainName} 표준 CRUD 9종 완벽 동기화 완료!`);
@@ -1047,9 +1083,27 @@ function activate(context) {
 		const { getLocalServerRunner } = require('./localServerRunner');
 		const runner = getLocalServerRunner(rootPath);
 		const res = await runner.startServer({ port: 8080, openBrowser: true });
-		vscode.window.showInformationMessage(`🚀 [로컬 서버 실행] ${res.url} 에서 실행 중입니다. 브라우저가 열렸습니다!`);
+		vscode.window.showInformationMessage(`🚀 [AI 코딩 엔진 & 프리뷰 서버 실행] ${res.url} 에서 실행 중입니다. 브라우저가 열렸습니다!`);
 	});
 	context.subscriptions.push(startLocalServerCmd);
+
+	// 20. Self-Contained VSIX Packager Command
+	let packageVsixCmd = vscode.commands.registerCommand('hyperagent.packageVsix', async () => {
+		const workspaceFolders = vscode.workspace.workspaceFolders;
+		const rootPath = workspaceFolders ? workspaceFolders[0].uri.fsPath : process.cwd();
+		try {
+			const packagerPath = path.resolve(rootPath, 'scripts', 'package-vsix.cjs');
+			const { packageHyperAgentVsix } = require(packagerPath);
+			const res = packageHyperAgentVsix({
+				extensionDir: __dirname,
+				outputPath: path.resolve(rootPath, 'dist', 'hyperagent-core-2.0.0.vsix')
+			});
+			vscode.window.showInformationMessage(`📦 VSIX 패키지 생성 완료: ${res.outputPath} (${res.sizeKB} KB, ${res.fileCount} files)`);
+		} catch (err) {
+			vscode.window.showErrorMessage(`VSIX 패키징 실패: ${err.message}`);
+		}
+	});
+	context.subscriptions.push(packageVsixCmd);
 
 	console.log('HyperAgent Core Studio 2.0 with Next-Gen AI Feature Suite successfully activated!');
 	setTimeout(() => {

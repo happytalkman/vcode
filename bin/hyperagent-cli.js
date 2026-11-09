@@ -6,6 +6,8 @@
  *   hyperagent "Your task description"   # Headless one-shot execution
  *   hyperagent --recipe <recipe-id>      # Execute Goose automation recipe
  *   hyperagent --model <model-id>        # Switch OpenRouter Free model
+ *   hyperagent --package-vsix            # Package HyperAgent Core extension into .vsix
+ *   hyperagent --serve [port]            # Launch Live AI Coding Engine & Preview Server
  */
 
 const readline = require('readline');
@@ -40,7 +42,6 @@ async function resolveApiKey(workspaceRoot) {
         return process.env.OPENROUTER_API_KEY.trim();
     }
 
-    // Try reading local settings
     const localSettingsPath = path.join(workspaceRoot, 'hyperagent-settings.json');
     if (fs.existsSync(localSettingsPath)) {
         try {
@@ -63,6 +64,16 @@ async function main() {
     printBanner();
     console.log(colors.dim(`📁 Workspace Root: ${workspaceRoot}`));
 
+    // Handle --package-vsix flag
+    if (args.includes('--package-vsix')) {
+        const { packageHyperAgentVsix } = require('../scripts/package-vsix.cjs');
+        const res = packageHyperAgentVsix();
+        console.log(colors.cyan(`\n📦 [Self-Contained VSIX Extension Packager]`));
+        console.log(colors.green(`  ✔ VSIX Created: ${res.outputPath}`));
+        console.log(colors.dim(`  ✔ Extension:    ${res.publisher}.${res.name}@${res.version} (${res.fileCount} files, ${res.sizeKB} KB)`));
+        return;
+    }
+
     // Handle --recipe flag
     const recipeIndex = args.indexOf('--recipe');
     if (recipeIndex !== -1 && args[recipeIndex + 1]) {
@@ -80,7 +91,7 @@ async function main() {
         console.log(colors.cyan(`\n📜 Executing Goose Recipe: [${target.title}]`));
         console.log(colors.dim(target.description));
 
-        const res = await recipeEngine.executeRecipe(target, agent, workspaceRoot, (step) => {
+        await recipeEngine.executeRecipe(target, agent, workspaceRoot, (step) => {
             console.log(colors.yellow(`\n▶ [Step ${step.index + 1}/${step.total}] ${step.stepName}`));
         });
 
@@ -91,8 +102,8 @@ async function main() {
     // Handle --egov-msa flag (Cloud-Native eGovFrame 4.x MSA 14-file generator)
     const msaIndex = args.indexOf('--egov-msa');
     if (msaIndex !== -1) {
-        const spec = args[msaIndex + 1] || 'WelfareOrder:대민복지바우처신청:8081';
-        const [domainName = 'WelfareOrder', koreanTitle = '대민복지바우처신청', portStr = '8081', outputDir = ''] = spec.split(':');
+        const spec = args[msaIndex + 1] || 'OrderService:주문결제서비스:8081';
+        const [domainName = 'OrderService', koreanTitle = '주문결제서비스', portStr = '8081', outputDir = ''] = spec.split(':');
         const out = await agent.executeTool('egov_scaffold_msa', {
             domain_name: domainName,
             korean_title: koreanTitle,
@@ -182,8 +193,8 @@ async function main() {
     // Handle --egov-test flag (JUnit 5 + MockMvc + Mockito Test & Public SI Test Report Generator)
     const testGenIndex = args.indexOf('--egov-test');
     if (testGenIndex !== -1) {
-        const spec = (args[testGenIndex + 1] && !args[testGenIndex + 1].startsWith('--')) ? args[testGenIndex + 1] : 'WelfareOrder:대민복지바우처신청';
-        const [domainName = 'WelfareOrder', koreanTitle = '대민복지바우처신청', outputDir = ''] = spec.split(':');
+        const spec = (args[testGenIndex + 1] && !args[testGenIndex + 1].startsWith('--')) ? args[testGenIndex + 1] : 'OrderService:주문결제서비스';
+        const [domainName = 'OrderService', koreanTitle = '주문결제서비스', outputDir = ''] = spec.split(':');
         const out = await agent.executeTool('egov_generate_msa_tests', {
             domain_name: domainName,
             korean_title: koreanTitle,
@@ -207,8 +218,8 @@ async function main() {
     // Handle --egov-init flag (1-Click Official Repo Starter Initializr)
     const initIndex = args.indexOf('--egov-init');
     if (initIndex !== -1) {
-        const spec = args[initIndex + 1] || 'egovframe-template-simple-react:Welfare:대민복지포털';
-        const [repoName = 'egovframe-template-simple-react', domainName = 'Welfare', koreanTitle = '대민복지포털', shallow = 'false'] = spec.split(':');
+        const spec = args[initIndex + 1] || 'egovframe-template-simple-react:Portal:공공데이터포털';
+        const [repoName = 'egovframe-template-simple-react', domainName = 'Portal', koreanTitle = '공공데이터포털', shallow = 'false'] = spec.split(':');
         const out = await agent.executeTool('egov_init_official_repo', {
             repo_name: repoName,
             domain_name: domainName,
@@ -223,7 +234,7 @@ async function main() {
     // Handle --browser-open flag (Vercel agent-browser Automation)
     const bOpenIndex = args.indexOf('--browser-open');
     if (bOpenIndex !== -1) {
-        const url = (args[bOpenIndex + 1] && !args[bOpenIndex + 1].startsWith('--')) ? args[bOpenIndex + 1] : 'egov://welfare';
+        const url = (args[bOpenIndex + 1] && !args[bOpenIndex + 1].startsWith('--')) ? args[bOpenIndex + 1] : 'http://localhost:8080';
         const out = await agent.executeTool('browser_open', { url });
         console.log(colors.cyan(`\n🌐 [Vercel agent-browser Open]`));
         console.log(out);
@@ -242,11 +253,11 @@ async function main() {
     // Handle --browser-test flag (eGov E2E Automated Verification)
     const bTestIndex = args.indexOf('--browser-test');
     if (bTestIndex !== -1) {
-        const scenario = (args[bTestIndex + 1] && !args[bTestIndex + 1].startsWith('--')) ? args[bTestIndex + 1] : 'welfare';
+        const scenario = (args[bTestIndex + 1] && !args[bTestIndex + 1].startsWith('--')) ? args[bTestIndex + 1] : 'http://localhost:8080';
         const { getAgentBrowser } = require('../hyperagent-data/extensions/hyperagent-core/agentBrowser');
         const browser = getAgentBrowser(workspaceRoot);
         const res = await browser.runEgovVerification(scenario);
-        console.log(colors.cyan(`\n🧪 [Vercel agent-browser eGovFramework E2E Verification]`));
+        console.log(colors.cyan(`\n🧪 [Vercel agent-browser E2E Verification]`));
         console.log(colors.green(`Status: ${res.status.toUpperCase()} | Verified: ${res.verified} | Scenario: ${res.scenario}`));
         console.log(colors.dim(`Final Page: ${res.finalTitle}`));
         console.log(colors.yellow(`Execution Steps:`));
@@ -265,13 +276,13 @@ async function main() {
         return;
     }
 
-    // Handle --serve flag (Local Dev Server Live Port Runner)
+    // Handle --serve flag (Live AI Coding Engine & Preview Server)
     const serveIndex = args.indexOf('--serve');
     if (serveIndex !== -1) {
         const portStr = (args[serveIndex + 1] && !args[serveIndex + 1].startsWith('--')) ? args[serveIndex + 1] : '8080';
         const port = Number(portStr) || 8080;
         const out = await agent.executeTool('run_local_server', { port, open_browser: true });
-        console.log(colors.cyan(`\n⚡ [HyperAgent Local Dev Server Runner]`));
+        console.log(colors.cyan(`\n⚡ [HyperAgent Dynamic AI Coding Engine & Live Preview Server]`));
         console.log(colors.green(out));
         return;
     }
@@ -299,7 +310,7 @@ async function main() {
     // Handle --ontology-blast flag (Palantir Blast Radius Ripple Impact Analyzer)
     const blastIndex = args.indexOf('--ontology-blast');
     if (blastIndex !== -1) {
-        const targetNode = (args[blastIndex + 1] && !args[blastIndex + 1].startsWith('--')) ? args[blastIndex + 1] : 'CalculatorDto';
+        const targetNode = (args[blastIndex + 1] && !args[blastIndex + 1].startsWith('--')) ? args[blastIndex + 1] : 'OrderService';
         const hopsStr = (args[blastIndex + 2] && !args[blastIndex + 2].startsWith('--')) ? args[blastIndex + 2] : '3';
         const out = await agent.executeTool('analyze_ontology_blast_radius', { target_node: targetNode, max_hops: Number(hopsStr) || 3 });
         console.log(colors.cyan(`\n💥 [Palantir Ontology Blast Radius & Ripple Impact]`));
@@ -318,9 +329,6 @@ async function main() {
         return;
     }
 
-    const isInteractive = args.includes('--interactive') || args.includes('--tui') || args.length === 0;
-
-    // Zero-Key Live Cloud LLM or API Key Routing
     if (!apiKey) {
         agent.setModel('zero-key/openai');
         console.log(colors.green(`⚡ Connected to Live Zero-Key Cloud LLM (Engine: zero-key/openai - No API Key Required)`));

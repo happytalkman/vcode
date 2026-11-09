@@ -15,6 +15,7 @@ const path = require('path');
 class OntologyGraphEngine {
     constructor(workspaceRoot = process.cwd()) {
         this.workspaceRoot = workspaceRoot;
+        this._ontologyCache = new Map();
     }
 
     /**
@@ -26,6 +27,11 @@ class OntologyGraphEngine {
             : this.workspaceRoot;
         const scanRoot = fs.existsSync(targetAbs) ? targetAbs : this.workspaceRoot;
 
+        const cacheKey = scanRoot;
+        let mtimeSum = 0;
+        try { mtimeSum = fs.statSync(scanRoot).mtimeMs; } catch (_) {}
+        const cached = this._ontologyCache.get(cacheKey);
+        if (cached && cached.mtimeSum === mtimeSum && (Date.now() - cached.ts < 5000)) { return { ...cached.data, cacheHit: true }; }
         const nodesMap = new Map();
         const links = [];
         const triples = [];
@@ -84,7 +90,7 @@ class OntologyGraphEngine {
         // File scanner with deep recursion
         let scannedFileCount = 0;
         const walk = (dir, depth = 0) => {
-            if (depth > 12 || scannedFileCount >= 200 || !fs.existsSync(dir)) return;
+            if (depth > 14 || scannedFileCount >= 2000 || !fs.existsSync(dir)) return;
             const entries = fs.readdirSync(dir, { withFileTypes: true });
 
             for (const entry of entries) {
@@ -142,8 +148,9 @@ class OntologyGraphEngine {
             }))
         };
 
-        return {
+        const finalOntology = {
             system: 'Palantir Foundry 3-Layer Ontology Knowledge Graph',
+            cacheHit: false,
             timestamp: new Date().toISOString(),
             scannedPath: path.relative(this.workspaceRoot, scanRoot).replace(/\\/g, '/') || '.',
             stats,
@@ -151,6 +158,8 @@ class OntologyGraphEngine {
             links,
             triples
         };
+        this._ontologyCache.set(cacheKey, { mtimeSum, ts: Date.now(), data: finalOntology });
+        return finalOntology;
     }
 
     // --- Parser: Java Files ---
@@ -173,10 +182,10 @@ class OntologyGraphEngine {
 
         if (packageName.includes('egovframework') || content.includes('Egov') || content.includes('egovframe')) {
             isEgovFrame = true;
-            if (packageName.includes('msa.calculator') || className.includes('Calculator')) {
-                egovComponentId = 'EGOV-MSA-CALCULATOR';
-                egovComponentName = '공학용 계산기 클라우드 MSA';
-            } else if (packageName.includes('cop.bbs') || className.includes('Bbs') || className.includes('Article')) {
+            const dynDomain = className
+                .replace(/^Egov/, '')
+                .replace(/(ApiController|Controller|MsaServiceImpl|ServiceImpl|MsaService|Service|MsaMapper|Mapper|DefaultVO|Dto|VO|EventPublisher|FeignClient)$/, '') || 'Domain';
+            if (packageName.includes('cop.bbs') || className.includes('Bbs') || className.includes('Article')) {
                 egovComponentId = 'COM-COP-BBS';
                 egovComponentName = '통합게시판관리 (BBS)';
             } else if (packageName.includes('uat.uia') || className.includes('Login')) {
@@ -188,9 +197,12 @@ class OntologyGraphEngine {
             } else if (packageName.includes('cmm.fms') || className.includes('File')) {
                 egovComponentId = 'COM-CMM-FMS';
                 egovComponentName = '공통파일관리 (File Upload/Download)';
+            } else if (packageName.includes('msa.')) {
+                egovComponentId = `EGOV-MSA-${dynDomain.toUpperCase()}`;
+                egovComponentName = `${dynDomain} 클라우드 네이티브 MSA`;
             } else {
-                egovComponentId = 'EGOV-COMMON-SERVICE';
-                egovComponentName = '전자정부 표준 컴포넌트';
+                egovComponentId = `EGOV-DOMAIN-${dynDomain.toUpperCase()}`;
+                egovComponentName = `${dynDomain} 전자정부 표준 컴포넌트`;
             }
         }
 
@@ -644,11 +656,18 @@ class OntologyGraphEngine {
     bridgeEgovFrameToOntology(targetRelPath = '', options = {}) {
         let scanPath = targetRelPath;
         if (!scanPath) {
-            const msaCalcPath = path.join(this.workspaceRoot, 'egov-msa-generated', 'calculator-service');
-            if (fs.existsSync(msaCalcPath)) {
-                scanPath = 'egov-msa-generated/calculator-service';
-            } else {
-                scanPath = '';
+            const candidateRoots = ['egov-msa-generated', 'examples/egov-cloud-msa-showcase', 'src/main/java'];
+            for (const cRoot of candidateRoots) {
+                const absCandidate = path.join(this.workspaceRoot, cRoot);
+                if (fs.existsSync(absCandidate)) {
+                    try {
+                        const subDirs = fs.readdirSync(absCandidate, { withFileTypes: true }).filter(d => d.isDirectory() && d.name.endsWith('-service'));
+                        if (subDirs.length > 0) {
+                            scanPath = `${cRoot}/${subDirs[0].name}`;
+                            break;
+                        }
+                    } catch (_) {}
+                }
             }
         }
 
