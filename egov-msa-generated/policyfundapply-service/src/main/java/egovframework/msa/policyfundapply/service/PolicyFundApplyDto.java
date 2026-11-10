@@ -6,9 +6,9 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * @Class Name : PolicyFundApplyDto.java
- * @Description : PolicyFundApply 전자정부 서비스 클라우드 MSA 데이터 전송 객체 (Jakarta Validation + OpenAPI 3 Schema)
+ * @Description : 소상공인 정책자금 신청·심사 클라우드 MSA 데이터 전송 객체 (Jakarta Validation + OpenAPI 3 Schema)
  */
-@Schema(description = "PolicyFundApply 전자정부 서비스 요청/응답 DTO")
+@Schema(description = "소상공인 정책자금 신청·심사 요청/응답 DTO")
 public class PolicyFundApplyDto implements Serializable {
 
     private static final long serialVersionUID = 1L;

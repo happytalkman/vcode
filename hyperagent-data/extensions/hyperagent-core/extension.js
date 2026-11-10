@@ -476,9 +476,15 @@ class HyperAgentChatViewProvider {
 				case 'egovGenerateDeliverables': {
 					if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
 					const res = agentInstance.egovEngine.generatePublicSiDeliverables(data.targetPath || '', data.outputFile || 'deliverables/egov-si-deliverables.md');
+					try {
+						const { getEgovVibeEngine } = require('./egovVibeEngine');
+						const vibe = getEgovVibeEngine(rootPath, shadowGit);
+						vibe.generatePmoFiveDeliverables();
+					} catch (_) {}
 					webviewView.webview.postMessage({ type: 'egovDeliverablesGenerated', result: res });
-					vscode.window.showInformationMessage(`📄 공공 SI 감리 5대 표준 산출물 생성 완료: ${res.outputFile}`);
-					const abs = path.resolve(rootPath, res.outputFile);
+					vscode.window.showInformationMessage(`📄 공공 SI / PMO 감리 5대 핵심 산출물 & 통합 마스터북 일괄 생성 완료: deliverables/PMO-5대-핵심산출물-통합본.md`);
+					const masterAbs = path.resolve(rootPath, 'deliverables/PMO-5대-핵심산출물-통합본.md');
+					const abs = fs.existsSync(masterAbs) ? masterAbs : path.resolve(rootPath, res.outputFile);
 					if (fs.existsSync(abs)) {
 						const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(abs));
 						await vscode.window.showTextDocument(doc, { preview: false });

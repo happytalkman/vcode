@@ -755,6 +755,33 @@ const TOOLS_SCHEMA = [
                 required: ['domain_name', 'block_code']
             }
         }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'sesame_voice_turn',
+            description: 'SesameAILabs/csm (sesame/csm-1b, 24kHz Mimi RVQ) 기반 음성 대화형 바이브코딩 턴을 실행합니다. 사용자의 음성 발화(transcript)를 대화 컨텍스트 Segment(speaker, text, audio)에 기록하고, 의도에 맞는 풀스택 개발/수정/쿼리/산출물 액션을 즉시 실행한 뒤 자연스러운 한국어 음성 응답과 24kHz WAV 오디오를 생성합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    transcript: { type: 'string', description: '사용자 음성 발화 텍스트 (예: 공공시설 대관 예약 서비스 만들어줘)' },
+                    speaker_id: { type: 'number', description: '발화자 ID (0=개발자, 1=아키텍트, 기본값: 0)' },
+                    current_domain: { type: 'string', description: '현재 활성 도메인명 (선택)' }
+                },
+                required: ['transcript']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'sesame_voice_status',
+            description: '설치된 SesameAILabs/csm 오픈소스(vendor/sesame-csm) 상태, 코덱 정보(24kHz Mimi RVQ), 멀티턴 음성 대화 컨텍스트 Segment 이력을 조회합니다.',
+            parameters: {
+                type: 'object',
+                properties: {}
+            }
+        }
     }
 ];
 

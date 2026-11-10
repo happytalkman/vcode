@@ -48,7 +48,7 @@ erDiagram
 
 ## 2. 엔티티 및 물리 테이블 상세 정의서
 
-### 2.1 테이블 정의서: `TB_POLICY_FUND_APPLY` (PolicyFundApply 전자정부 서비스)
+### 2.1 테이블 정의서: `TB_POLICY_FUND_APPLY` (소상공인 정책자금 신청·심사)
 
 - **엔티티명**: `PolicyFundApply` (`entities/PolicyFundApply.json`)
 - **Row-Level Security (RLS) 정책**:
@@ -92,7 +92,7 @@ erDiagram
 
 ```sql
 -- Base44 <-> eGovFrame 4.x Synchronized DDL Schema
--- Generated at 2026-11-10T05:26:16.850Z
+-- Generated at 2026-11-10T20:15:16.172Z
 
 CREATE TABLE IF NOT EXISTS TB_POLICY_FUND_APPLY (
     ID VARCHAR(64) PRIMARY KEY,

@@ -536,7 +536,7 @@ async function runTests() {
     console.log('[SUITE 17] Instant Local Dev Server & Live Web Preview Runner ("실행시켜줘" Engine)...');
     const { getLocalServerRunner } = require('./hyperagent-data/extensions/hyperagent-core/localServerRunner');
     const suite17Tools = agent.getAllTools();
-    assert.strictEqual(suite17Tools.length, 49, 'Total autonomous tools must be exactly 49 (44 core + 5 MCP)');
+    assert.strictEqual(suite17Tools.length, 51, 'Total autonomous tools must be exactly 51 (46 core + 5 MCP)');
 
     const serverRunner = getLocalServerRunner(workspaceRoot);
     const testPort = 8999;
@@ -1024,9 +1024,51 @@ async function runTests() {
 
     console.log('  ✔ Verified all 6 eGovFrame 4.x Next-Gen Vibe Coding Pillars (Intent-to-eGovFullStack, Live MyBatis Emulator, 253 Lego Blocks, Click-to-Vibe 6-Layer Sync, Guardrail & SI Deliverables).\n');
 
+    // =========================================================================
+    // [SUITE 23] SesameAILabs CSM (sesame/csm-1b) Conversational Voice Vibe Coding Engine
+    // =========================================================================
+    console.log('[SUITE 23] SesameAILabs CSM (sesame/csm-1b) Conversational Voice Vibe Coding Engine (Multi-Turn Segment Context, 24kHz Mimi RVQ WAV Synthesizer & Voice-to-eGovVibe Dispatcher)...');
+    const { getSesameVoiceEngine } = require('./hyperagent-data/extensions/hyperagent-core/sesameVoiceEngine');
+    const sesame = getSesameVoiceEngine(workspaceRoot, agent.shadowGit);
+    sesame.clearContext();
+
+    // 1. Verify SesameAILabs/csm Open-Source Repo Installation & Engine Architecture Status
+    const voiceStatus = sesame.getStatus();
+    assert.strictEqual(voiceStatus.status, 'READY', 'SesameVoiceEngine status must be READY');
+    assert.strictEqual(voiceStatus.isRepoInstalled, true, 'vendor/sesame-csm open-source repository must be installed');
+    assert.strictEqual(voiceStatus.sampleRate, 24000, 'Mimi RVQ audio sample rate must be 24,000 Hz');
+    assert.ok(voiceStatus.vendorFiles.includes('generator.py') && voiceStatus.vendorFiles.includes('models.py'), 'vendor/sesame-csm must include generator.py and models.py');
+
+    // 2. Execute Multi-Turn Voice-Driven Vibe Coding Turn (Full-Stack Generation)
+    const turn1 = await sesame.processVoiceTurn({
+        transcript: '소상공인 정책자금 신청 및 심사 워크플로우 만들어줘 (사업자번호, 대표자명, 신청금액, 심사상태 포함)',
+        speakerId: 0
+    });
+    assert.strictEqual(turn1.status, 'SUCCESS', 'Voice turn 1 must succeed');
+    assert.strictEqual(turn1.actionType, 'EGOV_VIBE_FULLSTACK_COMPILE', 'Voice intent must dispatch EGOV_VIBE_FULLSTACK_COMPILE');
+    assert.strictEqual(turn1.actionResult.domainName, 'PolicyFundApply', 'Voice intent must infer PolicyFundApply domain');
+    assert.strictEqual(turn1.audio.sampleRate, 24000, 'Synthesized response audio must be 24,000 Hz');
+    assert.ok(turn1.audio.byteLength > 44 && turn1.audio.audioDataUri.length > 100, 'Synthesized 24kHz RIFF/WAV audio must have valid PCM payload');
+    assert.strictEqual(turn1.audio.waveformPeaks.length, 48, 'Must generate 48-band waveform peaks for Voice Studio Canvas');
+
+    // 3. Execute Context-Aware Follow-Up Voice Turn (Click-to-Vibe 6-Layer Atomic Mutation)
+    const turn2 = await sesame.processVoiceTurn({
+        transcript: '신청금액 필드에 부가세 10% 자동계산 컬럼을 옆에 추가해줘',
+        speakerId: 0
+    });
+    assert.strictEqual(turn2.status, 'SUCCESS', 'Voice turn 2 must succeed');
+    assert.strictEqual(turn2.actionType, 'CLICK_TO_VIBE_MUTATION', 'Follow-up voice command must dispatch CLICK_TO_VIBE_MUTATION');
+    assert.strictEqual(turn2.contextTurnCount, 4, 'Multi-turn Segment buffer must hold 4 segments (2 user + 2 AI turns)');
+
+    // 4. Verify Autonomous Agent Tool Invocation (`sesame_voice_status` & `sesame_voice_turn`)
+    const voiceToolStatusOut = await agent.executeTool('sesame_voice_status', {});
+    assert.ok(voiceToolStatusOut.includes('sesame/csm-1b') && voiceToolStatusOut.includes('24kHz'), 'sesame_voice_status tool must report Sesame CSM status');
+
+    console.log('  ✔ Verified SesameAILabs/csm (sesame/csm-1b) Open-Source Integration, Multi-Turn Segment Context, 24kHz WAV Synthesis & Voice-Driven eGov-Vibe Coding.\n');
+
     const totalMs = Date.now() - startTime;
     console.log('╔══════════════════════════════════════════════════════════════════════╗');
-    console.log(`║  🎉 ALL 22 NEXT-GEN SUITES PASSED IN ${String(totalMs + 'ms').padEnd(8)} (100% INTEGRITY)      ║`);
+    console.log(`║  🎉 ALL 23 NEXT-GEN SUITES PASSED IN ${String(totalMs + 'ms').padEnd(8)} (100% INTEGRITY)      ║`);
     console.log('╚══════════════════════════════════════════════════════════════════════╝');
 }
 

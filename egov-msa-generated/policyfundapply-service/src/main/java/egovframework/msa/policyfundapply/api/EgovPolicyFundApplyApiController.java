@@ -19,9 +19,9 @@ import egovframework.msa.policyfundapply.service.PolicyFundApplyDto;
 
 /**
  * @Class Name : EgovPolicyFundApplyApiController.java
- * @Description : PolicyFundApply 전자정부 서비스 클라우드 네이티브 MSA RESTful 컨트롤러 (OpenAPI 3 + CircuitBreaker)
+ * @Description : 소상공인 정책자금 신청·심사 클라우드 네이티브 MSA RESTful 컨트롤러 (OpenAPI 3 + CircuitBreaker)
  */
-@Tag(name = "PolicyFundApply 전자정부 서비스 MSA API", description = "전자정부 클라우드 네이티브 policyfundapply-service REST 엔드포인트")
+@Tag(name = "소상공인 정책자금 신청·심사 MSA API", description = "전자정부 클라우드 네이티브 policyfundapply-service REST 엔드포인트")
 @RestController
 @RequestMapping("/api/v1/policyfundapplys")
 public class EgovPolicyFundApplyApiController {
@@ -31,7 +31,7 @@ public class EgovPolicyFundApplyApiController {
     @Resource(name = "policyFundApplyMsaService")
     private EgovPolicyFundApplyMsaService policyFundApplyMsaService;
 
-    @Operation(summary = "PolicyFundApply 전자정부 서비스 목록 페이징 조회", description = "PaginationInfo 기반 표준 페이징 목록을 JSON으로 반환합니다.")
+    @Operation(summary = "소상공인 정책자금 신청·심사 목록 페이징 조회", description = "PaginationInfo 기반 표준 페이징 목록을 JSON으로 반환합니다.")
     @GetMapping
     @CircuitBreaker(name = "policyFundApplyCircuitBreaker", fallbackMethod = "fallbackSelectList")
     public ResponseEntity<Map<String, Object>> selectPolicyFundApplyList(@ModelAttribute PolicyFundApplyDto searchDto) throws Exception {
@@ -55,7 +55,7 @@ public class EgovPolicyFundApplyApiController {
         return ResponseEntity.ok(body);
     }
 
-    @Operation(summary = "PolicyFundApply 전자정부 서비스 단건 상세 조회")
+    @Operation(summary = "소상공인 정책자금 신청·심사 단건 상세 조회")
     @GetMapping("/{id}")
     public ResponseEntity<Map<String, Object>> selectPolicyFundApply(@PathVariable("id") String id) throws Exception {
         PolicyFundApplyDto dto = new PolicyFundApplyDto();
@@ -67,7 +67,7 @@ public class EgovPolicyFundApplyApiController {
         return ResponseEntity.ok(body);
     }
 
-    @Operation(summary = "PolicyFundApply 전자정부 서비스 신규 등록 (Kafka Saga 이벤트 발행 포함)")
+    @Operation(summary = "소상공인 정책자금 신청·심사 신규 등록 (Kafka Saga 이벤트 발행 포함)")
     @PostMapping
     public ResponseEntity<Map<String, Object>> insertPolicyFundApply(@Valid @RequestBody PolicyFundApplyDto dto) throws Exception {
         String createdId = policyFundApplyMsaService.insertPolicyFundApply(dto);
@@ -77,7 +77,7 @@ public class EgovPolicyFundApplyApiController {
         return ResponseEntity.status(HttpStatus.CREATED).body(body);
     }
 
-    @Operation(summary = "PolicyFundApply 전자정부 서비스 수정")
+    @Operation(summary = "소상공인 정책자금 신청·심사 수정")
     @PutMapping("/{id}")
     public ResponseEntity<Map<String, Object>> updatePolicyFundApply(@PathVariable("id") String id, @Valid @RequestBody PolicyFundApplyDto dto) throws Exception {
         dto.setReqId(id);
@@ -88,7 +88,7 @@ public class EgovPolicyFundApplyApiController {
         return ResponseEntity.ok(body);
     }
 
-    @Operation(summary = "PolicyFundApply 전자정부 서비스 삭제")
+    @Operation(summary = "소상공인 정책자금 신청·심사 삭제")
     @DeleteMapping("/{id}")
     public ResponseEntity<Map<String, Object>> deletePolicyFundApply(@PathVariable("id") String id) throws Exception {
         PolicyFundApplyDto dto = new PolicyFundApplyDto();

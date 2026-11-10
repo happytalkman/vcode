@@ -442,6 +442,26 @@ async function main() {
         return;
     }
 
+    // Handle --voice-status flag (SesameAILabs/csm installation & context status)
+    if (args.includes('--voice-status')) {
+        const out = await agent.executeTool('sesame_voice_status', {});
+        console.log(colors.cyan(`\n🎙️  [SesameAILabs/csm Conversational Speech Model Status]`));
+        console.log(colors.green(out));
+        return;
+    }
+
+    // Handle --voice flag (SesameAILabs/csm Voice-Driven Vibe Coding Turn)
+    const voiceIdx = args.indexOf('--voice');
+    if (voiceIdx !== -1) {
+        const transcript = (args[voiceIdx + 1] && !args[voiceIdx + 1].startsWith('--'))
+            ? args[voiceIdx + 1]
+            : '소상공인 정책자금 신청 및 심사 워크플로우 만들어줘';
+        const out = await agent.executeTool('sesame_voice_turn', { transcript });
+        console.log(colors.cyan(`\n🎙️  [SesameAILabs/csm Voice Pair-Programming Turn]`));
+        console.log(colors.green(out));
+        return;
+    }
+
     if (!apiKey) {
         agent.setModel('zero-key/openai');
         console.log(colors.green(`⚡ Connected to Live Zero-Key Cloud LLM (Engine: zero-key/openai - No API Key Required)`));

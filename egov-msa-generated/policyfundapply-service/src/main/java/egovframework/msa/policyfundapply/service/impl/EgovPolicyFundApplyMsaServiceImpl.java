@@ -15,7 +15,7 @@ import egovframework.msa.policyfundapply.service.PolicyFundApplyDto;
 
 /**
  * @Class Name : EgovPolicyFundApplyMsaServiceImpl.java
- * @Description : PolicyFundApply 전자정부 서비스 MSA 비즈니스 구현체 (EgovAbstractServiceImpl + FeignClient + Kafka Saga)
+ * @Description : 소상공인 정책자금 신청·심사 MSA 비즈니스 구현체 (EgovAbstractServiceImpl + FeignClient + Kafka Saga)
  */
 @Service("policyFundApplyMsaService")
 @Transactional(rollbackFor = Exception.class)
@@ -44,7 +44,7 @@ public class EgovPolicyFundApplyMsaServiceImpl extends EgovAbstractServiceImpl i
 
         // 비동기 분산 트랜잭션 (Saga Event) 발행
         eventPublisher.publishDomainEvent("POLICYFUNDAPPLY_CREATED", id, dto);
-        LOGGER.info("[MSA Saga] PolicyFundApply 전자정부 서비스 생성 및 이벤트 발행 완료: id={}", id);
+        LOGGER.info("[MSA Saga] 소상공인 정책자금 신청·심사 생성 및 이벤트 발행 완료: id={}", id);
         return id;
     }
 

@@ -1,8 +1,8 @@
 {
   "$schema": "https://base44.com/schemas/entity-v1.json",
   "name": "PolicyFundApply",
-  "title": "PolicyFundApply 전자정부 서비스",
-  "description": "PolicyFundApply 전자정부 서비스 (Base44 Declarative Entity Schema with RLS)",
+  "title": "소상공인 정책자금 신청·심사",
+  "description": "소상공인 정책자금 신청·심사 (Base44 Declarative Entity Schema with RLS)",
   "tableName": "TB_POLICY_FUND_APPLY",
   "type": "object",
   "properties": {
@@ -63,5 +63,5 @@
     "update": "$user.id == created_by || $user.role == \"ADMIN\"",
     "delete": "$user.role == \"ADMIN\" || $user.id == created_by"
   },
-  "updatedAt": "2026-11-09T23:30:00.401Z"
+  "updatedAt": "2026-11-10T20:15:03.533Z"
 }

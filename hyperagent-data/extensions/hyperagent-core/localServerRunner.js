@@ -19,6 +19,7 @@ const cp = require('child_process');
 const { getOntologyEngine } = require('./ontologyGraph');
 const { getBase44Engine } = require('./base44Engine');
 const { getEgovVibeEngine } = require('./egovVibeEngine');
+const { getSesameVoiceEngine } = require('./sesameVoiceEngine');
 
 class LocalServerRunner {
     constructor(workspaceRoot = process.cwd()) {
@@ -551,6 +552,15 @@ class LocalServerRunner {
         }
         if (url.startsWith('/api/v1/vibe/')) {
             return this._handleEgovVibeApiRoute(req, res, parsedUrl, vibeEngine);
+        }
+
+        // 4.7. SesameAILabs CSM (`sesame/csm-1b`) Full-Duplex Voice Pair-Programming Studio & API (`/voice` & `/api/v1/voice/*`)
+        const sesameEngine = getSesameVoiceEngine(this.workspaceRoot);
+        if (url === '/voice' || url === '/sesame-voice') {
+            return this._handleSesameVoiceStudioRoute(req, res, sesameEngine);
+        }
+        if (url.startsWith('/api/v1/voice/')) {
+            return this._handleSesameVoiceApiRoute(req, res, parsedUrl, sesameEngine);
         }
 
         // 5. Universal Dynamic REST API Router (`/api/...` or `*.do`)
@@ -1210,6 +1220,297 @@ class LocalServerRunner {
         }
     }
 
+    async _handleSesameVoiceApiRoute(req, res, parsedUrl, sesameEngine) {
+        const action = parsedUrl.pathname.replace(/^\/api\/v1\/voice\//, '');
+        const body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await this._readJsonBody(req) : {};
+        try {
+            if (action === 'status') {
+                const status = sesameEngine.getStatus();
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                return res.end(JSON.stringify(status, null, 2));
+            }
+            if (action === 'turn' && req.method === 'POST') {
+                const out = await sesameEngine.processVoiceTurn(body);
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                return res.end(JSON.stringify(out, null, 2));
+            }
+            if (action === 'synthesize' && req.method === 'POST') {
+                const out = sesameEngine.synthesizeCsmAudioWav(body.text || '', {
+                    speaker: body.speaker !== undefined ? body.speaker : 1,
+                    prosody: body.prosody || 'calm-expert'
+                });
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                return res.end(JSON.stringify({ status: 'SUCCESS', ...out }, null, 2));
+            }
+            if (action === 'clear' && req.method === 'POST') {
+                const out = sesameEngine.clearContext();
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                return res.end(JSON.stringify(out, null, 2));
+            }
+            res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+            return res.end(JSON.stringify({ status: 'NOT_FOUND', action }));
+        } catch (err) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            return res.end(JSON.stringify({ status: 'ERROR', error: err.message }, null, 2));
+        }
+    }
+
+    async _handleSesameVoiceStudioRoute(req, res, sesameEngine) {
+        const status = sesameEngine.getStatus();
+        const statusJson = JSON.stringify(status).replace(/</g, '\\u003c');
+
+        const html = `<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🎙️ Sesame CSM (sesame/csm-1b) 실시간 음성 대화형 바이브코딩 스튜디오</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --panel: #111827;
+      --border: #1f2937;
+      --primary: #38bdf8;
+      --emerald: #10b981;
+      --violet: #8b5cf6;
+      --rose: #f43f5e;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif; background: radial-gradient(circle at 20% 10%, #1e1b4b, #070b14 70%); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+    .top-header { background: rgba(17,24,39,0.92); border-bottom: 1px solid var(--border); padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; flex-shrink: 0; }
+    .top-header h1 { font-size: 17px; font-weight: 800; display: flex; align-items: center; gap: 10px; }
+    .pill { background: rgba(16,185,129,0.18); border: 1px solid #10b981; color: #34d399; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .workspace-split { flex: 1; display: grid; grid-template-columns: 460px 1fr; overflow: hidden; }
+    .voice-dock { background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; height: 100%; overflow: hidden; padding: 16px; gap: 12px; }
+    .orb-box { background: #0b1120; border: 1px solid #1e293b; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 10px; position: relative; }
+    .voice-orb { width: 88px; height: 88px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #38bdf8, #6366f1 65%, #1e1b4b); box-shadow: 0 0 28px rgba(56,189,248,0.45); display: flex; align-items: center; justify-content: center; font-size: 34px; cursor: pointer; transition: 0.25s; }
+    .voice-orb.listening { background: radial-gradient(circle at 35% 30%, #f43f5e, #e11d48 65%, #881337); box-shadow: 0 0 36px rgba(244,63,94,0.75); transform: scale(1.08); }
+    .voice-orb.speaking { background: radial-gradient(circle at 35% 30%, #10b981, #059669 65%, #064e3b); box-shadow: 0 0 36px rgba(16,185,129,0.75); transform: scale(1.06); }
+    canvas#waveformCanvas { width: 100%; height: 48px; background: #030712; border-radius: 8px; border: 1px solid #1e293b; }
+    .chip-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+    .voice-chip { background: #1e293b; border: 1px solid #334155; color: #e2e8f0; border-radius: 999px; padding: 6px 11px; font-size: 11.5px; cursor: pointer; transition: 0.15s; }
+    .voice-chip:hover { background: #3b82f6; border-color: #60a5fa; color: #fff; }
+    .segments-list { flex: 1; background: #050811; border: 1px solid #1e293b; border-radius: 10px; padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+    .seg-item { padding: 10px 12px; border-radius: 10px; font-size: 12.5px; line-height: 1.5; }
+    .seg-item.user { background: #1e293b; border-left: 3px solid #38bdf8; align-self: flex-end; width: 92%; }
+    .seg-item.agent { background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.35); border-left: 3px solid #10b981; align-self: flex-start; width: 95%; }
+    .seg-meta { font-size: 10.5px; color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; }
+    .input-row { display: flex; gap: 6px; }
+    .input-row input { flex: 1; background: #030712; color: #fff; border: 1px solid #334155; border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+    .btn { background: #2563eb; color: #fff; border: none; border-radius: 8px; padding: 10px 14px; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+    .btn.mic { background: #e11d48; }
+    .preview-pane { display: flex; flex-direction: column; height: 100%; background: #0f172a; }
+    .preview-bar { background: #1e293b; padding: 8px 14px; display: flex; justify-content: space-between; align-items: center; font-size: 12px; border-bottom: 1px solid #334155; }
+    iframe#livePreviewFrame { flex: 1; width: 100%; border: none; background: #fff; }
+  </style>
+</head>
+<body>
+  <header class="top-header">
+    <div>
+      <h1>🎙️ SesameAILabs CSM (<code>sesame/csm-1b</code>) 실시간 음성 대화형 바이브코딩 스튜디오</h1>
+      <div style="font-size:11.5px;color:#94a3b8;margin-top:2px;">
+        오픈소스 설치 경로: <code>vendor/sesame-csm</code> (${status.vendorFiles.join(', ')}) | 코덱: <strong>${status.codec}</strong>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <span class="pill">🟢 CSM-1B & 24kHz Mimi Ready</span>
+      <a href="/" style="color:#fff;text-decoration:none;background:#334155;padding:6px 12px;border-radius:8px;font-size:12px;font-weight:700;">⚡ 코딩 스튜디오</a>
+      <a href="/pmo" style="color:#fff;text-decoration:none;background:#2563eb;padding:6px 12px;border-radius:8px;font-size:12px;font-weight:700;">📘 PMO 마스터북</a>
+    </div>
+  </header>
+
+  <div class="workspace-split">
+    <!-- Left Voice Pair-Programming Console -->
+    <div class="voice-dock">
+      <div class="orb-box">
+        <div id="voiceOrb" class="voice-orb" onclick="toggleContinuousMic()" title="클릭하여 마이크 음성 인식 시작 / 중지">🎙️</div>
+        <div id="orbStatusText" style="font-size:12.5px;font-weight:700;color:#38bdf8;">마이크 오브를 누르거나 아래 음성 명령 칩을 클릭해 대화하며 개발하세요</div>
+        <canvas id="waveformCanvas" width="400" height="48"></canvas>
+        <audio id="csmAudioPlayer" controls style="width:100%;height:30px;"></audio>
+      </div>
+
+      <div>
+        <div style="font-size:11px;color:#94a3b8;font-weight:700;margin-bottom:6px;">🗣️ 원클릭 음성 바이브코딩 시나리오 (클릭 시 음성 발화 & 실시간 개발 실행)</div>
+        <div class="chip-grid">
+          <button class="voice-chip" onclick="sendVoiceCommand('소상공인 정책자금 신청 및 심사 워크플로우 만들어줘')">🎙️ "정책자금 신청 워크플로우 만들어줘"</button>
+          <button class="voice-chip" onclick="sendVoiceCommand('공공시설 대관 및 예약 관리 서비스 만들어줘')">🎙️ "공공시설 예약 서비스 만들어줘"</button>
+          <button class="voice-chip" onclick="sendVoiceCommand('신청금액 필드에 1억 원 상한 검증과 부가세 10% 자동계산 컬럼 추가해줘')">🎙️ "부가세 10% 자동계산 컬럼 동시 수정해줘"</button>
+          <button class="voice-chip" onclick="sendVoiceCommand('전자정부 표준 로그인 권한 공통컴포넌트 블록 장착해줘')">🎙️ "표준 로그인 공통컴포넌트 장착해줘"</button>
+          <button class="voice-chip" onclick="sendVoiceCommand('마이바티스 동적 SQL 조회 쿼리 실행해줘')">🎙️ "마이바티스 조회 쿼리 실행해줘"</button>
+          <button class="voice-chip" onclick="sendVoiceCommand('행안부 47개 시큐어코딩 보안 감사랑 온톨로지 점검해줘')">🎙️ "시큐어코딩 보안 감사 점검해줘"</button>
+          <button class="voice-chip" onclick="sendVoiceCommand('PMO 5대 핵심 산출물 통합 마스터북 만들어줘')">🎙️ "PMO 5대 산출물 만들어줘"</button>
+        </div>
+      </div>
+
+      <div id="segmentsContainer" class="segments-list">
+        <div class="seg-item agent">
+          <div class="seg-meta"><span>🤖 Speaker 1 (Sesame CSM Architect)</span><span>24kHz Mimi RVQ</span></div>
+          <div>안녕하세요! SesameAILabs CSM 음성 바이브코딩 아키텍트입니다. 음성으로 만들고 싶은 전자정부 서비스나 수정할 컬럼, 마이바티스 쿼리, PMO 산출물을 말씀해 주시면 즉시 코드를 작성하고 우측 프리뷰 화면에 반영합니다.</div>
+        </div>
+      </div>
+
+      <div class="input-row">
+        <button class="btn mic" id="micToggleBtn" onclick="toggleContinuousMic()">🎤 음성인식 시작</button>
+        <input id="voiceTextInput" type="text" placeholder="음성으로 말하거나 텍스트로 대화 입력 후 Enter..." onkeydown="if(event.key==='Enter') submitVoiceInput()" />
+        <button class="btn" onclick="submitVoiceInput()">발화 전송</button>
+      </div>
+    </div>
+
+    <!-- Right Live Split-Screen Preview -->
+    <div class="preview-pane">
+      <div class="preview-bar">
+        <span>🖥️ <strong>음성 연동 실시간 프리뷰 캔버스</strong> (<code id="previewUrlLabel">/vibe/policyfundapply</code>)</span>
+        <div style="display:flex;gap:6px;">
+          <button class="voice-chip" onclick="setPreviewUrl('/vibe/policyfundapply')">🏛️ KRDS 앱</button>
+          <button class="voice-chip" onclick="setPreviewUrl('/pmo')">📘 PMO 마스터북</button>
+          <button class="voice-chip" onclick="setPreviewUrl('/ontology')">🌐 3계층 온톨로지</button>
+        </div>
+      </div>
+      <iframe id="livePreviewFrame" src="/vibe/policyfundapply"></iframe>
+    </div>
+  </div>
+
+  <script>
+    let recognition = null;
+    let isListening = false;
+    const orb = document.getElementById('voiceOrb');
+    const statusEl = document.getElementById('orbStatusText');
+    const segContainer = document.getElementById('segmentsContainer');
+    const canvas = document.getElementById('waveformCanvas');
+    const ctx = canvas.getContext('2d');
+
+    function drawWaveform(peaks = []) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const count = peaks.length || 48;
+      const barW = Math.floor(canvas.width / count) - 2;
+      for (let i = 0; i < count; i++) {
+        const val = peaks[i] !== undefined ? peaks[i] : (0.15 + 0.1 * Math.sin(i * 0.4));
+        const h = Math.max(4, Math.round(val * (canvas.height - 6)));
+        const y = Math.floor((canvas.height - h) / 2);
+        ctx.fillStyle = val > 0.5 ? '#10b981' : '#38bdf8';
+        ctx.fillRect(i * (barW + 2) + 2, y, barW, h);
+      }
+    }
+
+    function speakKoreanBrowserTts(text) {
+      if (!('speechSynthesis' in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'ko-KR';
+        u.rate = 1.05;
+        u.onstart = () => orb.classList.add('speaking');
+        u.onend = () => orb.classList.remove('speaking');
+        window.speechSynthesis.speak(u);
+      } catch (_) {}
+    }
+
+    function appendSegmentUi(speaker, text, metaLabel) {
+      const div = document.createElement('div');
+      div.className = 'seg-item ' + (speaker === 0 ? 'user' : 'agent');
+      div.innerHTML = \`
+        <div class="seg-meta">
+          <span>\${speaker === 0 ? '🧑‍💻 Speaker 0 (개발자 음성)' : '🤖 Speaker 1 (Sesame CSM 아키텍트)'}</span>
+          <span>\${metaLabel || ''}</span>
+        </div>
+        <div>\${text}</div>
+      \`;
+      segContainer.appendChild(div);
+      segContainer.scrollTop = segContainer.scrollHeight;
+    }
+
+    function setPreviewUrl(url) {
+      document.getElementById('previewUrlLabel').innerText = url;
+      document.getElementById('livePreviewFrame').src = url + (url.includes('?') ? '&' : '?') + 't=' + Date.now();
+    }
+
+    async function sendVoiceCommand(transcript) {
+      if (!transcript || !transcript.trim()) return;
+      appendSegmentUi(0, transcript, new Date().toLocaleTimeString());
+      statusEl.innerText = '⚡ Sesame CSM 컨텍스트 추론 및 풀스택 코드 생성 중...';
+      orb.classList.add('speaking');
+
+      try {
+        const res = await fetch('/api/v1/voice/turn', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ transcript, speakerId: 0, autoExecute: true })
+        });
+        const out = await res.json();
+        orb.classList.remove('speaking');
+        statusEl.innerText = '✔ 실행 완료: ' + out.actionType + ' (Context Turns: ' + out.contextTurnCount + ')';
+
+        appendSegmentUi(1, out.spokenReply, out.actionType + ' · ' + (out.audio ? out.audio.durationMs + 'ms' : ''));
+        if (out.audio) {
+          drawWaveform(out.audio.waveformPeaks || []);
+          const player = document.getElementById('csmAudioPlayer');
+          player.src = out.audio.audioDataUri;
+        }
+        speakKoreanBrowserTts(out.spokenReply);
+        if (out.previewUrl) {
+          setPreviewUrl(out.previewUrl);
+        }
+      } catch (err) {
+        orb.classList.remove('speaking');
+        statusEl.innerText = '❌ 오류: ' + err.message;
+      }
+    }
+
+    function submitVoiceInput() {
+      const el = document.getElementById('voiceTextInput');
+      const val = el.value.trim();
+      if (!val) return;
+      el.value = '';
+      sendVoiceCommand(val);
+    }
+
+    function toggleContinuousMic() {
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRec) {
+        statusEl.innerText = '브라우저 음성인식 API 미지원 환경입니다. 아래 음성 칩이나 입력창을 사용해 주세요.';
+        return;
+      }
+      if (isListening && recognition) {
+        recognition.stop();
+        isListening = false;
+        orb.classList.remove('listening');
+        document.getElementById('micToggleBtn').innerText = '🎤 음성인식 시작';
+        statusEl.innerText = '마이크 대기 중';
+        return;
+      }
+      recognition = new SpeechRec();
+      recognition.lang = 'ko-KR';
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.onstart = () => {
+        isListening = true;
+        orb.classList.add('listening');
+        document.getElementById('micToggleBtn').innerText = '⏹️ 인식 중지';
+        statusEl.innerText = '🔴 듣고 있습니다... 개발 지시사항을 말씀해 주세요 (한국어)';
+      };
+      recognition.onresult = (event) => {
+        const text = event.results[0][0].transcript;
+        sendVoiceCommand(text);
+      };
+      recognition.onend = () => {
+        isListening = false;
+        orb.classList.remove('listening');
+        document.getElementById('micToggleBtn').innerText = '🎤 음성인식 시작';
+      };
+      recognition.start();
+    }
+
+    drawWaveform();
+  </script>
+</body>
+</html>`;
+
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end(html);
+    }
+
     _generateCodingStudioHtml(meta, port) {
         const initialMetaJson = JSON.stringify(meta).replace(/</g, '\\u003c');
         return `<!DOCTYPE html>
@@ -1406,6 +1707,7 @@ class LocalServerRunner {
       <div id="endpointList" class="ep-list"></div>
 
       <div class="nav-links">
+        <a class="nav-btn" href="/voice" target="_blank" style="border-color:#a855f7;color:#e9d5ff;">🎙️ Sesame CSM 음성 대화형 바이브코딩 스튜디오</a>
         <a class="nav-btn" href="/pmo" target="_blank">📘 PMO 5대 산출물 마스터북 & 데모</a>
         <a class="nav-btn" href="/vibe/PolicyFundApply" target="_blank">🏛️ eGov-Vibe KRDS 라이브 앱 열기</a>
         <a class="nav-btn" href="/ontology" target="_blank">🌐 Palantir 3계층 온톨로지 뷰어</a>

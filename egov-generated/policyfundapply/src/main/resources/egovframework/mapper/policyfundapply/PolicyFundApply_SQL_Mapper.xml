@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="egovframework.let.policyfundapply.service.impl.PolicyFundApplyMapper">
+
+    <resultMap id="policyFundApplyResult" type="egovframework.let.policyfundapply.service.PolicyFundApplyVO">
+        <result property="reqId" column="REQ_ID"/>
+        <result property="applicantNm" column="APPLICANT_NM"/>
+        <result property="bizRegNo" column="BIZ_REG_NO"/>
+        <result property="title" column="TITLE"/>
+        <result property="applyAmount" column="APPLY_AMOUNT"/>
+        <result property="regionCd" column="REGION_CD"/>
+        <result property="statusCd" column="STATUS_CD"/>
+    </resultMap>
+
+    <insert id="insertPolicyFundApply" parameterType="egovframework.let.policyfundapply.service.PolicyFundApplyVO">
+        INSERT INTO COMTN_POLICYFUNDAPPLY (
+            REQ_ID,
+            APPLICANT_NM,
+            BIZ_REG_NO,
+            TITLE,
+            APPLY_AMOUNT,
+            REGION_CD,
+            STATUS_CD
+        ) VALUES (
+            #{reqId},
+            #{applicantNm},
+            #{bizRegNo},
+            #{title},
+            #{applyAmount},
+            #{regionCd},
+            #{statusCd}
+        )
+    </insert>
+
+    <update id="updatePolicyFundApply" parameterType="egovframework.let.policyfundapply.service.PolicyFundApplyVO">
+        UPDATE COMTN_POLICYFUNDAPPLY
+        SET
+            APPLICANT_NM = #{applicantNm},
+            BIZ_REG_NO = #{bizRegNo},
+            TITLE = #{title},
+            APPLY_AMOUNT = #{applyAmount},
+            REGION_CD = #{regionCd},
+            STATUS_CD = #{statusCd}
+        WHERE REQ_ID = #{reqId}
+    </update>
+
+    <delete id="deletePolicyFundApply" parameterType="egovframework.let.policyfundapply.service.PolicyFundApplyVO">
+        DELETE FROM COMTN_POLICYFUNDAPPLY
+        WHERE REQ_ID = #{reqId}
+    </delete>
+
+    <select id="selectPolicyFundApply" parameterType="egovframework.let.policyfundapply.service.PolicyFundApplyVO" resultMap="policyFundApplyResult">
+        SELECT
+            REQ_ID,
+            APPLICANT_NM,
+            BIZ_REG_NO,
+            TITLE,
+            APPLY_AMOUNT,
+            REGION_CD,
+            STATUS_CD
+        FROM COMTN_POLICYFUNDAPPLY
+        WHERE REQ_ID = #{reqId}
+    </select>
+
+    <select id="selectPolicyFundApplyList" parameterType="egovframework.let.policyfundapply.service.PolicyFundApplyDefaultVO" resultType="egovMap">
+        SELECT
+            REQ_ID,
+            APPLICANT_NM,
+            BIZ_REG_NO,
+            TITLE,
+            APPLY_AMOUNT,
+            REGION_CD,
+            STATUS_CD
+        FROM COMTN_POLICYFUNDAPPLY
+        WHERE 1=1
+        <if test="searchKeyword != null and searchKeyword != ''">
+            <choose>
+                <when test="searchCondition == 0">
+                    AND REQ_ID LIKE CONCAT('%', #{searchKeyword}, '%')
+                </when>
+                <otherwise>
+                    AND APPLICANT_NM LIKE CONCAT('%', #{searchKeyword}, '%')
+                </otherwise>
+            </choose>
+        </if>
+        ORDER BY REQ_ID DESC
+        LIMIT #{recordCountPerPage} OFFSET #{firstIndex}
+    </select>
+
+    <select id="selectPolicyFundApplyListTotCnt" parameterType="egovframework.let.policyfundapply.service.PolicyFundApplyDefaultVO" resultType="int">
+        SELECT COUNT(*) totcnt
+        FROM COMTN_POLICYFUNDAPPLY
+        WHERE 1=1
+        <if test="searchKeyword != null and searchKeyword != ''">
+            <choose>
+                <when test="searchCondition == 0">
+                    AND REQ_ID LIKE CONCAT('%', #{searchKeyword}, '%')
+                </when>
+                <otherwise>
+                    AND APPLICANT_NM LIKE CONCAT('%', #{searchKeyword}, '%')
+                </otherwise>
+            </choose>
+        </if>
+    </select>
+
+</mapper>

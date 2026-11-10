@@ -496,15 +496,14 @@ class HyperAgentCore {
         }
 
         if (/\.(js|cjs)$/i.test(absPath) && fs.existsSync(absPath)) {
-            await new Promise((resolve) => {
-                cp.execFile(process.execPath, ['--check', absPath], { timeout: 2500 }, (err, stdout, stderr) => {
-                    if (err && stderr) {
-                        const firstLine = stderr.split(/\r?\n/).slice(0, 4).join(' | ');
-                        issues.push(`[Syntax Error] ${relPath}: ${firstLine}`);
-                    }
-                    resolve();
-                });
-            });
+            try {
+                const vm = require('vm');
+                const code = fs.readFileSync(absPath, 'utf8');
+                new vm.Script(code, { filename: absPath });
+            } catch (err) {
+                const msg = (err && err.stack ? err.stack : String(err)).split(/\r?\n/).slice(0, 4).join(' | ');
+                issues.push(`[Syntax Error] ${relPath}: ${msg}`);
+            }
         }
 
         return issues;
@@ -1110,6 +1109,24 @@ class HyperAgentCore {
                 const vibe = getEgovVibeEngine(this.workspaceRoot, this.shadowGit);
                 const out = vibe.composeCommonComponentBlock(args.domain_name, args.block_code);
                 return `[eGov Common Component Block Composed] ${out.block.code} (${out.block.name}) -> Domain: ${out.domainName} | Active Blocks: ${out.activeBlocks.join(', ')}`;
+            }
+
+            case 'sesame_voice_turn': {
+                const { getSesameVoiceEngine } = require('./sesameVoiceEngine');
+                const sesame = getSesameVoiceEngine(this.workspaceRoot, this.shadowGit);
+                const out = await sesame.processVoiceTurn({
+                    transcript: args.transcript || '',
+                    speakerId: args.speaker_id !== undefined ? args.speaker_id : 0,
+                    currentDomain: args.current_domain || ''
+                });
+                return `[Sesame CSM (${out.model}) Voice Coding Turn]\n- Action: ${out.actionType}\n- Spoken Reply: "${out.spokenReply}"\n- Audio Generated: ${out.audio.audioPath} (${out.audio.sampleRate}Hz, ${out.audio.durationMs}ms)\n- Preview URL: ${out.previewUrl}\n- Context Turns: ${out.contextTurnCount}`;
+            }
+
+            case 'sesame_voice_status': {
+                const { getSesameVoiceEngine } = require('./sesameVoiceEngine');
+                const sesame = getSesameVoiceEngine(this.workspaceRoot, this.shadowGit);
+                const st = sesame.getStatus();
+                return `[SesameAILabs/csm Status] Model: ${st.modelId} | Codec: ${st.codec} | Installed (${st.vendorPath}): ${st.isRepoInstalled} | Files: ${st.vendorFiles.join(', ')} | Context Turns: ${st.contextTurnCount}`;
             }
 
             default:
