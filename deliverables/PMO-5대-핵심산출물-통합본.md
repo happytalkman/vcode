@@ -1,9 +1,9 @@
 # 🏛️ 차세대 전자정부 표준프레임워크(eGovFrame 4.2) 기반 지능형 클라우드 MSA & 바이브코딩(eGov-Vibe) 플랫폼 구축 사업 — PMO 5대 핵심 산출물 통합 마스터북
-> 생성일시: 2026-11-09T23:12:43.123Z | 전자정부 표준프레임워크 4.2 · 행정안전부 공공정보화사업 감리 표준 준수
+> 생성일시: 2026-11-10T05:26:16.940Z | 전자정부 표준프레임워크 4.2 · 행정안전부 공공정보화사업 감리 표준 준수
 
 # [PMO 산출물 01] 요구사항정의서 및 양방향 요구사항추적표 (RTM)
 
-| 문서관리번호 | PMO-DELIV-2026-01 | 버전 | v2.0 (최종 검수본) | 작성일 | 2026-11-09 |
+| 문서관리번호 | PMO-DELIV-2026-01 | 버전 | v2.0 (최종 검수본) | 작성일 | 2026-11-10 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **사업명** | 차세대 전자정부 표준프레임워크(eGovFrame 4.2) 기반 지능형 클라우드 MSA & 바이브코딩(eGov-Vibe) 플랫폼 구축 사업 | **주관기관/조직** | 디지털행정 PMO 총괄단 | **적합성 등급** | **적합 (100% 추적 완료)** |
 | **적용표준** | 행정안전부 공공정보화사업 관리·감리 기준, 전자정부 표준프레임워크 4.2, KRDS 범정부 UI/UX 표준 | | | | |
@@ -58,7 +58,7 @@
 
 # [PMO 산출물 02] 시스템 및 클라우드 네이티브 MSA · 온톨로지 아키텍처 설계서 (SAD)
 
-| 문서관리번호 | PMO-DELIV-2026-02 | 버전 | v2.0 (최종 검수본) | 작성일 | 2026-11-09 |
+| 문서관리번호 | PMO-DELIV-2026-02 | 버전 | v2.0 (최종 검수본) | 작성일 | 2026-11-10 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **사업명** | 차세대 전자정부 표준프레임워크(eGovFrame 4.2) 기반 지능형 클라우드 MSA & 바이브코딩(eGov-Vibe) 플랫폼 구축 사업 | **아키텍처 등급** | **Grade A+ (100/100점)** | **보안 적합도** | **MOIS Grade A (우수 - 전자정부 표준 및 행안부 보안 적합) (100점)** |
 
@@ -128,7 +128,7 @@ flowchart TD
 | **Tier 1. 프레젠테이션 / API 진입점** | 🟠 **Dynamic Layer** | `@RestController`, OpenAPI 3.0, KRDS 웹앱, SSE 스트림 | 컨트롤러 **15개** / 엔드포인트 **6개** | `EgovCalculatorApiController`, `selectCalculatorList()`, `GET /api/v1/calculators` |
 | **Tier 2. 비즈니스 서비스 계층** | 🟢 **Kinetic Layer** | `EgovAbstractServiceImpl` 상속 의무화, 트랜잭션 경계, 행정결재 상태머신 | Service **9개** / Impl **9개** | `EgovCalculatorMsaServiceImpl`, `EgovAbstractServiceImpl`, `insertCalculator()` |
 | **Tier 3. 데이터 접근( 영속성 ) 계층** | 🟢 **Kinetic** ↔ 🟣 **Semantic** | `@Mapper` 인터페이스, MyBatis XML(`#{}` 바인딩 필수, `${}` 금지) | Mapper **7개** / SQL 구문 **6개** | `CalculatorMsaMapper`, `insertCalculator()`, `updateCalculator()` |
-| **Tier 4. 도메인 모델 & 엔티티 스키마** | 🟣 **Semantic Layer** | Java `VO/DTO`, Base44 `entities/*.json`, 물리 DB 테이블(`TB_*`, `COMTN_*`) | VO/DTO **21개** / 테이블 **1개** / Base44 엔티티 **2개** | `CalculatorDto`, `getExpression()`, `setExpression()` |
+| **Tier 4. 도메인 모델 & 엔티티 스키마** | 🟣 **Semantic Layer** | Java `VO/DTO`, Base44 `entities/*.json`, 물리 DB 테이블(`TB_*`, `COMTN_*`) | VO/DTO **21개** / 테이블 **1개** / Base44 엔티티 **1개** | `CalculatorDto`, `getExpression()`, `setExpression()` |
 | **Tier 5. 클라우드 네이티브 인프라** | 🟠 **Dynamic Layer** | Spring Cloud Gateway, Eureka, OpenFeign, Resilience4j, Kafka, K-PaaS Helm | 온톨로지 노드 총 **74개** / SPO 트리플 **92개** | `EgovApiGatewayApplication`, `EgovEurekaServerApplication` |
 
 ---
@@ -149,7 +149,7 @@ flowchart TD
 
 # [PMO 산출물 03] 프로그램 목록서 및 클래스·컴포넌트 상세설계서 (PLD & CDD)
 
-| 문서관리번호 | PMO-DELIV-2026-03 | 버전 | v2.0 (최종 검수본) | 작성일 | 2026-11-09 |
+| 문서관리번호 | PMO-DELIV-2026-03 | 버전 | v2.0 (최종 검수본) | 작성일 | 2026-11-10 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **사업명** | 차세대 전자정부 표준프레임워크(eGovFrame 4.2) 기반 지능형 클라우드 MSA & 바이브코딩(eGov-Vibe) 플랫폼 구축 사업 | **등록 프로그램 수** | **총 66본** | **표준 준수율** | **100% (명명규칙·계층분리)** |
 
@@ -300,7 +300,7 @@ classDiagram
 
 # [PMO 산출물 04] 데이터베이스 테이블 정의서 및 논리/물리 ERD · 표준 코드 명세서 (TDD & ERD)
 
-| 문서관리번호 | PMO-DELIV-2026-04 | 버전 | v2.0 (최종 검수본) | 작성일 | 2026-11-09 |
+| 문서관리번호 | PMO-DELIV-2026-04 | 버전 | v2.0 (최종 검수본) | 작성일 | 2026-11-10 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **사업명** | 차세대 전자정부 표준프레임워크(eGovFrame 4.2) 기반 지능형 클라우드 MSA & 바이브코딩(eGov-Vibe) 플랫폼 구축 사업 | **설계 테이블 수** | **총 3개 테이블 (공통코드·감사이력 포함)** | **데이터 보안** | **MyBatis `#{}` & Base44 RLS 적용** |
 
@@ -371,28 +371,6 @@ erDiagram
 | 10 | `UPDATED_DATE` | `updated_date` | `VARCHAR(40)` | - | NOT NULL | SYSDATE | 최종 수정일시 (ISO-8601) |
 | 11 | `CREATED_BY` | `created_by` | `VARCHAR(100)` | - | NOT NULL | 세션 사용자ID | 최초 등록자 ID (RLS 소유자 검증용) |
 
----
-
-### 2.2 테이블 정의서: `TB_WORKSPACE_APP` (맞춤형업무서비스)
-
-- **엔티티명**: `WorkspaceApp` (`entities/WorkspaceApp.json`)
-- **Row-Level Security (RLS) 정책**:
-  - 조회(`read`): `public`
-  - 생성(`create`): `authenticated`
-  - 수정(`update`): `$user.id == created_by || $user.role == "ADMIN"`
-  - 삭제(`delete`): `$user.role == "ADMIN" || $user.id == created_by`
-
-| 순번 | 물리 컬럼명 (Column) | 논리/VO 필드명 | 데이터 타입 | PK/FK | NULL 허용 | 기본값 | 한글 설명 및 제약조건 |
-| :---: | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
-| 1 | `ID` | `id` | `VARCHAR(64)` | PK | NOT NULL | UUID 자동생성 | 고유 식별자 |
-| 2 | `ITEM_ID` | `itemId` | `VARCHAR(255)` | - | NULL | - | 항목ID  |
-| 3 | `ITEM_NAME` | `itemName` | `VARCHAR(255)` | - | NULL | - | 항목명  |
-| 4 | `QUANTITY` | `quantity` | `NUMERIC(15, 2)` | - | NULL | - | 수량  |
-| 5 | `STATUS_CD` | `statusCd` | `VARCHAR(255)` | - | NULL | - | 상태코드  |
-| 6 | `CREATED_DATE` | `created_date` | `VARCHAR(40)` | - | NOT NULL | SYSDATE | 최초 등록일시 (ISO-8601) |
-| 7 | `UPDATED_DATE` | `updated_date` | `VARCHAR(40)` | - | NOT NULL | SYSDATE | 최종 수정일시 (ISO-8601) |
-| 8 | `CREATED_BY` | `created_by` | `VARCHAR(100)` | - | NOT NULL | 세션 사용자ID | 최초 등록자 ID (RLS 소유자 검증용) |
-
 
 ---
 
@@ -414,7 +392,7 @@ erDiagram
 
 ```sql
 -- Base44 <-> eGovFrame 4.x Synchronized DDL Schema
--- Generated at 2026-11-09T23:12:42.982Z
+-- Generated at 2026-11-10T05:26:16.850Z
 
 CREATE TABLE IF NOT EXISTS TB_POLICY_FUND_APPLY (
     ID VARCHAR(64) PRIMARY KEY,
@@ -429,17 +407,6 @@ CREATE TABLE IF NOT EXISTS TB_POLICY_FUND_APPLY (
     UPDATED_DATE VARCHAR(40),
     CREATED_BY VARCHAR(100)
 );
-
-CREATE TABLE IF NOT EXISTS TB_WORKSPACE_APP (
-    ID VARCHAR(64) PRIMARY KEY,
-    ITEM_ID VARCHAR(255),
-    ITEM_NAME VARCHAR(255),
-    QUANTITY NUMERIC(15, 2),
-    STATUS_CD VARCHAR(255),
-    CREATED_DATE VARCHAR(40),
-    UPDATED_DATE VARCHAR(40),
-    CREATED_BY VARCHAR(100)
-);
 ```
 
 
@@ -447,7 +414,7 @@ CREATE TABLE IF NOT EXISTS TB_WORKSPACE_APP (
 
 # [PMO 산출물 05] 통합 인터페이스(REST API) 명세서 및 행정안전부 시큐어코딩·품질 감리 검증 결과서 (ISD & QAR)
 
-| 문서관리번호 | PMO-DELIV-2026-05 | 버전 | v2.0 (최종 검수본) | 작성일 | 2026-11-09 |
+| 문서관리번호 | PMO-DELIV-2026-05 | 버전 | v2.0 (최종 검수본) | 작성일 | 2026-11-10 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **사업명** | 차세대 전자정부 표준프레임워크(eGovFrame 4.2) 기반 지능형 클라우드 MSA & 바이브코딩(eGov-Vibe) 플랫폼 구축 사업 | **시큐어코딩 점수** | **100/100점 (Grade A (우수 - 전자정부 표준 및 행안부 보안 적합))** | **통합 테스트 결과** | **22/22 Suites 100% 통과** |
 
@@ -478,7 +445,7 @@ CREATE TABLE IF NOT EXISTS TB_WORKSPACE_APP (
 
 ## 2. 행정안전부 47개 시큐어코딩 & 전자정부 4.2 표준 준수 감리 결과
 
-- **진단 대상**: 워크스페이스 내 전체 Java(`16개 파일`), MyBatis SQL Mapper XML, 설정 파일
+- **진단 대상**: 워크스페이스 내 전체 Java(`8개 파일`), MyBatis SQL Mapper XML, 설정 파일
 - **종합 보안 점수**: **100 / 100점 (등급: A (우수 - 전자정부 표준 및 행안부 보안 적합))**
 - **취약점 발견 현황**: CRITICAL **0건**, WARNING **0건**
 

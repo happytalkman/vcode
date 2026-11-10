@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>[KRDS 범정부 표준] PolicyFundApply 전자정부 서비스 (PolicyFundApply) - eGovFrame 4.x Vibe App</title>
+  <script src="/sdk/base44-sdk.js"></script>
+  <style>
+    :root {
+      --krds-gov-blue: #003764;
+      --krds-primary: #256ef4;
+      --krds-bg: #f4f6fa;
+      --krds-surface: #ffffff;
+      --krds-border: #d8e0eb;
+      --krds-text: #1d1d1d;
+      --krds-muted: #555e6d;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif; background: var(--krds-bg); color: var(--krds-text); }
+    .gov-top-banner { background: #edf1f5; border-bottom: 1px solid var(--krds-border); padding: 6px 24px; font-size: 12px; color: #334155; display: flex; justify-content: space-between; align-items: center; }
+    .gov-header { background: var(--krds-gov-blue); color: #fff; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+    .gov-header h1 { font-size: 19px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+    .badge-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .gov-badge { background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.28); color: #fff; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .gov-badge.green { background: #059669; border-color: #10b981; }
+    .container { max-width: 1440px; margin: 18px auto; padding: 0 20px; display: grid; grid-template-columns: 1fr 390px; gap: 18px; }
+    @media (max-width: 1100px) { .container { grid-template-columns: 1fr; } }
+    .card { background: var(--krds-surface); border: 1px solid var(--krds-border); border-radius: 10px; padding: 18px; box-shadow: 0 1px 3px rgba(0,0,0,0.04); margin-bottom: 16px; }
+    .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid #eef2f7; }
+    .card-title { font-size: 15px; font-weight: 700; color: var(--krds-gov-blue); }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+    .kpi-box { background: #f8fafc; border: 1px solid var(--krds-border); border-radius: 8px; padding: 12px 14px; }
+    .kpi-box .label { font-size: 11px; color: var(--krds-muted); font-weight: 600; }
+    .kpi-box .val { font-size: 20px; font-weight: 800; color: var(--krds-gov-blue); margin-top: 4px; }
+    .toolbar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; align-items: center; }
+    input, select, textarea { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; font-family: inherit; }
+    .btn { background: var(--krds-primary); color: #fff; border: none; border-radius: 6px; padding: 8px 14px; font-size: 12px; font-weight: 600; cursor: pointer; transition: 0.15s; }
+    .btn:hover { filter: brightness(0.95); }
+    .btn.secondary { background: #475569; }
+    .btn.success { background: #059669; }
+    .btn.warning { background: #d97706; }
+    .btn.danger { background: #dc2626; }
+    .btn.inspect-active { background: #7c3aed; box-shadow: 0 0 0 3px rgba(124,58,237,0.3); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { background: #f1f5f9; color: #1e293b; font-weight: 700; padding: 10px; border-top: 2px solid var(--krds-gov-blue); border-bottom: 1px solid var(--krds-border); text-align: left; cursor: pointer; position: relative; }
+    th.inspectable:hover { background: #ede9fe; outline: 2px dashed #7c3aed; }
+    td { padding: 10px; border-bottom: 1px solid #eef2f7; vertical-align: middle; }
+    tr:hover td { background: #f8fafc; }
+    .status-pill { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #fff; }
+    .sql-console { background: #0f172a; color: #e2e8f0; border-radius: 8px; padding: 12px; font-family: 'Consolas', monospace; font-size: 11.5px; max-height: 220px; overflow-y: auto; line-height: 1.5; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .form-group label { display: block; font-size: 11px; font-weight: 700; color: #334155; margin-bottom: 4px; }
+    .form-group input, .form-group select { width: 100%; }
+  </style>
+</head>
+<body>
+  <div class="gov-top-banner">
+    <span>🏛️ 대한민국 전자정부 표준프레임워크 (eGovFrame 4.2 & KRDS 범정부 디자인 시스템 준수)</span>
+    <span>실시간 연동: <strong>Base44 Entity + MyBatis Dynamic SQL + Palantir 3-Layer Ontology</strong></span>
+  </div>
+
+  <header class="gov-header">
+    <div>
+      <h1>🏛️ PolicyFundApply 전자정부 서비스 <span style="font-size:13px;opacity:0.85;font-weight:400;">(PolicyFundApply Service)</span></h1>
+    </div>
+    <div class="badge-row">
+      <span id="guardrailBadge" class="gov-badge green">🛡️ MOIS 47개 시큐어코딩: Grade A (100점) | eGov 5계층 무결성: 100%</span>
+      <a href="/" style="color:#fff;text-decoration:none;" class="gov-badge">⚡ 통합 바이브 스튜디오로 이동</a>
+    </div>
+  </header>
+
+  <div class="container">
+    <!-- Left Main Column: KPI + Search + KRDS Data Table + MyBatis SQL Emulator Log -->
+    <div>
+      <div class="kpi-grid">
+        <div class="kpi-box"><div class="label">전체 접수 건수</div><div class="val" id="kpiTotal">0건</div></div>
+        <div class="kpi-box"><div class="label">승인 완료 (APPROVED)</div><div class="val" id="kpiApproved" style="color:#059669;">0건</div></div>
+        <div class="kpi-box"><div class="label">심사 진행중 (IN_REVIEW)</div><div class="val" id="kpiReview" style="color:#d97706;">0건</div></div>
+        <div class="kpi-box"><div class="label">합산 신청 금액</div><div class="val" id="kpiSum">0원</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">📋 PolicyFundApply 전자정부 서비스 목록 (컬럼 헤더 클릭 시 Click-to-Vibe 풀스택 수정 가능)</span>
+          <div style="display:flex;gap:6px;">
+            <button id="inspectBtn" class="btn warning" onclick="toggleInspectMode()">🎯 Click-to-Vibe 컬럼 선택 모드</button>
+            <button class="btn" onclick="executeMyBatisSelect()">🔍 MyBatis XML 쿼리 실행</button>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <select id="searchStatusFilter" onchange="executeMyBatisSelect()">
+            <option value="">전체 처리상태 (COM001)</option>
+            <option value="DRAFT">임시저장 (DRAFT)</option>
+            <option value="SUBMITTED">접수완료 (SUBMITTED)</option>
+            <option value="IN_REVIEW">심사중 (IN_REVIEW)</option>
+            <option value="APPROVED">승인완료 (APPROVED)</option>
+            <option value="REJECTED">반려 (REJECTED)</option>
+          </select>
+          <input id="searchKeywordInput" type="text" placeholder="신청자명·제목·번호 검색 (MyBatis <if test> 동적 쿼리)" style="flex:1;" onkeyup="if(event.key==='Enter') executeMyBatisSelect()" />
+          <button class="btn" onclick="executeMyBatisSelect()">검색</button>
+        </div>
+
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr id="tableHeaderRow"></tr>
+            </thead>
+            <tbody id="tableBodyRows"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">🗄️ 실시간 MyBatis Dynamic SQL (PolicyFundApply_MSA_SQL_Mapper.xml) 실행 모니터</span>
+          <span style="font-size:11px;color:#059669;font-weight:700;">✔ PreparedStatement (#{}) 바인딩 검증됨</span>
+        </div>
+        <div id="sqlConsole" class="sql-console">// MyBatis Dynamic SQL 에뮬레이터 대기 중...</div>
+      </div>
+    </div>
+
+    <!-- Right Column: Registration Form + Click-to-Vibe Mutator + eGov 253 Lego Blocks -->
+    <div>
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">✍️ 신규 PolicyFundApply 전자정부 서비스 등록</span>
+        </div>
+        <div id="dynamicFormFields" class="form-grid"></div>
+        <div style="margin-top:12px;display:flex;gap:8px;">
+          <button class="btn success" style="flex:1;" onclick="createNewRecord()">➕ 표준 등록 (MyBatis INSERT)</button>
+        </div>
+      </div>
+
+      <div class="card" style="border-color:#c4b5fd;background:#faf5ff;">
+        <div class="card-header">
+          <span class="card-title" style="color:#5b21b6;">🎯 Visual Click-to-Vibe (6계층 동시 수정기)</span>
+        </div>
+        <div class="form-group" style="margin-bottom:8px;">
+          <label>선택된 대상 필드 (위 표의 컬럼 헤더를 클릭하세요)</label>
+          <input id="vibeTargetField" type="text" value="applyAmount" />
+        </div>
+        <div class="form-group" style="margin-bottom:8px;">
+          <label>바이브 수정 지시어 (UI + VO + ServiceImpl + MyBatis XML + DDL 동시 반영)</label>
+          <textarea id="vibeMutationPrompt" rows="3" style="width:100%;">이 필드에 1억 원 상한 검증(@Max)을 추가하고, 부가세 10% 자동계산 컬럼(vatAmount)을 옆에 추가해줘</textarea>
+        </div>
+        <button class="btn" style="width:100%;background:#7c3aed;" onclick="applyClickToVibe()">⚡ 6계층 풀스택 즉시 수정 & 핫리로드</button>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">🧩 전자정부 253 공통컴포넌트 레고 블록 조합</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          <button class="btn secondary" onclick="composeBlock('COM-UAT-UIA')">🔐 COM-UAT-UIA 표준 로그인·RLS 권한 블록 장착</button>
+          <button class="btn secondary" onclick="composeBlock('COM-SYM-CCM-CCA')">🗂️ COM-SYM-CCM-CCA 공통코드(ComDefaultCodeVO) 블록 장착</button>
+          <button class="btn secondary" onclick="composeBlock('COM-CML-FUP')">📎 COM-CML-FUP 다중 첨부파일 업로드 블록 장착</button>
+          <button class="btn secondary" onclick="composeBlock('COM-COP-APV')">✅ COM-COP-APV 행정결재 상태머신·감사추적 블록 장착</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const DOMAIN_NAME = "PolicyFundApply";
+    let fields = [{"name":"reqId","javaType":"String","jsonType":"string","label":"신청번호"},{"name":"applicantNm","javaType":"String","jsonType":"string","label":"신청자(대표자)명"},{"name":"bizRegNo","javaType":"String","jsonType":"string","label":"사업자/식별번호"},{"name":"title","javaType":"String","jsonType":"string","label":"신청제목"},{"name":"applyAmount","javaType":"int","jsonType":"number","label":"신청금액(원)"},{"name":"regionCd","javaType":"String","jsonType":"string","label":"관할지역","isCodeField":true,"codeGroup":"COM003"},{"name":"statusCd","javaType":"String","jsonType":"string","label":"처리상태","isCodeField":true,"codeGroup":"COM001"}];
+    let inspectMode = false;
+    const statusColorMap = {
+      DRAFT: '#64748b',
+      SUBMITTED: '#0284c7',
+      IN_REVIEW: '#d97706',
+      APPROVED: '#059669',
+      REJECTED: '#dc2626'
+    };
+
+    function logSql(msg) {
+      const el = document.getElementById('sqlConsole');
+      el.innerText = msg + '\n\n' + el.innerText;
+    }
+
+    function toggleInspectMode() {
+      inspectMode = !inspectMode;
+      const btn = document.getElementById('inspectBtn');
+      btn.classList.toggle('inspect-active', inspectMode);
+      btn.innerText = inspectMode ? '🎯 컬럼 헤더를 클릭하세요 (선택 모드 ON)' : '🎯 Click-to-Vibe 컬럼 선택 모드';
+      renderTableHeaders();
+    }
+
+    function selectColumnForVibe(fieldName, label) {
+      document.getElementById('vibeTargetField').value = fieldName;
+      logSql('🎯 [Click-to-Vibe 선택됨] 필드: ' + fieldName + ' (' + label + ') -> 우측 패널에서 6계층 동시 수정을 실행하세요.');
+    }
+
+    function renderTableHeaders() {
+      const tr = document.getElementById('tableHeaderRow');
+      tr.innerHTML = fields.map(f => `
+        <th class="${inspectMode ? 'inspectable' : ''}" onclick="selectColumnForVibe('${f.name}', '${f.label}')" title="클릭하여 Click-to-Vibe 대상으로 지정">
+          ${f.label} <span style="font-size:10px;color:#64748b;">(${f.name})</span>
+          ${f.computedExpr ? '<span style="color:#7c3aed;font-size:10px;">⚡자동계산</span>' : ''}
+        </th>
+      `).join('') + '<th>행정결재 액션 (COM-COP-APV)</th>';
+    }
+
+    function renderFormInputs() {
+      const container = document.getElementById('dynamicFormFields');
+      container.innerHTML = fields.filter(f => !f.computedExpr).map(f => {
+        if (f.name === 'statusCd') {
+          return `<div class="form-group"><label>${f.label}</label><select id="form_${f.name}"><option value="SUBMITTED">접수완료 (SUBMITTED)</option><option value="IN_REVIEW">심사중 (IN_REVIEW)</option><option value="APPROVED">승인완료 (APPROVED)</option></select></div>`;
+        }
+        return `<div class="form-group"><label>${f.label}</label><input id="form_${f.name}" type="${f.jsonType === 'number' ? 'number' : 'text'}" placeholder="${f.label}" /></div>`;
+      }).join('');
+    }
+
+    async function executeMyBatisSelect() {
+      const searchKeyword = document.getElementById('searchKeywordInput').value.trim();
+      const statusCd = document.getElementById('searchStatusFilter').value;
+      const res = await fetch('/api/v1/vibe/mybatis/execute', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          domainName: DOMAIN_NAME,
+          statementId: 'select' + DOMAIN_NAME + 'List',
+          params: { searchKeyword: searchKeyword || undefined, statusCd: statusCd || undefined }
+        })
+      });
+      const out = await res.json();
+      if (out.telemetry) {
+        logSql(`[${out.telemetry.timestamp}] [${out.telemetry.elapsedMs}ms] ${out.telemetry.namespace}.${out.telemetry.statementId}\nSQL: ${out.telemetry.preparedSql}\nParams: ${JSON.stringify(out.telemetry.boundValues)} -> Rows: ${out.telemetry.rowCount}`);
+      }
+      renderRows(out.data || []);
+    }
+
+    function renderRows(rows) {
+      document.getElementById('kpiTotal').innerText = rows.length + '건';
+      document.getElementById('kpiApproved').innerText = rows.filter(r => r.statusCd === 'APPROVED').length + '건';
+      document.getElementById('kpiReview').innerText = rows.filter(r => r.statusCd === 'IN_REVIEW').length + '건';
+      const totalAmt = rows.reduce((acc, r) => acc + (Number(r.applyAmount) || 0), 0);
+      document.getElementById('kpiSum').innerText = totalAmt.toLocaleString() + '원';
+
+      const tbody = document.getElementById('tableBodyRows');
+      tbody.innerHTML = rows.map(r => {
+        const cells = fields.map(f => {
+          const val = r[f.name];
+          if (f.name === 'statusCd') {
+            const bg = statusColorMap[val] || '#0284c7';
+            return `<td><span class="status-pill" style="background:${bg};">${val || 'SUBMITTED'}</span></td>`;
+          }
+          if (f.jsonType === 'number' && typeof val === 'number') {
+            return `<td style="font-weight:600;">${val.toLocaleString()}원</td>`;
+          }
+          return `<td>${val !== undefined && val !== null ? val : '-'}</td>`;
+        }).join('');
+        return `<tr>${cells}<td>
+          <div style="display:flex;gap:4px;">
+            <button class="btn success" style="padding:4px 8px;font-size:11px;" onclick="changeWorkflow('${r.id}', 'APPROVED')">승인</button>
+            <button class="btn warning" style="padding:4px 8px;font-size:11px;" onclick="changeWorkflow('${r.id}', 'IN_REVIEW')">심사</button>
+            <button class="btn danger" style="padding:4px 8px;font-size:11px;" onclick="changeWorkflow('${r.id}', 'REJECTED')">반려</button>
+          </div>
+        </td></tr>`;
+      }).join('');
+    }
+
+    async function createNewRecord() {
+      const payload = {};
+      for (const f of fields) {
+        if (f.computedExpr) continue;
+        const el = document.getElementById('form_' + f.name);
+        if (el && el.value) {
+          payload[f.name] = f.jsonType === 'number' ? Number(el.value) : el.value;
+        }
+      }
+      const res = await fetch('/api/v1/vibe/mybatis/execute', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          domainName: DOMAIN_NAME,
+          statementId: 'insert' + DOMAIN_NAME,
+          params: payload
+        })
+      });
+      const out = await res.json();
+      if (out.telemetry) {
+        logSql('[MyBatis INSERT 완료] ' + out.telemetry.preparedSql);
+      }
+      await executeMyBatisSelect();
+    }
+
+    async function changeWorkflow(recordId, nextStatus) {
+      const res = await fetch('/api/v1/vibe/workflow-transition', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ domainName: DOMAIN_NAME, recordId, nextStatus })
+      });
+      const out = await res.json();
+      logSql('✔ [COM-COP-APV 행정결재 상태전이] ID=' + recordId + ' -> ' + nextStatus + ' (' + (out.auditEntry ? out.auditEntry.timestamp : '') + ')');
+      await executeMyBatisSelect();
+    }
+
+    async function applyClickToVibe() {
+      const targetField = document.getElementById('vibeTargetField').value.trim();
+      const mutationPrompt = document.getElementById('vibeMutationPrompt').value.trim();
+      logSql('⚡ [Click-to-Vibe 6계층 동시 수정 실행 중...] 대상=' + targetField);
+      const res = await fetch('/api/v1/vibe/click-to-vibe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ domainName: DOMAIN_NAME, targetField, mutationPrompt })
+      });
+      const out = await res.json();
+      if (out.status === 'SUCCESS') {
+        location.reload();
+      }
+    }
+
+    async function composeBlock(blockCode) {
+      const res = await fetch('/api/v1/vibe/compose-block', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ domainName: DOMAIN_NAME, blockCode })
+      });
+      const out = await res.json();
+      logSql('🧩 [공통컴포넌트 장착 완료] ' + out.block.code + ' - ' + out.block.name + '\n패키지: ' + out.block.egovPackages.join(', '));
+    }
+
+    renderTableHeaders();
+    renderFormInputs();
+    executeMyBatisSelect();
+  </script>
+</body>
+</html>

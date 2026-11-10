@@ -1,0 +1,29 @@
+version: "3.9"
+services:
+  discovery-service:
+    image: steeltoeoss/eureka-server:latest
+    container_name: egov-discovery-eureka
+    ports:
+      - "8761:8761"
+
+  policyfundapply-service:
+    build: .
+    container_name: egov-policyfundapply-service
+    ports:
+      - "8081:8081"
+    environment:
+      - EUREKA_URI=http://discovery-service:8761/eureka
+      - DB_URL=jdbc:postgresql://postgres-policyfundapply:5432/egov_policyfundapply_db
+    depends_on:
+      - discovery-service
+      - postgres-policyfundapply
+
+  postgres-policyfundapply:
+    image: postgres:15-alpine
+    container_name: egov-postgres-policyfundapply
+    environment:
+      - POSTGRES_DB=egov_policyfundapply_db
+      - POSTGRES_USER=egov
+      - POSTGRES_PASSWORD=egov1234
+    ports:
+      - "5432:5432"

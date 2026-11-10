@@ -1,0 +1,67 @@
+{
+  "$schema": "https://base44.com/schemas/entity-v1.json",
+  "name": "PolicyFundApply",
+  "title": "PolicyFundApply 전자정부 서비스",
+  "description": "PolicyFundApply 전자정부 서비스 (Base44 Declarative Entity Schema with RLS)",
+  "tableName": "TB_POLICY_FUND_APPLY",
+  "type": "object",
+  "properties": {
+    "reqId": {
+      "type": "string",
+      "description": "신청번호",
+      "validation": null,
+      "computedExpr": null,
+      "codeGroup": null
+    },
+    "applicantNm": {
+      "type": "string",
+      "description": "신청자(대표자)명",
+      "validation": null,
+      "computedExpr": null,
+      "codeGroup": null
+    },
+    "bizRegNo": {
+      "type": "string",
+      "description": "사업자/식별번호",
+      "validation": null,
+      "computedExpr": null,
+      "codeGroup": null
+    },
+    "title": {
+      "type": "string",
+      "description": "신청제목",
+      "validation": null,
+      "computedExpr": null,
+      "codeGroup": null
+    },
+    "applyAmount": {
+      "type": "number",
+      "description": "신청금액(원)",
+      "validation": null,
+      "computedExpr": null,
+      "codeGroup": null
+    },
+    "regionCd": {
+      "type": "string",
+      "description": "관할지역",
+      "validation": null,
+      "computedExpr": null,
+      "codeGroup": "COM003"
+    },
+    "statusCd": {
+      "type": "string",
+      "description": "처리상태",
+      "validation": null,
+      "computedExpr": null,
+      "codeGroup": "COM001"
+    }
+  },
+  "required": [],
+  "rls": {
+    "read": "public",
+    "create": "authenticated",
+    "update": "$user.id == created_by || $user.role == \"ADMIN\"",
+    "delete": "$user.role == \"ADMIN\" || $user.id == created_by"
+  },
+  "updatedAt": "2026-11-09T23:30:00.401Z"
+}

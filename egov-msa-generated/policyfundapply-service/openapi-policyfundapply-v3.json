@@ -1,0 +1,44 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "PolicyFundApply 전자정부 서비스 (policyfundapply-service) Cloud MSA API",
+    "version": "1.0.0",
+    "description": "전자정부 클라우드 네이티브 표준프레임워크 4.2 기반 PolicyFundApply 전자정부 서비스 마이크로서비스 OpenAPI 3.0 명세"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8000/msa/policyfundapply",
+      "description": "Spring Cloud Gateway 엔드포인트"
+    },
+    {
+      "url": "http://localhost:8081",
+      "description": "마이크로서비스 직접 호출"
+    }
+  ],
+  "paths": {
+    "/api/v1/policyfundapplys": {
+      "get": {
+        "summary": "PolicyFundApply 전자정부 서비스 페이징 목록 조회",
+        "operationId": "selectPolicyFundApplyList"
+      },
+      "post": {
+        "summary": "PolicyFundApply 전자정부 서비스 신규 등록 (Kafka Saga 발행)",
+        "operationId": "insertPolicyFundApply"
+      }
+    },
+    "/api/v1/policyfundapplys/{id}": {
+      "get": {
+        "summary": "PolicyFundApply 전자정부 서비스 상세 조회",
+        "operationId": "selectPolicyFundApply"
+      },
+      "put": {
+        "summary": "PolicyFundApply 전자정부 서비스 수정",
+        "operationId": "updatePolicyFundApply"
+      },
+      "delete": {
+        "summary": "PolicyFundApply 전자정부 서비스 삭제",
+        "operationId": "deletePolicyFundApply"
+      }
+    }
+  }
+}

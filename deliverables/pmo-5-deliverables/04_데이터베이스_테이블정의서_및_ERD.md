@@ -1,6 +1,6 @@
 # [PMO 산출물 04] 데이터베이스 테이블 정의서 및 논리/물리 ERD · 표준 코드 명세서 (TDD & ERD)
 
-| 문서관리번호 | PMO-DELIV-2026-04 | 버전 | v2.0 (최종 검수본) | 작성일 | 2026-11-09 |
+| 문서관리번호 | PMO-DELIV-2026-04 | 버전 | v2.0 (최종 검수본) | 작성일 | 2026-11-10 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **사업명** | 차세대 전자정부 표준프레임워크(eGovFrame 4.2) 기반 지능형 클라우드 MSA & 바이브코딩(eGov-Vibe) 플랫폼 구축 사업 | **설계 테이블 수** | **총 3개 테이블 (공통코드·감사이력 포함)** | **데이터 보안** | **MyBatis `#{}` & Base44 RLS 적용** |
 
@@ -71,28 +71,6 @@ erDiagram
 | 10 | `UPDATED_DATE` | `updated_date` | `VARCHAR(40)` | - | NOT NULL | SYSDATE | 최종 수정일시 (ISO-8601) |
 | 11 | `CREATED_BY` | `created_by` | `VARCHAR(100)` | - | NOT NULL | 세션 사용자ID | 최초 등록자 ID (RLS 소유자 검증용) |
 
----
-
-### 2.2 테이블 정의서: `TB_WORKSPACE_APP` (맞춤형업무서비스)
-
-- **엔티티명**: `WorkspaceApp` (`entities/WorkspaceApp.json`)
-- **Row-Level Security (RLS) 정책**:
-  - 조회(`read`): `public`
-  - 생성(`create`): `authenticated`
-  - 수정(`update`): `$user.id == created_by || $user.role == "ADMIN"`
-  - 삭제(`delete`): `$user.role == "ADMIN" || $user.id == created_by`
-
-| 순번 | 물리 컬럼명 (Column) | 논리/VO 필드명 | 데이터 타입 | PK/FK | NULL 허용 | 기본값 | 한글 설명 및 제약조건 |
-| :---: | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
-| 1 | `ID` | `id` | `VARCHAR(64)` | PK | NOT NULL | UUID 자동생성 | 고유 식별자 |
-| 2 | `ITEM_ID` | `itemId` | `VARCHAR(255)` | - | NULL | - | 항목ID  |
-| 3 | `ITEM_NAME` | `itemName` | `VARCHAR(255)` | - | NULL | - | 항목명  |
-| 4 | `QUANTITY` | `quantity` | `NUMERIC(15, 2)` | - | NULL | - | 수량  |
-| 5 | `STATUS_CD` | `statusCd` | `VARCHAR(255)` | - | NULL | - | 상태코드  |
-| 6 | `CREATED_DATE` | `created_date` | `VARCHAR(40)` | - | NOT NULL | SYSDATE | 최초 등록일시 (ISO-8601) |
-| 7 | `UPDATED_DATE` | `updated_date` | `VARCHAR(40)` | - | NOT NULL | SYSDATE | 최종 수정일시 (ISO-8601) |
-| 8 | `CREATED_BY` | `created_by` | `VARCHAR(100)` | - | NOT NULL | 세션 사용자ID | 최초 등록자 ID (RLS 소유자 검증용) |
-
 
 ---
 
@@ -114,7 +92,7 @@ erDiagram
 
 ```sql
 -- Base44 <-> eGovFrame 4.x Synchronized DDL Schema
--- Generated at 2026-11-09T23:12:42.982Z
+-- Generated at 2026-11-10T05:26:16.850Z
 
 CREATE TABLE IF NOT EXISTS TB_POLICY_FUND_APPLY (
     ID VARCHAR(64) PRIMARY KEY,
@@ -124,17 +102,6 @@ CREATE TABLE IF NOT EXISTS TB_POLICY_FUND_APPLY (
     TITLE VARCHAR(255),
     APPLY_AMOUNT NUMERIC(15, 2),
     REGION_CD VARCHAR(255),
-    STATUS_CD VARCHAR(255),
-    CREATED_DATE VARCHAR(40),
-    UPDATED_DATE VARCHAR(40),
-    CREATED_BY VARCHAR(100)
-);
-
-CREATE TABLE IF NOT EXISTS TB_WORKSPACE_APP (
-    ID VARCHAR(64) PRIMARY KEY,
-    ITEM_ID VARCHAR(255),
-    ITEM_NAME VARCHAR(255),
-    QUANTITY NUMERIC(15, 2),
     STATUS_CD VARCHAR(255),
     CREATED_DATE VARCHAR(40),
     UPDATED_DATE VARCHAR(40),

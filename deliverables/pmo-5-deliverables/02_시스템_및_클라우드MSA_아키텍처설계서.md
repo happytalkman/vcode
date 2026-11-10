@@ -1,6 +1,6 @@
 # [PMO 산출물 02] 시스템 및 클라우드 네이티브 MSA · 온톨로지 아키텍처 설계서 (SAD)
 
-| 문서관리번호 | PMO-DELIV-2026-02 | 버전 | v2.0 (최종 검수본) | 작성일 | 2026-11-09 |
+| 문서관리번호 | PMO-DELIV-2026-02 | 버전 | v2.0 (최종 검수본) | 작성일 | 2026-11-10 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **사업명** | 차세대 전자정부 표준프레임워크(eGovFrame 4.2) 기반 지능형 클라우드 MSA & 바이브코딩(eGov-Vibe) 플랫폼 구축 사업 | **아키텍처 등급** | **Grade A+ (100/100점)** | **보안 적합도** | **MOIS Grade A (우수 - 전자정부 표준 및 행안부 보안 적합) (100점)** |
 
@@ -70,7 +70,7 @@ flowchart TD
 | **Tier 1. 프레젠테이션 / API 진입점** | 🟠 **Dynamic Layer** | `@RestController`, OpenAPI 3.0, KRDS 웹앱, SSE 스트림 | 컨트롤러 **15개** / 엔드포인트 **6개** | `EgovCalculatorApiController`, `selectCalculatorList()`, `GET /api/v1/calculators` |
 | **Tier 2. 비즈니스 서비스 계층** | 🟢 **Kinetic Layer** | `EgovAbstractServiceImpl` 상속 의무화, 트랜잭션 경계, 행정결재 상태머신 | Service **9개** / Impl **9개** | `EgovCalculatorMsaServiceImpl`, `EgovAbstractServiceImpl`, `insertCalculator()` |
 | **Tier 3. 데이터 접근( 영속성 ) 계층** | 🟢 **Kinetic** ↔ 🟣 **Semantic** | `@Mapper` 인터페이스, MyBatis XML(`#{}` 바인딩 필수, `${}` 금지) | Mapper **7개** / SQL 구문 **6개** | `CalculatorMsaMapper`, `insertCalculator()`, `updateCalculator()` |
-| **Tier 4. 도메인 모델 & 엔티티 스키마** | 🟣 **Semantic Layer** | Java `VO/DTO`, Base44 `entities/*.json`, 물리 DB 테이블(`TB_*`, `COMTN_*`) | VO/DTO **21개** / 테이블 **1개** / Base44 엔티티 **2개** | `CalculatorDto`, `getExpression()`, `setExpression()` |
+| **Tier 4. 도메인 모델 & 엔티티 스키마** | 🟣 **Semantic Layer** | Java `VO/DTO`, Base44 `entities/*.json`, 물리 DB 테이블(`TB_*`, `COMTN_*`) | VO/DTO **21개** / 테이블 **1개** / Base44 엔티티 **1개** | `CalculatorDto`, `getExpression()`, `setExpression()` |
 | **Tier 5. 클라우드 네이티브 인프라** | 🟠 **Dynamic Layer** | Spring Cloud Gateway, Eureka, OpenFeign, Resilience4j, Kafka, K-PaaS Helm | 온톨로지 노드 총 **74개** / SPO 트리플 **92개** | `EgovApiGatewayApplication`, `EgovEurekaServerApplication` |
 
 ---
