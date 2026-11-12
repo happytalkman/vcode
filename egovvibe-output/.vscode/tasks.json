@@ -1,0 +1,17 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "eGovVibe: 서비스 시작",
+      "type": "shell",
+      "command": "powershell -ExecutionPolicy Bypass -File ${workspaceFolder}\\run\\start.ps1",
+      "problemMatcher": []
+    },
+    {
+      "label": "eGovVibe: 서비스 중지",
+      "type": "shell",
+      "command": "Get-NetTCPConnection -State Listen -LocalPort 8761,8888,9000,9100,9101,8080 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force }",
+      "problemMatcher": []
+    }
+  ]
+}
