@@ -1,0 +1,31 @@
+server:
+  port: 9100
+
+spring:
+  application:
+    name: egov-notice
+  datasource:
+    url: jdbc:mysql://localhost:3306/egovvibe?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Seoul
+    username: egov
+    password: egov01
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  config:
+    import: "optional:configserver:http://localhost:8888"
+
+mybatis:
+  mapper-locations: classpath*:mapper/**/*.xml
+  type-aliases-package: egovvibe.notice.vo
+  configuration:
+    map-underscore-to-camel-case: true
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+  instance:
+    prefer-ip-address: true
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

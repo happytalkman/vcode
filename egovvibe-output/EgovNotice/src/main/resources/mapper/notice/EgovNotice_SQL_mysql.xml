@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="egovvibe.notice.mapper.EgovNoticeMapper">
+
+    <resultMap id="EgovNoticeMap" type="egovvibe.notice.vo.EgovNoticeVO">
+        <id property="id" column="id" />
+        <result property="title" column="title" />
+        <result property="content" column="content" />
+        <result property="writer" column="writer" />
+        <result property="hitCnt" column="hit_cnt" />
+        <result property="category" column="category" />
+        <result property="status" column="status" />
+        <result property="approverId" column="approver_id" />
+        <result property="rejectReason" column="reject_reason" />
+        <result property="regUserId" column="reg_user_id" />
+        <result property="regDt" column="reg_dt" />
+        <result property="updtUserId" column="updt_user_id" />
+        <result property="updtDt" column="updt_dt" />
+    </resultMap>
+
+    <select id="selectNoticeList" parameterType="egovvibe.notice.vo.EgovNoticeSearchVO" resultMap="EgovNoticeMap">
+        SELECT id, title, content, writer, hit_cnt, category, status, approver_id, reject_reason, reg_user_id, reg_dt, updt_user_id, updt_dt
+        FROM egov_notice
+        <where>
+            <choose>
+        <when test='searchCondition == "title" and searchKeyword != null and searchKeyword != ""'>
+            AND title LIKE CONCAT('%', #{searchKeyword}, '%')
+        </when>
+        <when test='searchCondition == "writer" and searchKeyword != null and searchKeyword != ""'>
+            AND writer LIKE CONCAT('%', #{searchKeyword}, '%')
+        </when>
+        <when test='searchCondition == "category" and searchKeyword != null and searchKeyword != ""'>
+            AND category LIKE CONCAT('%', #{searchKeyword}, '%')
+        </when>
+                <otherwise>
+                    AND 1 = 1
+                </otherwise>
+            </choose>
+        </where>
+        ORDER BY id DESC
+        <if test="recordCountPerPage &gt; 0">
+            LIMIT #{firstIndex}, #{recordCountPerPage}
+        </if>
+    </select>
+
+    <select id="selectNoticeListTotalCount" parameterType="egovvibe.notice.vo.EgovNoticeSearchVO" resultType="int">
+        SELECT COUNT(*)
+        FROM egov_notice
+        <where>
+            <choose>
+        <when test='searchCondition == "title" and searchKeyword != null and searchKeyword != ""'>
+            AND title LIKE CONCAT('%', #{searchKeyword}, '%')
+        </when>
+        <when test='searchCondition == "writer" and searchKeyword != null and searchKeyword != ""'>
+            AND writer LIKE CONCAT('%', #{searchKeyword}, '%')
+        </when>
+        <when test='searchCondition == "category" and searchKeyword != null and searchKeyword != ""'>
+            AND category LIKE CONCAT('%', #{searchKeyword}, '%')
+        </when>
+                <otherwise>
+                    AND 1 = 1
+                </otherwise>
+            </choose>
+        </where>
+    </select>
+
+    <select id="selectNotice" parameterType="Long" resultMap="EgovNoticeMap">
+        SELECT id, title, content, writer, hit_cnt, category, status, approver_id, reject_reason, reg_user_id, reg_dt, updt_user_id, updt_dt
+        FROM egov_notice
+        WHERE id = #{id}
+    </select>
+
+    <insert id="insertNotice" parameterType="egovvibe.notice.vo.EgovNoticeVO">
+        INSERT INTO egov_notice (
+            title, content, writer, hit_cnt, category, status, approver_id, reject_reason, reg_user_id, reg_dt
+        ) VALUES (
+            #{title}, #{content}, #{writer}, #{hitCnt}, #{category}, #{status}, #{approverId}, #{rejectReason}, #{regUserId}, NOW()
+        )
+    </insert>
+
+    <update id="updateNoticeHitCnt" parameterType="Long">
+        UPDATE egov_notice
+        SET hit_cnt = IFNULL(hit_cnt, 0) + 1
+        WHERE id = #{id}
+    </update>
+
+    <update id="updateNotice" parameterType="egovvibe.notice.vo.EgovNoticeVO">
+        UPDATE egov_notice
+        SET title = #{title},
+            content = #{content},
+            writer = #{writer},
+            hit_cnt = #{hitCnt},
+            category = #{category},
+            approver_id = #{approverId},
+            reject_reason = #{rejectReason},
+            updt_user_id = #{updtUserId},
+            updt_dt = NOW()
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteNotice" parameterType="Long">
+        DELETE FROM egov_notice WHERE id = #{id}
+    </delete>
+
+    <update id="updateNoticeApproval" parameterType="egovvibe.notice.vo.EgovNoticeVO">
+        UPDATE egov_notice
+        SET status = #{status},
+            approver_id = #{approverId},
+            reject_reason = #{rejectReason}
+        WHERE id = #{id}
+    </update>
+    <select id="selectNoticeStats" resultType="map">
+        SELECT status AS statKey, COUNT(*) AS cnt
+        FROM egov_notice
+        GROUP BY status
+        ORDER BY status
+    </select>
+</mapper>

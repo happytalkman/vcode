@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway-server
+  namespace: egovvibe
+  labels:
+    app: gateway-server
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: gateway-server
+  template:
+    metadata:
+      labels:
+        app: gateway-server
+    spec:
+      containers:
+        - name: gateway-server
+          image: ghcr.io/egovvibe/gatewayserver:latest
+          ports:
+            - containerPort: 9000
+          envFrom:
+            - configMapRef:
+                name: egovvibe-config
+            - secretRef:
+                name: egovvibe-secret
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 9000
+            initialDelaySeconds: 30

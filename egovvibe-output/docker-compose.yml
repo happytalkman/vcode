@@ -1,0 +1,69 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: egovvibe-mysql
+    environment:
+      MYSQL_DATABASE: egovvibe
+      MYSQL_USER: egov
+      MYSQL_PASSWORD: egov01
+      MYSQL_ROOT_PASSWORD: root01
+    ports:
+      - "3306:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  eureka:
+    image: ghcr.io/egovvibe/eurekaserver:latest
+    container_name: eureka-server
+    ports:
+      - "8761:8761"
+  config:
+    image: ghcr.io/egovvibe/configserver:latest
+    container_name: config-server
+    environment:
+      EUREKA_URL: http://eureka:8761/eureka/
+    depends_on:
+      - eureka
+    ports:
+      - "8888:8888"
+  gateway:
+    image: ghcr.io/egovvibe/gatewayserver:latest
+    container_name: gateway-server
+    environment:
+      SPRING_PROFILES_ACTIVE: cloud
+      EUREKA_URL: http://eureka:8761/eureka/
+    depends_on:
+      - eureka
+      - config
+    ports:
+      - "9000:9000"
+  egov-notice:
+    image: ghcr.io/egovvibe/egovnotice:latest
+    container_name: egov-notice
+    environment:
+      SPRING_PROFILES_ACTIVE: cloud
+      EUREKA_URL: http://eureka:8761/eureka/
+      DB_URL: jdbc:mysql://mysql:3306/egovvibe?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Seoul
+      DB_USER: egov
+      DB_PASS: egov01
+    depends_on:
+      - mysql
+      - eureka
+    ports:
+      - "9100:9100"
+  egov-complaint:
+    image: ghcr.io/egovvibe/egovcomplaint:latest
+    container_name: egov-complaint
+    environment:
+      SPRING_PROFILES_ACTIVE: cloud
+      EUREKA_URL: http://eureka:8761/eureka/
+      DB_URL: jdbc:mysql://mysql:3306/egovvibe?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Seoul
+      DB_USER: egov
+      DB_PASS: egov01
+    depends_on:
+      - mysql
+      - eureka
+    ports:
+      - "9101:9101"

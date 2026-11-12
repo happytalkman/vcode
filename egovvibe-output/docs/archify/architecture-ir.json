@@ -1,0 +1,253 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "민원 접수 및 처리 시스템과 공지사항. 승인/반려 워크플로 포함, 통계 포함 — eGovFrame MSA 아키텍처",
+    "output": "architecture.html",
+    "quality_profile": "eGovVibe",
+    "visual_preset": "egov-msa",
+    "locale": "ko",
+    "views": [
+      "overview"
+    ]
+  },
+  "components": [
+    {
+      "id": "user",
+      "type": "external",
+      "label": "사용자(브라우저)",
+      "sublabel": "HTTP 요청",
+      "pos": [
+        60,
+        80
+      ],
+      "size": [
+        170,
+        70
+      ]
+    },
+    {
+      "id": "gateway",
+      "type": "backend",
+      "label": "GatewayServer",
+      "sublabel": "Spring Cloud Gateway :9000",
+      "pos": [
+        320,
+        80
+      ],
+      "size": [
+        200,
+        70
+      ]
+    },
+    {
+      "id": "svc-notice",
+      "type": "backend",
+      "label": "EgovNotice",
+      "sublabel": "egov-notice :9100",
+      "pos": [
+        600,
+        40
+      ],
+      "size": [
+        210,
+        70
+      ]
+    },
+    {
+      "id": "svc-complaint",
+      "type": "backend",
+      "label": "EgovComplaint",
+      "sublabel": "egov-complaint :9101",
+      "pos": [
+        600,
+        140
+      ],
+      "size": [
+        210,
+        70
+      ]
+    },
+    {
+      "id": "eureka",
+      "type": "cloud",
+      "label": "EurekaServer",
+      "sublabel": "서비스 디스커버리 :8761",
+      "pos": [
+        320,
+        260
+      ],
+      "size": [
+        200,
+        70
+      ]
+    },
+    {
+      "id": "config",
+      "type": "cloud",
+      "label": "ConfigServer",
+      "sublabel": "Spring Cloud Config :8888",
+      "pos": [
+        320,
+        370
+      ],
+      "size": [
+        200,
+        70
+      ]
+    },
+    {
+      "id": "mysql",
+      "type": "database",
+      "label": "MySQL",
+      "sublabel": "DDL per 서비스 (PK auto)",
+      "pos": [
+        880,
+        260
+      ],
+      "size": [
+        180,
+        70
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "conn-1",
+      "from": "user",
+      "to": "gateway",
+      "label": "HTTP /{key}/**",
+      "variant": "default"
+    },
+    {
+      "id": "conn-2",
+      "from": "gateway",
+      "to": "svc-notice",
+      "label": "lb://egov-notice",
+      "variant": "emphasis"
+    },
+    {
+      "id": "conn-3",
+      "from": "gateway",
+      "to": "svc-complaint",
+      "label": "lb://egov-complaint",
+      "variant": "emphasis"
+    },
+    {
+      "id": "conn-4",
+      "from": "svc-notice",
+      "to": "mysql",
+      "label": "MyBatis #{}",
+      "variant": "default"
+    },
+    {
+      "id": "conn-5",
+      "from": "svc-complaint",
+      "to": "mysql",
+      "label": "MyBatis #{}",
+      "variant": "default"
+    },
+    {
+      "id": "conn-6",
+      "from": "svc-notice",
+      "to": "eureka",
+      "label": "등록/조회",
+      "variant": "dashed"
+    },
+    {
+      "id": "conn-7",
+      "from": "svc-complaint",
+      "to": "eureka",
+      "label": "등록/조회",
+      "variant": "dashed"
+    },
+    {
+      "id": "conn-8",
+      "from": "gateway",
+      "to": "eureka",
+      "label": "lb 조회",
+      "variant": "dashed"
+    },
+    {
+      "id": "conn-9",
+      "from": "svc-notice",
+      "to": "config",
+      "label": "설정조회",
+      "variant": "dashed"
+    },
+    {
+      "id": "conn-10",
+      "from": "svc-complaint",
+      "to": "config",
+      "label": "설정조회",
+      "variant": "dashed"
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "eGovFrame MSA Runtime (Jakarta)",
+      "wraps": [
+        "gateway",
+        "svc-notice",
+        "svc-complaint",
+        "eureka",
+        "config",
+        "mysql"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "DMZ",
+      "wraps": [
+        "user",
+        "gateway"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "DB Zone",
+      "wraps": [
+        "mysql"
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "확정 기준",
+      "items": [
+        "Java 17 / Boot 3.5.6 / Cloud 2025.0.0",
+        "Jakarta EE 9+ (javax.* 금지)",
+        "구동 순서 Eureka → Config → Gateway → 업무서비스"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "영속화",
+      "items": [
+        "모드: mybatis (설정 전환)",
+        "MyBatis: eGov @Mapper + #{} 전용 + choose 화이트리스트",
+        "JPA: Entity + Repository + Specification"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "승인 워크플로",
+      "items": [
+        "상태 REQUESTED/APPROVED/REJECTED",
+        "승인자·반려사유 기록",
+        "POST /{key}/approve|reject"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "한계(미포함)",
+      "items": [
+        "인증/권한 필터(JWT, Spring Security)",
+        "Saga/보상 트랜잭션",
+        "버전 자동 대조(포털 수동 대조 필요)"
+      ]
+    }
+  ]
+}

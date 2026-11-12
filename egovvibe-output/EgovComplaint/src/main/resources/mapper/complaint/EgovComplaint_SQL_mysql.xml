@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="egovvibe.complaint.mapper.EgovComplaintMapper">
+
+    <resultMap id="EgovComplaintMap" type="egovvibe.complaint.vo.EgovComplaintVO">
+        <id property="id" column="id" />
+        <result property="title" column="title" />
+        <result property="content" column="content" />
+        <result property="applicantId" column="applicant_id" />
+        <result property="telno" column="telno" />
+        <result property="deptCd" column="dept_cd" />
+        <result property="status" column="status" />
+        <result property="purpose" column="purpose" />
+        <result property="approverId" column="approver_id" />
+        <result property="rejectReason" column="reject_reason" />
+        <result property="regUserId" column="reg_user_id" />
+        <result property="regDt" column="reg_dt" />
+        <result property="updtUserId" column="updt_user_id" />
+        <result property="updtDt" column="updt_dt" />
+    </resultMap>
+
+    <select id="selectComplaintList" parameterType="egovvibe.complaint.vo.EgovComplaintSearchVO" resultMap="EgovComplaintMap">
+        SELECT id, title, content, applicant_id, telno, dept_cd, status, purpose, approver_id, reject_reason, reg_user_id, reg_dt, updt_user_id, updt_dt
+        FROM egov_complaint
+        <where>
+            <choose>
+        <when test='searchCondition == "title" and searchKeyword != null and searchKeyword != ""'>
+            AND title LIKE CONCAT('%', #{searchKeyword}, '%')
+        </when>
+                <otherwise>
+                    AND 1 = 1
+                </otherwise>
+            </choose>
+        </where>
+        ORDER BY id DESC
+        <if test="recordCountPerPage &gt; 0">
+            LIMIT #{firstIndex}, #{recordCountPerPage}
+        </if>
+    </select>
+
+    <select id="selectComplaintListTotalCount" parameterType="egovvibe.complaint.vo.EgovComplaintSearchVO" resultType="int">
+        SELECT COUNT(*)
+        FROM egov_complaint
+        <where>
+            <choose>
+        <when test='searchCondition == "title" and searchKeyword != null and searchKeyword != ""'>
+            AND title LIKE CONCAT('%', #{searchKeyword}, '%')
+        </when>
+                <otherwise>
+                    AND 1 = 1
+                </otherwise>
+            </choose>
+        </where>
+    </select>
+
+    <select id="selectComplaint" parameterType="Long" resultMap="EgovComplaintMap">
+        SELECT id, title, content, applicant_id, telno, dept_cd, status, purpose, approver_id, reject_reason, reg_user_id, reg_dt, updt_user_id, updt_dt
+        FROM egov_complaint
+        WHERE id = #{id}
+    </select>
+
+    <insert id="insertComplaint" parameterType="egovvibe.complaint.vo.EgovComplaintVO">
+        INSERT INTO egov_complaint (
+            title, content, applicant_id, telno, dept_cd, status, purpose, approver_id, reject_reason, reg_user_id, reg_dt
+        ) VALUES (
+            #{title}, #{content}, #{applicantId}, #{telno}, #{deptCd}, #{status}, #{purpose}, #{approverId}, #{rejectReason}, #{regUserId}, NOW()
+        )
+    </insert>
+
+    <update id="updateComplaint" parameterType="egovvibe.complaint.vo.EgovComplaintVO">
+        UPDATE egov_complaint
+        SET title = #{title},
+            content = #{content},
+            applicant_id = #{applicantId},
+            telno = #{telno},
+            dept_cd = #{deptCd},
+            purpose = #{purpose},
+            approver_id = #{approverId},
+            reject_reason = #{rejectReason},
+            updt_user_id = #{updtUserId},
+            updt_dt = NOW()
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteComplaint" parameterType="Long">
+        DELETE FROM egov_complaint WHERE id = #{id}
+    </delete>
+
+    <update id="updateComplaintApproval" parameterType="egovvibe.complaint.vo.EgovComplaintVO">
+        UPDATE egov_complaint
+        SET status = #{status},
+            approver_id = #{approverId},
+            reject_reason = #{rejectReason}
+        WHERE id = #{id}
+    </update>
+    <select id="selectComplaintStats" resultType="map">
+        SELECT status AS statKey, COUNT(*) AS cnt
+        FROM egov_complaint
+        GROUP BY status
+        ORDER BY status
+    </select>
+</mapper>
