@@ -734,9 +734,12 @@ class HyperAgentCore {
             }
 
             case 'egov_scaffold_crud': {
+                if (!String(args.domain_name || '').trim() || !String(args.korean_title || '').trim()) {
+                    return 'CRUD 생성을 위해 domain_name과 korean_title이 필요합니다. 사용자의 자연어 요청에서 값을 확인하거나 추가로 질문하세요.';
+                }
                 const res = this.egovEngine.scaffoldCrud({
-                    domainName: args.domain_name || 'Sample',
-                    koreanTitle: args.korean_title || '샘플관리',
+                    domainName: args.domain_name,
+                    koreanTitle: args.korean_title,
                     basePackage: args.base_package || 'egovframework.let',
                     subPackage: args.sub_package || '',
                     tableName: args.table_name || '',
@@ -770,12 +773,15 @@ class HyperAgentCore {
             }
 
             case 'egov_scaffold_msa': {
+                if (!String(args.domain_name || '').trim() || !String(args.korean_title || '').trim()) {
+                    return 'MSA 생성을 위해 domain_name과 korean_title이 필요합니다. 사용자의 자연어 요청에서 값을 확인하거나 추가로 질문하세요.';
+                }
                 const res = this.egovEngine.scaffoldMsaService({
-                    domainName: args.domain_name || 'Order',
-                    koreanTitle: args.korean_title || '공공마이크로서비스',
+                    domainName: args.domain_name,
+                    koreanTitle: args.korean_title,
                     basePackage: args.base_package || 'egovframework.msa',
                     subPackage: args.sub_package || '',
-                    servicePort: args.service_port || 8081,
+                    port: args.service_port || 8081,
                     tableName: args.table_name || '',
                     columns: args.columns || '',
                     outputDir: args.output_dir || ''
@@ -839,9 +845,12 @@ class HyperAgentCore {
             }
 
             case 'egov_generate_msa_tests': {
+                if (!String(args.domain_name || '').trim() || !String(args.korean_title || '').trim()) {
+                    return '테스트 생성을 위해 domain_name과 korean_title이 필요합니다. 사용자의 자연어 요청에서 값을 확인하거나 추가로 질문하세요.';
+                }
                 const res = this.egovEngine.generateMsaUnitTests({
-                    domainName: args.domain_name || 'WelfareOrder',
-                    koreanTitle: args.korean_title || '대민복지바우처신청',
+                    domainName: args.domain_name,
+                    koreanTitle: args.korean_title,
                     subPackage: args.sub_package || '',
                     outputDir: args.output_dir || ''
                 });
@@ -1213,7 +1222,8 @@ class HyperAgentCore {
                     `전자정부 표준프레임워크(eGovFrame 4.x) 및 클라우드 MSA 엔진 활성 상태:\n` +
                     `- 인덱싱된 공통컴포넌트 패키지: ${idx.stats.totalComponents}개 (컨트롤러 ${idx.stats.totalControllers}개, 서비스 ${idx.stats.totalServices}개, Mapper/DAO ${idx.stats.totalMappers}개, SQL XML ${idx.stats.totalSqlXmls}개, JSP ${idx.stats.totalJsps}개)\n` +
                     `- 사용 가능한 전용 도구: egov_search_component(253개 공통컴포넌트 검색), egov_scaffold_crud(표준 CRUD 9종 자동 생성), egov_scaffold_msa(클라우드 네이티브 MSA 14종 생성), egov_monolith_to_msa(모놀리식→MSA 전환 진단), egov_import_component(실제 공통컴포넌트 프로젝트 이식), egov_security_audit(행안부 시큐어코딩 & 표준 준수 감사)\n` +
-                    `- 표준 아키텍처 규칙: Controller(@Controller/@RestController, PaginationInfo/CircuitBreaker) -> Service(Egov*Service) -> ServiceImpl(@Service, extends EgovAbstractServiceImpl, @Resource) -> Mapper(@Mapper) -> VO/DTO -> MyBatis SQL XML(#{param} 바인딩 필수)\n` +
+                    `- 기본 런타임 기준: eGovFrame 4.2 + Spring Boot 3은 Jakarta 네임스페이스를 사용하며 javax.*와 혼용하지 않습니다.\n` +
+                    `- 표준 아키텍처 규칙: Controller(@Controller/@RestController, PaginationInfo/CircuitBreaker) -> Service(Egov*Service) -> ServiceImpl(@Service, extends EgovAbstractServiceImpl, jakarta.annotation.Resource) -> Mapper(@Mapper) -> VO/DTO -> MyBatis SQL XML(#{param} 바인딩 필수)\n` +
                     `</context>`
                 );
             }
@@ -1310,14 +1320,16 @@ Current Operational Mode: ${this.mode}
 
 Directives:
 1. ${isPlan ? 'PLAN MODE: Do NOT edit files. Formulate a comprehensive step-by-step implementation plan.' : 'ACT MODE: You have full authority to inspect, create, edit files (write_file, edit_file, multi_edit_file, egov_scaffold_crud, egov_scaffold_msa, egov_import_component), and execute terminal commands (run_terminal_command) to accomplish the user coding request.'}
-2. Always inspect files first (using read_file, list_directory, grep_search, analyze_code_graph, or egov_search_component) to understand context before applying changes.
-3. When the user asks you to write, create, or modify code in Act Mode, actively call write_file, edit_file, egov_scaffold_crud, or egov_scaffold_msa to write the real code to disk!
+2. Interpret the user's natural-language requirements and inspect the existing project (build files, source, tests, and conventions) before choosing files or architecture. Do not substitute sample domains, canned code, or fixed filenames for the request.
+3. Implement the requested behavior in the existing project. Use read_file, list_directory, grep_search, write_file, edit_file, and multi_edit_file as appropriate; use a scaffold tool only when the request actually calls for a complete standard scaffold.
 4. eGovFrame 4.x (전자정부 표준프레임워크), Cloud-Native MSA (K-PaaS) & MOIS Secure Coding Specialist:
    - You have direct access to the official 253 Common Components repository (egovframe-common-components) via egov_search_component and egov_import_component.
-   - For standard eGovFrame CRUD requests, use egov_scaffold_crud to generate full-stack 9-file packages (DefaultVO, VO, Service, ServiceImpl extending EgovAbstractServiceImpl, @Mapper, Controller with PaginationInfo, MyBatis SQL XML with #{param} binding, DDL, JSP).
-   - For Cloud-Native MSA (마이크로서비스) or K-PaaS requests, use egov_scaffold_msa to generate 14 MSA & DevOps files (DTO, @RestController with Resilience4j @CircuitBreaker, Service/ServiceImpl extending EgovAbstractServiceImpl, @Mapper, MyBatis SQL XML, OpenFeign Client, Kafka Saga EventPublisher, application-msa.yml, Spring Cloud Gateway route YAML, Multi-stage Dockerfile, K-PaaS Kubernetes Deployment & HPA YAML, docker-compose.msa.yml, OpenAPI 3.0 Spec).
+    - Inspect pom.xml and existing imports first. For eGovFrame 4.2 / Spring Boot 3 work, use jakarta.* consistently (including annotations, validation, and servlet APIs); never introduce javax.* unless the user explicitly targets a legacy Java EE project.
+    - For complete standard eGovFrame CRUD requests, use egov_scaffold_crud with domain, fields, package, and output path derived from the user's requirements; review and adapt generated files to the existing project.
+    - For Cloud-Native MSA (마이크로서비스) or K-PaaS requests, use egov_scaffold_msa with the requested service domain and configuration, then review the generated files.
    - For Monolith-to-MSA refactoring, use egov_monolith_to_msa to extract Bounded Contexts, cross-domain DB couplings, Strangler-Fig roadmaps, and Mermaid architecture diagrams.
    - Enforce MOIS (행정안전부) 47 Secure Coding rules (prevent SQL Injection by using #{param} instead of \${param}, prevent XSS with <c:out>, use SLF4J Logger instead of printStackTrace) and verify via egov_security_audit.
+    - Run the project's available Java build or tests after implementation and report any unavailable dependencies or failing checks accurately.
 5. AUTONOMOUS RE-ACT & SELF-HEALING (FR-AG-01):
    - When a command fails, a tool produces an error, or LSP Diagnostics report a syntax/type issue, analyze the error output carefully.
    - Reason about the root cause and autonomously attempt alternative fixes up to 5 times.

@@ -301,6 +301,12 @@ async function runTests() {
     });
     assert.ok(scaffoldRes.includes('Successfully generated 9 eGovFrame 4.x Standard CRUD files'), `CRUD Scaffold failed: ${scaffoldRes}`);
     assert.ok(fs.existsSync(path.join(workspaceRoot, testScaffoldDir, 'src/main/java/egovframework/let/asset/web/EgovAssetController.java')));
+    const generatedCrudJava = [
+        'src/main/java/egovframework/let/asset/service/impl/EgovAssetServiceImpl.java',
+        'src/main/java/egovframework/let/asset/web/EgovAssetController.java'
+    ].map(file => fs.readFileSync(path.join(workspaceRoot, testScaffoldDir, file), 'utf8')).join('\n');
+    assert.ok(generatedCrudJava.includes('import jakarta.annotation.Resource;'), 'eGovFrame CRUD must use Jakarta annotations');
+    assert.ok(!generatedCrudJava.includes('import javax.'), 'eGovFrame CRUD must not generate legacy javax imports');
     console.log('  ✔ Verified 9-file eGovFrame 4.x Full-Stack CRUD Scaffolding (Controller/Service/ServiceImpl/Mapper/VO/SQL/DDL/JSP).');
 
     const auditCleanRes = await agent.executeTool('egov_security_audit', { target_path: testScaffoldDir });

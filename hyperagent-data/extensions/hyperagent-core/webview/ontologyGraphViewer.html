@@ -1774,7 +1774,7 @@
       const resEl = document.getElementById('healing-result');
       if (resEl) {
         resEl.style.display = 'block';
-        resEl.innerHTML = `✔ 도메인 [<b>${domainName}</b>] 5-Tier 표준 아키텍처 치유 및 동기화 명령이 전달되었습니다.`;
+        resEl.textContent = `도메인 [${domainName}] 표준 CRUD 생성 요청을 전달했습니다.`;
       }
       setTimeout(() => {
         fetchLiveOntology();

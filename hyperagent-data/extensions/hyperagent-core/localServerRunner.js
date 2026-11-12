@@ -63,7 +63,7 @@ class LocalServerRunner {
                 reject(err);
             });
 
-            server.listen(port, () => {
+            server.listen(port, '127.0.0.1', () => {
                 const liveUrl = `http://localhost:${port}`;
                 const serverInfo = {
                     port,
@@ -79,7 +79,7 @@ class LocalServerRunner {
                 activePortRunners.set(port, { runner: this, targetDir });
 
                 if (openBrowser) {
-                    this._openBrowser(liveUrl);
+                  this._openBrowser(`${liveUrl}${options.openPath || ''}`);
                 }
 
                 resolve({
@@ -434,6 +434,38 @@ class LocalServerRunner {
         const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
         const url = parsedUrl.pathname;
 
+        if (req.method === 'GET' && url === '/__preview/files') {
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          return res.end(JSON.stringify(this._listPreviewFiles(targetDir)));
+        }
+
+        if (req.method === 'GET' && (url === '/__preview/file' || url === '/__preview/render')) {
+          const relativePath = parsedUrl.searchParams.get('path') || '';
+          const filePath = this._resolvePreviewPath(targetDir, relativePath);
+          if (!filePath || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+            res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+            return res.end('Preview file not found.');
+          }
+          if (url === '/__preview/render' && path.extname(filePath).toLowerCase() !== '.html') {
+            res.writeHead(415, { 'Content-Type': 'text/plain; charset=utf-8' });
+            return res.end('Only HTML files can be rendered directly.');
+          }
+          if (fs.statSync(filePath).size > 2 * 1024 * 1024) {
+            res.writeHead(413, { 'Content-Type': 'text/plain; charset=utf-8' });
+            return res.end('Preview files are limited to 2 MB.');
+          }
+          const contentType = url === '/__preview/render'
+            ? 'text/html; charset=utf-8'
+            : 'text/plain; charset=utf-8';
+          res.writeHead(200, { 'Content-Type': contentType, 'X-Content-Type-Options': 'nosniff' });
+          return res.end(fs.readFileSync(filePath, 'utf8'));
+        }
+
+        if (req.method === 'GET' && url === '/__preview') {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          return res.end(this._generateProjectPreviewHtml(targetDir, port));
+        }
+
         // 1. Health check endpoint
         if (url === '/actuator/health') {
             const meta = this.introspectWorkspace(targetDir);
@@ -593,6 +625,82 @@ class LocalServerRunner {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         return res.end(this._generateCodingStudioHtml(meta, port));
     }
+
+      _resolvePreviewPath(targetDir, relativePath) {
+        if (!relativePath || path.isAbsolute(relativePath)) return null;
+        const root = path.resolve(targetDir);
+        const resolved = path.resolve(root, relativePath);
+        const relative = path.relative(root, resolved);
+        if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return null;
+
+        let currentPath = root;
+        for (const segment of relative.split(path.sep)) {
+          currentPath = path.join(currentPath, segment);
+          try {
+            if (fs.lstatSync(currentPath).isSymbolicLink()) return null;
+          } catch (e) {
+            return null;
+          }
+        }
+        return resolved;
+      }
+
+      _listPreviewFiles(targetDir) {
+        const allowedExtensions = new Set([
+          '.css', '.html', '.java', '.js', '.json', '.jsx', '.md', '.properties', '.sql',
+          '.svg', '.ts', '.tsx', '.txt', '.xml', '.yaml', '.yml'
+        ]);
+        const ignoredDirectories = new Set([
+          '.git', '.hyperagent', '.vscode', 'build', 'coverage', 'dist', 'node_modules',
+          'out', 'target', 'user-data', 'vscodium'
+        ]);
+        const files = [];
+        const maxFiles = 1000;
+        const maxFileSize = 2 * 1024 * 1024;
+
+        const visit = directory => {
+          if (files.length >= maxFiles) return;
+          let entries;
+          try {
+            entries = fs.readdirSync(directory, { withFileTypes: true });
+          } catch (e) {
+            return;
+          }
+          entries.sort((a, b) => a.name.localeCompare(b.name));
+          for (const entry of entries) {
+            if (files.length >= maxFiles) break;
+            if (entry.isSymbolicLink()) continue;
+            const absolutePath = path.join(directory, entry.name);
+            if (entry.isDirectory()) {
+              if (!ignoredDirectories.has(entry.name.toLowerCase())) visit(absolutePath);
+              continue;
+            }
+            const extension = path.extname(entry.name).toLowerCase();
+            if (!allowedExtensions.has(extension) || /^\.env(?:\.|$)/i.test(entry.name)) continue;
+            try {
+              const stats = fs.statSync(absolutePath);
+              if (!stats.isFile() || stats.size > maxFileSize) continue;
+              files.push({
+                path: path.relative(targetDir, absolutePath).split(path.sep).join('/'),
+                size: stats.size,
+                extension
+              });
+            } catch (e) { }
+          }
+        };
+
+        visit(targetDir);
+        return files;
+      }
+
+      _generateProjectPreviewHtml(targetDir, port) {
+        const templatePath = path.join(__dirname, 'webview', 'projectPreview.html');
+        const template = fs.readFileSync(templatePath, 'utf8');
+        const projectName = path.basename(path.resolve(targetDir)).replace(/[&<>"']/g, char => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        })[char]);
+        return template.replace('__PROJECT_NAME__', projectName).replace('__PORT__', String(port));
+      }
 
     /**
      * Executes a user coding request on demand via HyperAgentCore / EgovEngine

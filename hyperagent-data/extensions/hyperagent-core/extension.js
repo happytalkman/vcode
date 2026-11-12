@@ -672,7 +672,7 @@ class HyperAgentChatViewProvider {
 							} else if (msg.type === 'healArchitecture') {
 								const domainName = msg.domainName || 'CustomService';
 								if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
-								const res = agentInstance.egovEngine.scaffoldCrud({ domainName, koreanTitle: domainName + '관리' });
+								const res = agentInstance.egovEngine.scaffoldCrud({ domainName, koreanTitle });
 								vscode.window.showInformationMessage(`🩺 [전자정부 5-Tier 자동 치유] ${domainName} 표준 CRUD 9종 완벽 동기화 완료!`);
 								panel.webview.postMessage({ type: 'architectureHealed', result: res });
 							}
@@ -1035,7 +1035,7 @@ function activate(context) {
 		const res = agentInstance.egovEngine.scaffoldMsaService({
 			domainName,
 			koreanTitle,
-			servicePort: Number(portStr) || 8081
+			port: Number(portStr) || 8081
 		});
 		vscode.window.showInformationMessage(`☁️ [${res.koreanTitle} (${res.serviceId})] 클라우드 네이티브 MSA & K-PaaS 14종 생성 완료!`);
 		const apiFile = res.generatedFiles.find(f => f.endsWith('ApiController.java')) || res.generatedFiles[0];
@@ -1053,11 +1053,15 @@ function activate(context) {
 		if (!agentInstance.egovEngine) agentInstance.setWorkspace(root);
 
 		const input = await vscode.window.showInputBox({
-			prompt: '🏛️ [전자정부 4.x 표준 CRUD 9종 생성] 영문도메인명:한글업무명 (예: Asset:공공자산관리)',
-			value: 'Asset:공공자산관리'
+			prompt: '🏛️ [전자정부 표준 CRUD 생성] 영문 도메인명:한글 업무명',
+			placeHolder: '예: Asset:공공자산관리'
 		});
 		if (!input) return;
-		const [domainName = 'Asset', koreanTitle = '공공자산관리'] = input.split(':').map(s => s.trim());
+		const [domainName, koreanTitle] = input.split(':').map(s => s.trim());
+		if (!domainName || !koreanTitle) {
+			vscode.window.showErrorMessage('영문 도메인명과 한글 업무명을 입력하세요.');
+			return;
+		}
 		const res = agentInstance.egovEngine.scaffoldCrud({ domainName, koreanTitle });
 		vscode.window.showInformationMessage(`🏛️ [${res.koreanTitle} (${res.domainName})] 전자정부 표준 CRUD 9종 생성 완료!`);
 		const ctrlFile = res.generatedFiles.find(f => f.endsWith('Controller.java')) || res.generatedFiles[0];
@@ -1144,7 +1148,7 @@ function activate(context) {
 			} else if (msg.type === 'healArchitecture') {
 				const domainName = msg.domainName || 'CustomService';
 				if (!agentInstance.egovEngine) agentInstance.setWorkspace(rootPath);
-				const res = agentInstance.egovEngine.scaffoldCrud({ domainName, koreanTitle: domainName + '관리' });
+				const res = agentInstance.egovEngine.scaffoldCrud({ domainName, koreanTitle });
 				vscode.window.showInformationMessage(`🩺 [전자정부 5-Tier 자동 치유] ${domainName} 표준 CRUD 9종 완벽 동기화 완료!`);
 				panel.webview.postMessage({ type: 'architectureHealed', result: res });
 			}
