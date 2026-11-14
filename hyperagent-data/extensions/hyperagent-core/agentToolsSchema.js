@@ -441,11 +441,11 @@ const TOOLS_SCHEMA = [
         type: 'function',
         function: {
             name: 'egov_init_official_repo',
-            description: '24대 전자정부 공식 깃허브 레포지토리 기반으로 최적화된 풀스택 스타터 프로젝트를 작업 영역에 1-클릭 생성하거나 shallow-clone 합니다. (React 18 SPA, Spring AI RAG, Istio/OTel MSA, Flutter 모바일 디바이스 API, Spring Cloud Data Stream 지원)',
+            description: '전자정부 공식 GitHub 저장소의 스타터를 생성하거나 shallow-clone 합니다. repo_name이 archify이면 tt-a1i/archify를 sparse clone하고 CLI demo를 실행합니다.',
             parameters: {
                 type: 'object',
                 properties: {
-                    repo_name: { type: 'string', description: '대상 공식 레포지토리 이름 (예: egovframe-template-simple-react, egovframe-ai-rag 등)' },
+                    repo_name: { type: 'string', description: '공식 eGovFramework 저장소 이름 또는 Archify (예: egovframe-template-simple-react, egovframe-ai-rag, archify)' },
                     domain_name: { type: 'string', description: '비즈니스 영문 도메인명 (예: Welfare, Citizen, Portal 등)' },
                     korean_title: { type: 'string', description: '한글 서비스명 (예: 대민복지포털)' },
                     shallow_clone: { type: 'boolean', description: 'true면 공식 깃허브에서 직접 shallow clone 수행' }

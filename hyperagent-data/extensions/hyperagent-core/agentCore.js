@@ -873,6 +873,12 @@ class HyperAgentCore {
                     shallowClone: !!args.shallow_clone
                 });
                 const fileList = res.generatedFiles || res.files || [];
+                if (res.mode === 'clone-and-demo') {
+                    return `Successfully cloned and ran Archify (${res.title}):\n` +
+                        `- Repository: ${res.targetDir}\n` +
+                        `- Demo output: ${res.demoDir}\n` +
+                        `- Generated files:\n` + fileList.map(f => `  • ${f}`).join('\n');
+                }
                 return `Successfully initialized official eGovFramework repository [${res.repoName}] (${res.title}):\n` +
                     `- Mode: ${res.mode || '1-Click Multi-Domain Scaffolding'}\n` +
                     `- Starter Type: ${res.starterType}\n` +
