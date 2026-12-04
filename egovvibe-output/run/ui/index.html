@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>eGovVibe 민원/공지 시스템</title>
+<style>
+body{font-family:'Malgun Gothic',sans-serif;margin:0;background:#f4f6f9}
+header{background:#1f4e8c;color:#fff;padding:14px 24px;font-size:20px}
+nav button{padding:10px 22px;border:0;background:#dde5f0;cursor:pointer;font-size:15px}
+nav button.on{background:#fff;font-weight:bold}
+main{padding:20px 24px}
+table{border-collapse:collapse;width:100%;background:#fff}
+th,td{border:1px solid #d5dbe4;padding:7px 9px;font-size:14px;text-align:left}
+th{background:#eef2f8}
+form{background:#fff;padding:12px;margin-bottom:14px;border:1px solid #d5dbe4}
+input,textarea{margin:3px 6px 3px 0;padding:5px}
+button.a{padding:4px 9px;margin-right:3px;cursor:pointer}
+.st{padding:2px 8px;border-radius:10px;font-size:12px;background:#ddd}
+.APPROVED{background:#bfe8c6}.REJECTED{background:#f3c0c0}.REQUESTED{background:#fbe8a6}
+#stats span{display:inline-block;background:#fff;border:1px solid #d5dbe4;padding:8px 16px;margin-right:8px}
+</style></head><body>
+<header>eGovVibe — 민원 접수 및 처리 / 공지사항</header>
+<nav><button id="tn" onclick="show('notice')">공지사항</button><button id="tc" onclick="show('complaint')">민원</button></nav>
+<main>
+<div id="stats"></div>
+<form id="f" onsubmit="return reg(event)"></form>
+<div>검색(제목): <input id="kw"><button onclick="load()">조회</button></div><br>
+<table id="t"></table>
+<p id="pg"></p>
+</main>
+<script>
+const cfg={
+ notice:{name:'공지사항',fields:[['title','제목'],['writer','작성자'],['category','카테고리'],['content','내용']],cols:['id','title','writer','category','status','approverId','rejectReason']},
+ complaint:{name:'민원',fields:[['title','제목'],['applicantId','신청자'],['telno','전화번호'],['deptCd','부서'],['purpose','목적'],['content','내용']],cols:['id','title','applicantId','telno','deptCd','status','approverId','rejectReason']}};
+let cur='notice',page=1;
+const q=o=>new URLSearchParams(o).toString();
+async function api(m,p,o){const r=await fetch(p+(m=='GET'?'?'+q(o||{}):''),m=='GET'?{}:{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:q(o||{})});const j=await r.json();if(j.error||j.status>=400)alert(JSON.stringify(j));return j}
+function show(k){cur=k;page=1;document.getElementById('tn').className=k=='notice'?'on':'';document.getElementById('tc').className=k=='complaint'?'on':'';
+ document.getElementById('f').innerHTML='<b>'+cfg[k].name+' 등록</b><br>'+cfg[k].fields.map(f=>`<input name="${f[0]}" placeholder="${f[1]}" ${f[0]=='title'||f[0]=='writer'?'required':''}>`).join('')+'<button>등록</button>';load()}
+async function reg(e){e.preventDefault();const d=Object.fromEntries(new FormData(e.target));d.regUserId='admin';await api('POST','/'+cur+'/register',d);e.target.reset();load();return false}
+async function load(){const c=cfg[cur];const j=await api('GET','/'+cur+'/list',{pageIndex:page,pageUnit:10,searchCondition:'title',searchKeyword:document.getElementById('kw').value});
+ document.getElementById('t').innerHTML='<tr>'+c.cols.map(x=>'<th>'+x+'</th>').join('')+'<th>처리</th></tr>'+(j.list||[]).map(r=>'<tr>'+c.cols.map(x=>x=='status'?`<td><span class="st ${r[x]}">${r[x]}</span></td>`:`<td>${r[x]??''}</td>`).join('')+
+ `<td><button class="a" onclick="act('approve',${r.id})">승인</button><button class="a" onclick="act('reject',${r.id})">반려</button><button class="a" onclick="act('delete',${r.id})">삭제</button></td></tr>`).join('');
+ const n=Math.max(1,Math.ceil((j.totalCount||0)/10));document.getElementById('pg').innerHTML='총 '+(j.totalCount||0)+'건 | '+Array.from({length:n},(_,i)=>`<a href="#" onclick="page=${i+1};load();return false">${i+1}</a>`).join(' ');
+ const s=await api('GET','/'+cur+'/stats');document.getElementById('stats').innerHTML=JSON.stringify(s.stats||s).replace(/[\[\]{}"]/g,' ').split(' , ').map(x=>'<span>'+x+'</span>').join('')+'<br><br>'}
+async function act(a,id){const o={id};if(a=='approve')o.approverId='admin';if(a=='reject'){o.approverId='admin';o.rejectReason=prompt('반려사유','서류 미비');if(!o.rejectReason)return}await api('POST','/'+cur+'/'+a,o);load()}
+show('notice');
+</script></body></html>

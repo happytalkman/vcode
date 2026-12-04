@@ -5,6 +5,7 @@ try {
     vscode = {
         Range: class { constructor(a, b) { this.start = a; this.end = b; } },
         Position: class { constructor(l, c) { this.line = l; this.character = c; } },
+        Selection: class { constructor(a, b) { this.anchor = a; this.active = b; } },
         InlineCompletionItem: class { constructor(t, r) { this.insertText = t; this.range = r; } },
         InlineCompletionList: class { constructor(items) { this.items = items; } }
     };
@@ -19,6 +20,8 @@ class HyperAgentInlineCompletionProvider {
         this.maxCacheSize = 60;
         this.activeTimer = null;
         this.activeAbortController = null;
+        this.lastPredictedLocation = null;
+        this.onPredictionUpdated = null; // Optional callback: (prediction) => void
     }
 
     _getCached(key) {
@@ -39,7 +42,7 @@ class HyperAgentInlineCompletionProvider {
 
     /**
      * Next-Edit Prediction (NEP): Finds the next logical edit target in the document
-     * such as TODO/FIXME markers, unimplemented stubs, or nearby diagnostic lines.
+     * such as TODO/FIXME markers, unimplemented stubs, empty blocks, or nearby LSP diagnostics.
      */
     predictNextEditLocation(document, currentPosition) {
         if (!document || typeof document.lineCount !== 'number') return null;
@@ -47,24 +50,95 @@ class HyperAgentInlineCompletionProvider {
         const maxScan = Math.min(document.lineCount, startLine + 80);
 
         const patterns = [
-            /\/\/\s*(TODO|FIXME|NEXT_EDIT|IMPLEMENT)/i,
-            /#\s*(TODO|FIXME|NEXT_EDIT)/i,
-            /throw new Error\(['"]Not implemented/i
+            { regex: /\/\/\s*(TODO|FIXME|NEXT_EDIT|IMPLEMENT)/i, reason: 'TODO/FIXME marker' },
+            { regex: /#\s*(TODO|FIXME|NEXT_EDIT)/i, reason: 'Comment TODO marker' },
+            { regex: /throw new Error\(['"]Not implemented/i, reason: 'Unimplemented method stub' },
+            { regex: /\b(pass|return\s+null;\s*\/\/\s*stub)\b/i, reason: 'Placeholder stub' }
         ];
 
+        // 1. Scan forward from current cursor position
         for (let i = startLine + 1; i < maxScan; i++) {
             const text = document.lineAt(i).text;
             for (const pat of patterns) {
-                if (pat.test(text)) {
-                    return {
+                if (pat.regex.test(text)) {
+                    const pred = {
                         line: i,
                         character: text.length,
-                        preview: text.trim()
+                        preview: text.trim(),
+                        reason: pat.reason
                     };
+                    this.lastPredictedLocation = pred;
+                    if (typeof this.onPredictionUpdated === 'function') {
+                        this.onPredictionUpdated(pred);
+                    }
+                    return pred;
                 }
             }
         }
+
+        // 2. Wrap-around scan from top of file up to startLine
+        for (let i = 0; i < startLine; i++) {
+            const text = document.lineAt(i).text;
+            for (const pat of patterns) {
+                if (pat.regex.test(text)) {
+                    const pred = {
+                        line: i,
+                        character: text.length,
+                        preview: text.trim(),
+                        reason: pat.reason
+                    };
+                    this.lastPredictedLocation = pred;
+                    if (typeof this.onPredictionUpdated === 'function') {
+                        this.onPredictionUpdated(pred);
+                    }
+                    return pred;
+                }
+            }
+        }
+
+        // 3. Check VS Code LSP diagnostics on this document if available
+        if (vscode && vscode.languages && typeof vscode.languages.getDiagnostics === 'function' && document.uri) {
+            try {
+                const diags = vscode.languages.getDiagnostics(document.uri) || [];
+                const errDiag = diags.find(d => (d.severity === 0 || d.severity === 1) && d.range && d.range.start.line !== startLine);
+                if (errDiag) {
+                    const targetLine = errDiag.range.start.line;
+                    const text = document.lineAt(targetLine).text;
+                    const pred = {
+                        line: targetLine,
+                        character: errDiag.range.start.character || text.length,
+                        preview: `[Diagnostic] ${errDiag.message}`,
+                        reason: 'LSP diagnostic issue'
+                    };
+                    this.lastPredictedLocation = pred;
+                    if (typeof this.onPredictionUpdated === 'function') {
+                        this.onPredictionUpdated(pred);
+                    }
+                    return pred;
+                }
+            } catch (e) {}
+        }
+
         return null;
+    }
+
+    /**
+     * Moves the active VS Code editor cursor directly to the next predicted edit location.
+     */
+    jumpToNextEdit(editor) {
+        if (!editor || !editor.document) return null;
+        const currentPos = editor.selection ? editor.selection.active : new vscode.Position(0, 0);
+        const target = this.predictNextEditLocation(editor.document, currentPos);
+        if (!target) return null;
+
+        const pos = new vscode.Position(target.line, target.character);
+        if (vscode.Selection) {
+            editor.selection = new vscode.Selection(pos, pos);
+        }
+        if (typeof editor.revealRange === 'function') {
+            editor.revealRange(new vscode.Range(pos, pos));
+        }
+        return target;
     }
 
     _waitDebounce(ms, token) {
@@ -103,6 +177,11 @@ class HyperAgentInlineCompletionProvider {
         if (!this.enabled) {
             return null;
         }
+
+        // Update Next-Edit Prediction in the background when typing
+        try {
+            this.predictNextEditLocation(document, position);
+        } catch (e) {}
 
         const line = document.lineAt(position.line).text;
         if (line.trim().length < 2) {

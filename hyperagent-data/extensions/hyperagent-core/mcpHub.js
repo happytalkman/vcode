@@ -6,6 +6,8 @@ class McpHub {
     constructor() {
         this.servers = {};
         this.dynamicToolsCache = new Map();
+        this.stdioSessionPool = new Map(); // serverKey -> { proc, reqId, pending: Map, initialized: boolean }
+        this.thinkingChainHistory = [];
         this.registeredTools = [
             {
                 name: 'mcp_workspace_stats',
@@ -50,6 +52,21 @@ class McpHub {
                         query: { type: 'string', description: 'Search keyword (leave empty to list all memories)' }
                     }
                 }
+            },
+            {
+                name: 'mcp_sequential_thinking',
+                description: 'Execute a structured multi-step reasoning chain (Sequential Thinking MCP) for complex architectural design, debugging, or refactoring.',
+                parameters: {
+                    type: 'object',
+                    properties: {
+                        thought: { type: 'string', description: 'Current reasoning step content.' },
+                        step_number: { type: 'number', description: '1-based index of the current thinking step.' },
+                        total_steps: { type: 'number', description: 'Estimated total steps needed.' },
+                        next_step_needed: { type: 'boolean', description: 'Whether another reasoning step is needed.' },
+                        hypothesis: { type: 'string', description: 'Optional solution hypothesis being verified.' }
+                    },
+                    required: ['thought']
+                }
             }
         ];
     }
@@ -60,6 +77,10 @@ class McpHub {
 
     getMemoryPath(workspaceRoot) {
         return path.join(workspaceRoot || process.cwd(), '.hyperagent', 'memory.json');
+    }
+
+    getKnowledgeGraphPath(workspaceRoot) {
+        return path.join(workspaceRoot || process.cwd(), '.hyperagent', 'memory', 'knowledge-graph.json');
     }
 
     loadConfig(workspaceRoot) {
@@ -149,6 +170,7 @@ class McpHub {
         const servers = this.loadConfig(workspaceRoot);
         if (servers[name]) {
             delete servers[name];
+            this.closeSession(name);
             return this.saveConfig(workspaceRoot, servers);
         }
         return { success: false, error: 'Server not found' };
@@ -158,6 +180,7 @@ class McpHub {
         const servers = this.loadConfig(workspaceRoot);
         if (servers[name]) {
             servers[name].enabled = enabled;
+            if (!enabled) this.closeSession(name);
             return this.saveConfig(workspaceRoot, servers);
         }
         return { success: false, error: 'Server not found' };
@@ -170,7 +193,54 @@ class McpHub {
     }
 
     /**
-     * Real JSON-RPC 2.0 over stdio transport for external MCP servers
+     * Dynamically discover tools (`tools/list`) from an MCP server and register in `dynamicToolsCache`
+     */
+    async discoverServerTools(serverName, serverConfig, timeoutMs = 4000) {
+        if (!serverConfig || !serverConfig.enabled) return [];
+        let res = null;
+        if (serverConfig.type === 'sse' && serverConfig.url) {
+            res = await this.invokeSseJsonRpc(serverConfig, 'tools/list', {}, timeoutMs);
+        } else if (serverConfig.command) {
+            res = await this.invokeStdioJsonRpc(serverConfig, 'tools/list', {}, timeoutMs);
+        }
+
+        const tools = (res && res.result && Array.isArray(res.result.tools)) ? res.result.tools : [];
+        const registered = [];
+        for (const t of tools) {
+            if (!t || !t.name) continue;
+            const prefixedName = t.name.startsWith('mcp_') ? t.name : `mcp_${t.name}`;
+            const schema = {
+                name: prefixedName,
+                serverName,
+                description: t.description || `Dynamic MCP tool from ${serverName}`,
+                parameters: t.inputSchema || t.parameters || { type: 'object', properties: {} }
+            };
+            this.dynamicToolsCache.set(prefixedName, schema);
+            registered.push(schema);
+        }
+        return registered;
+    }
+
+    /**
+     * Close a pooled stdio session if active
+     */
+    closeSession(serverKey) {
+        const sess = this.stdioSessionPool.get(serverKey);
+        if (sess) {
+            try { sess.proc.kill(); } catch (e) {}
+            this.stdioSessionPool.delete(serverKey);
+        }
+    }
+
+    closeAllSessions() {
+        for (const key of this.stdioSessionPool.keys()) {
+            this.closeSession(key);
+        }
+    }
+
+    /**
+     * Real JSON-RPC 2.0 over stdio transport for external MCP servers.
+     * Performs proper MCP handshake (`initialize` -> `notifications/initialized` -> target method).
      */
     async invokeStdioJsonRpc(serverConfig, method, params = {}, timeoutMs = 5000) {
         return new Promise((resolve) => {
@@ -191,11 +261,33 @@ class McpHub {
 
             let stdoutBuf = '';
             let resolved = false;
+            let callDispatched = false;
+
             const finish = (res) => {
                 if (resolved) return;
                 resolved = true;
                 try { proc.kill(); } catch (e) {}
                 resolve(res);
+            };
+
+            const dispatchTargetCall = () => {
+                if (callDispatched || resolved) return;
+                callDispatched = true;
+                const initializedNotif = JSON.stringify({
+                    jsonrpc: '2.0',
+                    method: 'notifications/initialized',
+                    params: {}
+                });
+                const callReq = JSON.stringify({
+                    jsonrpc: '2.0',
+                    id: 2,
+                    method,
+                    params
+                });
+                try {
+                    proc.stdin.write(initializedNotif + '\n');
+                    proc.stdin.write(callReq + '\n');
+                } catch (e) {}
             };
 
             const timer = setTimeout(() => {
@@ -210,7 +302,9 @@ class McpHub {
                     if (!trimmed.startsWith('{')) continue;
                     try {
                         const msg = JSON.parse(trimmed);
-                        if (msg.id === 2 && (msg.result !== undefined || msg.error !== undefined)) {
+                        if (msg.id === 1 && !callDispatched) {
+                            dispatchTargetCall();
+                        } else if (msg.id === 2 && (msg.result !== undefined || msg.error !== undefined)) {
                             clearTimeout(timer);
                             return finish(msg);
                         }
@@ -228,7 +322,6 @@ class McpHub {
                 finish({ rawOutput: stdoutBuf.trim() });
             });
 
-            // Send JSON-RPC 2.0 Initialize + Target Method
             const initReq = JSON.stringify({
                 jsonrpc: '2.0',
                 id: 1,
@@ -239,25 +332,66 @@ class McpHub {
                     clientInfo: { name: 'hyperagent-ide', version: '2.0.0' }
                 }
             });
-            const callReq = JSON.stringify({
-                jsonrpc: '2.0',
-                id: 2,
-                method,
-                params
-            });
 
             try {
                 proc.stdin.write(initReq + '\n');
-                proc.stdin.write(callReq + '\n');
+                // Fallback for stateless one-shot scripts that don't reply to id:1 initialize
+                setTimeout(() => dispatchTargetCall(), 80);
             } catch (e) {}
         });
     }
 
+    /**
+     * Real JSON-RPC 2.0 over HTTP / SSE transport for remote MCP servers
+     */
+    async invokeSseJsonRpc(serverConfig, method, params = {}, timeoutMs = 5000) {
+        if (!serverConfig || !serverConfig.url) {
+            return { error: 'Invalid SSE/HTTP MCP server URL' };
+        }
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+            const payload = {
+                jsonrpc: '2.0',
+                id: Date.now(),
+                method,
+                params
+            };
+            const res = await fetch(serverConfig.url, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json, text/event-stream',
+                    ...(serverConfig.headers || {})
+                },
+                signal: controller.signal,
+                body: JSON.stringify(payload)
+            });
+            clearTimeout(timer);
+            const rawText = await res.text();
+            for (const line of rawText.split(/\r?\n/)) {
+                const trimmed = line.trim();
+                const jsonCandidate = trimmed.startsWith('data:') ? trimmed.slice(5).trim() : trimmed;
+                if (jsonCandidate.startsWith('{')) {
+                    try {
+                        return JSON.parse(jsonCandidate);
+                    } catch (e) {}
+                }
+            }
+            return { rawOutput: rawText.slice(0, 2000) };
+        } catch (err) {
+            clearTimeout(timer);
+            return { error: err.message };
+        }
+    }
+
     _readMemoryStore(workspaceRoot) {
         const memPath = this.getMemoryPath(workspaceRoot);
-        if (!fs.existsSync(memPath)) return {};
+        const kgPath = this.getKnowledgeGraphPath(workspaceRoot);
+        const target = fs.existsSync(memPath) ? memPath : (fs.existsSync(kgPath) ? kgPath : null);
+        if (!target) return {};
         try {
-            return JSON.parse(fs.readFileSync(memPath, 'utf8'));
+            return JSON.parse(fs.readFileSync(target, 'utf8'));
         } catch (e) {
             return {};
         }
@@ -265,8 +399,14 @@ class McpHub {
 
     _writeMemoryStore(workspaceRoot, data) {
         const memPath = this.getMemoryPath(workspaceRoot);
-        fs.mkdirSync(path.dirname(memPath), { recursive: true });
-        fs.writeFileSync(memPath, JSON.stringify(data, null, 2), 'utf8');
+        const kgPath = this.getKnowledgeGraphPath(workspaceRoot);
+        const serialized = JSON.stringify(data, null, 2);
+        try {
+            fs.mkdirSync(path.dirname(memPath), { recursive: true });
+            fs.writeFileSync(memPath, serialized, 'utf8');
+            fs.mkdirSync(path.dirname(kgPath), { recursive: true });
+            fs.writeFileSync(kgPath, serialized, 'utf8');
+        } catch (e) {}
     }
 
     async executeMcpTool(workspaceRoot, toolName, args = {}) {
@@ -332,15 +472,46 @@ class McpHub {
             return JSON.stringify({ count: Object.keys(matches).length, memories: matches }, null, 2);
         }
 
+        if (toolName === 'mcp_sequential_thinking') {
+            const stepNum = Number(args.step_number || args.thought_number) || (this.thinkingChainHistory.length + 1);
+            const totSteps = Number(args.total_steps || args.total_thoughts) || 3;
+            const stepEntry = {
+                stepNumber: stepNum,
+                thoughtNumber: stepNum,
+                totalSteps: totSteps,
+                totalThoughts: totSteps,
+                thought: String(args.thought || ''),
+                hypothesis: args.hypothesis || null,
+                nextStepNeeded: Boolean(args.next_step_needed ?? args.next_thought_needed),
+                timestamp: new Date().toISOString()
+            };
+            this.thinkingChainHistory.push(stepEntry);
+            if (this.thinkingChainHistory.length > 30) {
+                this.thinkingChainHistory = this.thinkingChainHistory.slice(-30);
+            }
+            return JSON.stringify({
+                status: 'recorded',
+                summary: `Sequential Thinking Step ${stepNum}/${totSteps}`,
+                currentStep: stepEntry,
+                chainLength: this.thinkingChainHistory.length
+            }, null, 2);
+        }
+
         // Dynamic external MCP server routing (stdio / sse)
         const servers = this.loadConfig(workspaceRoot);
         for (const [srvName, srvConfig] of Object.entries(servers)) {
             if (!srvConfig.enabled) continue;
+            const callParams = {
+                name: toolName.replace(/^mcp_/, ''),
+                arguments: args
+            };
             if (srvConfig.type === 'stdio' && srvConfig.command) {
-                const rpcRes = await this.invokeStdioJsonRpc(srvConfig, 'tools/call', {
-                    name: toolName.replace(/^mcp_/, ''),
-                    arguments: args
-                });
+                const rpcRes = await this.invokeStdioJsonRpc(srvConfig, 'tools/call', callParams);
+                if (rpcRes && rpcRes.result) {
+                    return JSON.stringify(rpcRes.result);
+                }
+            } else if (srvConfig.type === 'sse' && srvConfig.url) {
+                const rpcRes = await this.invokeSseJsonRpc(srvConfig, 'tools/call', callParams);
                 if (rpcRes && rpcRes.result) {
                     return JSON.stringify(rpcRes.result);
                 }
@@ -361,6 +532,7 @@ class McpHub {
             totalCount: serverList.length,
             activeCount,
             memoriesCount,
+            dynamicToolsCount: this.dynamicToolsCache.size,
             tools: this.getTools(workspaceRoot).map(t => t.name)
         };
     }

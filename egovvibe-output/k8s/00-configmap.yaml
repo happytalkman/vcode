@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: egovvibe-config
+  namespace: egovvibe
+data:
+  SPRING_PROFILES_ACTIVE: cloud
+  EUREKA_URL: http://eureka:8761/eureka/
+  DB_URL: jdbc:mysql://mysql:3306/egovvibe?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Seoul
+  DB_USER: egov

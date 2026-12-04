@@ -3,17 +3,22 @@ const path = require('path');
 class TerminalSandbox {
     constructor() {
         this.dangerousPatterns = [
-            { regex: /\brm\s+-(rf|fr|r)\b/i, reason: 'Recursive forced deletion (rm -rf)' },
+            { regex: /\brm\s+(-[rRfF]+\b|-[rRfF]\s+-[rRfF]\b)/i, reason: 'Recursive forced deletion (rm -rf / rm -r -f)' },
             { regex: /\brmdir\s+\/[sS]\b/i, reason: 'Windows recursive directory deletion (rmdir /s)' },
-            { regex: /\bdel\s+\/[fF]\s+\/[sS]\b/i, reason: 'Windows recursive forced deletion (del /f /s)' },
+            { regex: /\bdel\s+(\/[fFsSqQ]\s*){2,}/i, reason: 'Windows recursive forced deletion (del /f /s)' },
             { regex: /\bformat\s+[a-zA-Z]:/i, reason: 'Disk format command' },
-            { regex: /\bmkfs\b/i, reason: 'Filesystem creation command' },
+            { regex: /\bmkfs(\.[a-zA-Z0-9]+)?\b/i, reason: 'Filesystem creation command' },
             { regex: /\b(curl|wget)\b.*\|\s*(ba|z|pw)?sh/i, reason: 'Remote script execution via pipe' },
-            { regex: /\bRemove-Item\b.*-Recurse.*-Force/i, reason: 'PowerShell forced recursive removal' },
-            { regex: /\bdrop\s+(database|table)\b/i, reason: 'Database destructive drop command' },
+            { regex: /\b(Remove-Item|ri|del|erase|rmdir)\b(?=[\s\S]*-(Recurse|r)\b)(?=[\s\S]*-(Force|f)\b)/i, reason: 'PowerShell forced recursive removal' },
+            { regex: /\bdrop\s+(database|table|schema)\b/i, reason: 'Database destructive drop command' },
+            { regex: /\btruncate\s+table\b/i, reason: 'Database destructive truncate command' },
             { regex: /\bpowershell(\.exe)?\b.*-(e|enc|encodedcommand)\b/i, reason: 'Obfuscated PowerShell encoded command' },
             { regex: /\breg\s+delete\b/i, reason: 'Windows Registry deletion command' },
-            { regex: /\bshutdown\s+(\/[sSrR]|-h|-r)\b/i, reason: 'System shutdown/reboot command' }
+            { regex: /\bshutdown\s+(\/[sSrR]|-h|-r)\b/i, reason: 'System shutdown/reboot command' },
+            { regex: /\bgit\s+reset\s+--hard\b/i, reason: 'Destructive Git hard reset (git reset --hard)' },
+            { regex: /\bgit\s+clean\s+-[a-zA-Z]*f[a-zA-Z]*d/i, reason: 'Destructive Git untracked clean (git clean -fd)' },
+            { regex: /:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/, reason: 'Shell fork bomb detected' },
+            { regex: /\bdd\s+if=/i, reason: 'Low-level raw block device write (dd if=)' }
         ];
     }
 

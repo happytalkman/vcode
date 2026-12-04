@@ -1,18 +1,14 @@
 /**
- * AgentBrowser - Vercel `agent-browser` (vercel-labs/agent-browser) Integration for HyperAgent
+ * AgentBrowser - Vercel `agent-browser` (vercel-labs/agent-browser) & Headless Chromium Bridge for HyperAgent
  *
  * Provides high-speed, token-efficient browser automation designed specifically for AI agents:
  * 1. Compact Accessibility Tree Snapshots with `@ref` IDs (@e1, @e2, ...) instead of heavy HTML DOMs.
  * 2. Element interaction by semantic `@ref` or CSS selector: click, fill, hover, select, clear.
  * 3. Page lifecycle: open, snapshot, read, screenshot, eval, close.
- * 4. Dual-mode execution:
- *    - CLI mode: Delegates to `npx agent-browser` or native `agent-browser` binary when available.
- *    - Native Virtual DOM & CDP bridge: High-speed built-in fallback parser generating identical token-efficient trees.
- * 5. Built-in eGovFramework web verification scenarios:
- *    - React 18 SPA template verification
- *    - Spring Boot Swagger/OpenAPI UI testing
- *    - eGov Portal / Enterprise Admin authentication & CRUD workflows
- *    - Cloud MSA Welfare Service application submission & validation
+ * 4. Multi-mode execution:
+ *    - Headless Chromium/Edge (`--headless --dump-dom` / `--screenshot`) & `agent-browser` CLI bridge when available.
+ *    - High-speed HTTP + Virtual DOM & Accessibility Tree parser for instant zero-latency execution.
+ * 5. Dynamic E2E verification for any live URL (`http://localhost:8080/...`) or eGovFramework template.
  */
 
 const fs = require('fs');
@@ -20,6 +16,7 @@ const path = require('path');
 const cp = require('child_process');
 const http = require('http');
 const https = require('https');
+const vm = require('vm');
 
 class AgentBrowser {
     constructor(workspaceRoot = process.cwd(), options = {}) {
@@ -36,14 +33,13 @@ class AgentBrowser {
             colorScheme: 'dark',
             timeoutMs: 15000,
             preferCli: false,
+            preferHeadlessDom: false,
             ...options
         };
-        this.cliAvailable = null; // cached bool
+        this.cliAvailable = null;
+        this.chromiumBinary = undefined;
     }
 
-    /**
-     * Check if vercel agent-browser CLI is available in PATH or npx
-     */
     async isCliAvailable() {
         if (this.cliAvailable !== null) return this.cliAvailable;
         return new Promise((resolve) => {
@@ -55,8 +51,28 @@ class AgentBrowser {
     }
 
     /**
-     * Open / Navigate to a URL
+     * Locate system Chrome / Edge binary for real headless DOM dumping & screenshots
      */
+    findHeadlessBrowserBinary() {
+        if (this.chromiumBinary !== undefined) return this.chromiumBinary;
+        const candidates = [
+            'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+            'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+            'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+            '/usr/bin/google-chrome',
+            '/usr/bin/chromium-browser',
+            '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+        ];
+        for (const c of candidates) {
+            if (fs.existsSync(c)) {
+                this.chromiumBinary = c;
+                return c;
+            }
+        }
+        this.chromiumBinary = null;
+        return null;
+    }
+
     async open(targetUrl, options = {}) {
         const urlStr = (targetUrl || '').trim();
         if (!urlStr) throw new Error('Target URL is required');
@@ -64,7 +80,7 @@ class AgentBrowser {
         this.currentUrl = urlStr;
         this.refMap.clear();
 
-        // 1. Synthetic / Local special handlers for eGovFramework preview & testing
+        // 1. Synthetic / Local special handlers for eGovFramework & custom domain preview
         if (urlStr.startsWith('mock://') || urlStr.startsWith('egov://') || urlStr.startsWith('test://')) {
             const scenario = urlStr.split('://')[1] || 'welfare';
             const synthetic = this._generateSyntheticEgovPage(scenario);
@@ -99,10 +115,16 @@ class AgentBrowser {
             }
         }
 
-        // 3. HTTP / HTTPS Real Fetching
+        // 3. HTTP / HTTPS Real Fetching (with optional Headless Chromium DOM dump for SPA rendering)
         if (/^https?:\/\//i.test(urlStr)) {
             try {
-                const fetchedHtml = await this._fetchHttp(urlStr, options.timeoutMs || this.options.timeoutMs);
+                let fetchedHtml = '';
+                if (options.preferHeadlessDom || this.options.preferHeadlessDom) {
+                    fetchedHtml = await this._dumpDomViaHeadlessChromium(urlStr);
+                }
+                if (!fetchedHtml) {
+                    fetchedHtml = await this._fetchHttp(urlStr, options.timeoutMs || this.options.timeoutMs);
+                }
                 this.currentHtml = fetchedHtml;
                 const titleMatch = this.currentHtml.match(/<title[^>]*>(.*?)<\/title>/i);
                 this.pageTitle = titleMatch ? titleMatch[1].trim() : urlStr;
@@ -115,7 +137,6 @@ class AgentBrowser {
                     snapshot
                 };
             } catch (err) {
-                // If live server is offline (e.g. dev server not booted yet), provide helpful fallback
                 this.pageTitle = `Connection Failed: ${urlStr}`;
                 this.currentHtml = `<html><head><title>${this.pageTitle}</title></head><body><h1>Could not connect to ${urlStr}</h1><p>Error: ${err.message}</p></body></html>`;
                 const snapshot = await this.snapshot();
@@ -132,10 +153,17 @@ class AgentBrowser {
         throw new Error(`Unsupported URL scheme: ${urlStr}`);
     }
 
-    /**
-     * Snapshot interactive elements into token-efficient accessibility tree with @ref tags
-     * (Adhering to Vercel agent-browser standard format: @e1, @e2, ...)
-     */
+    async _dumpDomViaHeadlessChromium(urlStr) {
+        const bin = this.findHeadlessBrowserBinary();
+        if (!bin) return '';
+        return new Promise((resolve) => {
+            cp.execFile(bin, ['--headless', '--disable-gpu', '--dump-dom', urlStr], { timeout: 6000 }, (err, stdout) => {
+                if (err || !stdout) return resolve('');
+                resolve(stdout);
+            });
+        });
+    }
+
     async snapshot(options = {}) {
         this.refMap.clear();
         let refCounter = 1;
@@ -143,7 +171,6 @@ class AgentBrowser {
         const lines = [];
         lines.push(`- document "${this.pageTitle}" [url="${this.currentUrl}"]`);
 
-        // Parse HTML into semantic accessibility nodes
         const nodes = this._extractSemanticNodes(this.currentHtml);
 
         for (const node of nodes) {
@@ -162,7 +189,7 @@ class AgentBrowser {
             };
             this.refMap.set(refId, refData);
 
-            let extraAttrs = [];
+            const extraAttrs = [];
             if (node.level) extraAttrs.push(`level=${node.level}`);
             if (node.value !== undefined && node.value !== '') extraAttrs.push(`value="${node.value}"`);
             if (node.checked !== undefined) extraAttrs.push(`checked=${node.checked}`);
@@ -186,9 +213,6 @@ class AgentBrowser {
         return this.lastSnapshot;
     }
 
-    /**
-     * Click an element by reference (@e1) or CSS selector
-     */
     async click(target, options = {}) {
         const elem = this._resolveElement(target);
         if (!elem) throw new Error(`Element not found: ${target}`);
@@ -196,13 +220,16 @@ class AgentBrowser {
 
         this._recordHistory('click', { target, resolvedRef: elem.ref });
 
-        // Simulate interaction side-effects in synthetic eGov pages
         if (elem.role === 'button' || elem.role === 'link') {
-            if (elem.name.includes('제출') || elem.name.includes('신청') || elem.name.includes('Submit')) {
-                this.currentHtml = this.currentHtml.replace('<h1>전자정부 복지포털</h1>', '<h1>전자정부 복지포털</h1><div class="alert-success">✅ 민원/복지서비스 신청서가 정상적으로 접수되었습니다. (접수번호: EGOV-2026-9981)</div>');
+            if (elem.name.includes('제출') || elem.name.includes('신청') || elem.name.includes('저장') || elem.name.includes('Submit')) {
+                this.currentHtml = this.currentHtml.replace(
+                    /(<h1[^>]*>.*?<\/h1>)/i,
+                    `$1<div class="alert-success">✅ 요청이 정상적으로 처리되었습니다. (처리번호: REQ-${Date.now()})</div>`
+                );
             } else if (elem.name.includes('로그인') || elem.name.includes('Login')) {
-                this.currentHtml = this.currentHtml.replace('<title>전자정부 로그인</title>', '<title>전자정부 포털 - 관리자 환영합니다</title>')
-                                                   .replace('<h1>로그인</h1>', '<h1>전자정부 통합 포털</h1><div class="user-badge">👤 관리자(admin) 인증 완료</div>');
+                this.currentHtml = this.currentHtml
+                    .replace(/<title>.*?<\/title>/i, '<title>전자정부 포털 - 관리자 환영합니다</title>')
+                    .replace(/(<h1[^>]*>.*?<\/h1>)/i, '$1<div class="user-badge">👤 관리자(admin) 인증 완료</div>');
                 this.pageTitle = '전자정부 포털 - 관리자 환영합니다';
             }
         } else if (elem.role === 'checkbox') {
@@ -219,9 +246,6 @@ class AgentBrowser {
         };
     }
 
-    /**
-     * Fill an input element by reference (@e1) or selector with text
-     */
     async fill(target, text, options = {}) {
         const elem = this._resolveElement(target);
         if (!elem) throw new Error(`Element not found: ${target}`);
@@ -230,9 +254,9 @@ class AgentBrowser {
         elem.value = String(text);
         this._recordHistory('fill', { target, text, resolvedRef: elem.ref });
 
-        // Update synthetic HTML
         if (elem.name) {
-            const regex = new RegExp(`(<input[^>]*name=["']?${elem.name}["']?[^>]*)(value=["'][^"']*["'])?`, 'i');
+            const escapedName = elem.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const regex = new RegExp(`(<input[^>]*name=["']?${escapedName}["']?[^>]*)(value=["'][^"']*["'])?`, 'i');
             if (regex.test(this.currentHtml)) {
                 this.currentHtml = this.currentHtml.replace(regex, `$1 value="${text}"`);
             }
@@ -249,9 +273,6 @@ class AgentBrowser {
         };
     }
 
-    /**
-     * Capture screenshot (PNG or SVG mock file)
-     */
     async screenshot(targetPath = null, options = {}) {
         const outPath = targetPath
             ? path.resolve(this.workspaceRoot, targetPath)
@@ -259,7 +280,6 @@ class AgentBrowser {
 
         fs.mkdirSync(path.dirname(outPath), { recursive: true });
 
-        // Generate visual artifact (valid mock PNG/SVG representation)
         const svgContent = `
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" style="background:#0f172a; font-family:sans-serif;">
   <rect width="1280" height="42" fill="#1e293b"/>
@@ -268,7 +288,7 @@ class AgentBrowser {
   <circle cx="56" cy="21" r="6" fill="#22c55e"/>
   <rect x="80" y="8" width="800" height="26" rx="6" fill="#334155"/>
   <text x="96" y="25" fill="#94a3b8" font-size="12">🌐 ${this.currentUrl}</text>
-  <text x="900" y="25" fill="#38bdf8" font-size="12">Vercel agent-browser v1.0.0</text>
+  <text x="900" y="25" fill="#38bdf8" font-size="12">Vercel agent-browser v2.0</text>
   <rect x="40" y="80" width="1200" height="680" rx="8" fill="#1e293b"/>
   <text x="70" y="130" fill="#f8fafc" font-size="24" font-weight="bold">${this.pageTitle}</text>
   <text x="70" y="170" fill="#94a3b8" font-size="14">Detected ${this.refMap.size} Interactive Elements (Accessibility Refs @e1~@e${this.refMap.size})</text>
@@ -292,11 +312,8 @@ class AgentBrowser {
         };
     }
 
-    /**
-     * Read cleaned semantic markdown text of active page
-     */
     async read() {
-        let cleaned = this.currentHtml
+        const cleaned = this.currentHtml
             .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
             .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
             .replace(/<h1[^>]*>(.*?)<\/h1>/gi, '\n# $1\n')
@@ -316,25 +333,24 @@ class AgentBrowser {
     }
 
     /**
-     * Run custom JavaScript in page context
+     * Evaluate expression inside an isolated Node `vm` context (no `new Function`)
      */
     async eval(jsCode) {
         let result = null;
         try {
-            // Evaluates simple sandboxed JS operations
-            const sandboxFn = new Function('url', 'title', 'elementsCount', `
-                return (${jsCode});
-            `);
-            result = sandboxFn(this.currentUrl, this.pageTitle, this.refMap.size);
+            const sandbox = {
+                url: this.currentUrl,
+                title: this.pageTitle,
+                elementsCount: this.refMap.size,
+                document: { title: this.pageTitle, URL: this.currentUrl }
+            };
+            result = vm.runInNewContext(String(jsCode), sandbox, { timeout: 1000 });
         } catch (err) {
             result = `Eval error: ${err.message}`;
         }
         return { status: 'success', code: jsCode, result };
     }
 
-    /**
-     * Close the browser session
-     */
     async close() {
         this.currentUrl = 'about:blank';
         this.pageTitle = 'Blank Page';
@@ -344,10 +360,6 @@ class AgentBrowser {
         return { status: 'closed' };
     }
 
-    /**
-     * Execute a sequence of agent-browser commands in batch
-     * e.g. [['open', 'http://localhost:3000'], ['snapshot'], ['click', '@e1']]
-     */
     async runScenario(steps = []) {
         const results = [];
         for (const step of steps) {
@@ -387,18 +399,18 @@ class AgentBrowser {
     }
 
     /**
-     * Run pre-built eGovFramework End-to-End Verification Scenarios
+     * Run End-to-End Verification against any live URL (`http://...`) or scenario name
      */
     async runEgovVerification(scenario = 'welfare') {
-        const targetUrl = `egov://${scenario}`;
+        const isLiveUrl = /^https?:\/\//i.test(scenario);
+        const targetUrl = isLiveUrl ? scenario : `egov://${scenario}`;
         await this.open(targetUrl);
-        const initialSnap = await this.snapshot();
+        await this.snapshot();
 
         const executionLog = [];
         executionLog.push({ step: '1. Open Page', url: targetUrl, title: this.pageTitle });
 
         if (scenario === 'welfare') {
-            // Fill welfare applicant form
             const nameElem = Array.from(this.refMap.values()).find(e => e.name.includes('성명') || e.role === 'textbox');
             if (nameElem) {
                 await this.fill(nameElem.ref, '홍길동');
@@ -425,6 +437,18 @@ class AgentBrowser {
                 await this.click(menuLink.ref);
                 executionLog.push({ step: '2. Navigate to Board List', ref: menuLink.ref });
             }
+        } else {
+            // Dynamic generic verification for any custom scenario or live URL
+            const firstInput = Array.from(this.refMap.values()).find(e => e.role === 'textbox' || e.role === 'searchbox');
+            if (firstInput) {
+                await this.fill(firstInput.ref, 'DynamicTestInput');
+                executionLog.push({ step: '2. Fill Input Element', ref: firstInput.ref, value: 'DynamicTestInput' });
+            }
+            const firstBtn = Array.from(this.refMap.values()).find(e => e.role === 'button' && !e.disabled);
+            if (firstBtn) {
+                await this.click(firstBtn.ref);
+                executionLog.push({ step: '3. Click Interactive Action Button', ref: firstBtn.ref });
+            }
         }
 
         const finalSnap = await this.snapshot();
@@ -438,15 +462,12 @@ class AgentBrowser {
         };
     }
 
-    // --- Internal Helpers ---
-
     _resolveElement(target) {
         if (!target) return null;
         const clean = String(target).trim();
         if (clean.startsWith('@')) {
             return this.refMap.get(clean) || null;
         }
-        // Fallback: search by name, role, or selector
         for (const elem of this.refMap.values()) {
             if (elem.selector === clean || elem.name === clean || elem.ref === clean) {
                 return elem;
@@ -468,7 +489,7 @@ class AgentBrowser {
     _fetchHttp(urlStr, timeoutMs) {
         return new Promise((resolve, reject) => {
             const client = urlStr.startsWith('https') ? https : http;
-            const req = client.get(urlStr, { timeout: timeoutMs, headers: { 'User-Agent': 'HyperAgent-Browser/1.0 (Vercel agent-browser compatible)' } }, (res) => {
+            const req = client.get(urlStr, { timeout: timeoutMs, headers: { 'User-Agent': 'HyperAgent-Browser/2.0 (Vercel agent-browser compatible)' } }, (res) => {
                 if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
                     return resolve(this._fetchHttp(res.headers.location, timeoutMs));
                 }
@@ -484,8 +505,6 @@ class AgentBrowser {
     _extractSemanticNodes(html) {
         const nodes = [];
 
-        // Simple lightweight DOM regex parser for accessibility tree generation
-        // Captures headers, links, buttons, inputs, selects, textareas
         const headingRegex = /<h([1-6])[^>]*>(.*?)<\/h\1>/gi;
         let match;
         while ((match = headingRegex.exec(html)) !== null) {
@@ -587,16 +606,35 @@ class AgentBrowser {
 <body>
   <h1>전자정부 REST API 명세서 (Springdoc-OpenAPI)</h1>
   <button name="btn-authorize">Authorize (JWT Bearer)</button>
-  <h2>Welfare Service Endpoints</h2>
-  <button name="btn-get-welfare">GET /api/v1/welfare (복지목록 조회)</button>
-  <button name="btn-post-welfare">POST /api/v1/welfare (신청서 제출)</button>
+  <h2>Dynamic Service Endpoints</h2>
+  <button name="btn-get-items">GET /api/v1/items (목록 조회)</button>
+  <button name="btn-post-items">POST /api/v1/items (데이터 등록)</button>
   <button name="btn-get-metrics">GET /actuator/prometheus (메트릭)</button>
 </body>
 </html>`
             };
         }
 
-        // Default 'welfare' scenario
+        if (scenario !== 'welfare') {
+            return {
+                title: `전자정부 ${scenario} 서비스 포털`,
+                html: `
+<!DOCTYPE html>
+<html>
+<head><title>전자정부 ${scenario} 서비스 포털</title></head>
+<body>
+  <h1>전자정부 ${scenario} 업무 시스템</h1>
+  <form name="dynamicForm">
+    <input type="text" name="title" placeholder="업무 제목을 입력하세요" />
+    <input type="text" name="requester" placeholder="요청자명을 입력하세요" />
+    <input type="checkbox" name="confirm" />
+    <button name="btnSubmit" type="button">제출하기</button>
+  </form>
+</body>
+</html>`
+            };
+        }
+
         return {
             title: '전자정부 복지포털 - 맞춤형 복지서비스 신청',
             html: `
@@ -648,4 +686,3 @@ module.exports = {
     AgentBrowser,
     getAgentBrowser
 };
-

@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: egov-notice
+  namespace: egovvibe
+spec:
+  selector:
+    app: egov-notice
+  ports:
+    - port: 9100
+      targetPort: 9100

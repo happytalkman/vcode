@@ -1,0 +1,267 @@
+{
+  "schema_version": 1,
+  "diagram_type": "class",
+  "meta": {
+    "title": "민원 접수 및 처리 시스템과 공지사항. 승인/반려 워크플로 포함, 통계 포함 — 클래스 다이어그램",
+    "output": "class.html",
+    "quality_profile": "eGovVibe",
+    "visual_preset": "egov-msa",
+    "locale": "ko",
+    "views": [
+      "overview"
+    ]
+  },
+  "types": [
+    {
+      "id": "cls-notice-controller",
+      "label": "EgovNoticeController",
+      "kind": "class",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        "@RequestMapping(\"/notice\")"
+      ],
+      "methods": [
+        "selectList",
+        "selectDetail",
+        "insert",
+        "update",
+        "delete",
+        "approve",
+        "reject",
+        "stats",
+        "handleBizException"
+      ]
+    },
+    {
+      "id": "cls-notice-service",
+      "label": "EgovNoticeService",
+      "kind": "interface",
+      "row": 1,
+      "col": 2,
+      "attributes": [],
+      "methods": [
+        "selectList",
+        "selectDetail",
+        "insert",
+        "update",
+        "delete",
+        "approve",
+        "reject",
+        "stats"
+      ]
+    },
+    {
+      "id": "cls-notice-impl",
+      "label": "EgovNoticeServiceImpl",
+      "kind": "class",
+      "row": 1,
+      "col": 3,
+      "attributes": [
+        "extends EgovAbstractServiceImpl"
+      ],
+      "methods": [
+        "selectList",
+        "selectDetail",
+        "insert",
+        "update",
+        "delete",
+        "approve",
+        "reject",
+        "stats"
+      ]
+    },
+    {
+      "id": "cls-notice-mapper",
+      "label": "EgovNoticeMapper",
+      "kind": "interface",
+      "row": 1,
+      "col": 4,
+      "attributes": [
+        "eGov @Mapper"
+      ],
+      "methods": [
+        "selectList",
+        "selectDetail",
+        "insert",
+        "update",
+        "delete",
+        "updateApproval",
+        "selectStats"
+      ]
+    },
+    {
+      "id": "cls-notice-vo",
+      "label": "EgovNoticeVO",
+      "kind": "class",
+      "row": 2,
+      "col": 2,
+      "attributes": [
+        "title: String",
+        "content: String",
+        "writer: String",
+        "hitCnt: int",
+        "category: String",
+        "status: String",
+        "approverId: String",
+        "rejectReason: String",
+        "regDt: LocalDateTime",
+        "updtDt: LocalDateTime"
+      ],
+      "methods": [
+        "getter/setter"
+      ]
+    },
+    {
+      "id": "cls-complaint-controller",
+      "label": "EgovComplaintController",
+      "kind": "class",
+      "row": 4,
+      "col": 1,
+      "attributes": [
+        "@RequestMapping(\"/complaint\")"
+      ],
+      "methods": [
+        "selectList",
+        "selectDetail",
+        "insert",
+        "update",
+        "delete",
+        "approve",
+        "reject",
+        "stats",
+        "handleBizException"
+      ]
+    },
+    {
+      "id": "cls-complaint-service",
+      "label": "EgovComplaintService",
+      "kind": "interface",
+      "row": 4,
+      "col": 2,
+      "attributes": [],
+      "methods": [
+        "selectList",
+        "selectDetail",
+        "insert",
+        "update",
+        "delete",
+        "approve",
+        "reject",
+        "stats"
+      ]
+    },
+    {
+      "id": "cls-complaint-impl",
+      "label": "EgovComplaintServiceImpl",
+      "kind": "class",
+      "row": 4,
+      "col": 3,
+      "attributes": [
+        "extends EgovAbstractServiceImpl"
+      ],
+      "methods": [
+        "selectList",
+        "selectDetail",
+        "insert",
+        "update",
+        "delete",
+        "approve",
+        "reject",
+        "stats"
+      ]
+    },
+    {
+      "id": "cls-complaint-mapper",
+      "label": "EgovComplaintMapper",
+      "kind": "interface",
+      "row": 4,
+      "col": 4,
+      "attributes": [
+        "eGov @Mapper"
+      ],
+      "methods": [
+        "selectList",
+        "selectDetail",
+        "insert",
+        "update",
+        "delete",
+        "updateApproval",
+        "selectStats"
+      ]
+    },
+    {
+      "id": "cls-complaint-vo",
+      "label": "EgovComplaintVO",
+      "kind": "class",
+      "row": 5,
+      "col": 2,
+      "attributes": [
+        "title: String",
+        "content: String",
+        "applicantId: String",
+        "telno: String",
+        "deptCd: String",
+        "status: String",
+        "purpose: String",
+        "approverId: String",
+        "rejectReason: String",
+        "regDt: LocalDateTime",
+        "updtDt: LocalDateTime"
+      ],
+      "methods": [
+        "getter/setter"
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "rel-1",
+      "from": "cls-notice-controller",
+      "to": "cls-notice-service",
+      "kind": "dependency"
+    },
+    {
+      "id": "rel-2",
+      "from": "cls-notice-impl",
+      "to": "cls-notice-service",
+      "kind": "realization"
+    },
+    {
+      "id": "rel-3",
+      "from": "cls-notice-impl",
+      "to": "cls-notice-mapper",
+      "kind": "dependency"
+    },
+    {
+      "id": "rel-4",
+      "from": "cls-notice-controller",
+      "to": "cls-notice-vo",
+      "kind": "association"
+    },
+    {
+      "id": "rel-5",
+      "from": "cls-complaint-controller",
+      "to": "cls-complaint-service",
+      "kind": "dependency"
+    },
+    {
+      "id": "rel-6",
+      "from": "cls-complaint-impl",
+      "to": "cls-complaint-service",
+      "kind": "realization"
+    },
+    {
+      "id": "rel-7",
+      "from": "cls-complaint-impl",
+      "to": "cls-complaint-mapper",
+      "kind": "dependency"
+    },
+    {
+      "id": "rel-8",
+      "from": "cls-complaint-controller",
+      "to": "cls-complaint-vo",
+      "kind": "association"
+    }
+  ]
+}

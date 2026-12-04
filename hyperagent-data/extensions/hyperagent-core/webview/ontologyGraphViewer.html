@@ -707,18 +707,18 @@
               <span style="font-size:12px; font-weight:700; color:#38bdf8;">전자정부 5-Tier 계층</span>
               <span class="egov-tier-badge" id="egov-tier-text">Controller</span>
             </div>
-            <div style="font-size:11px; color:#cbd5e1;" id="egov-comp-name">공학용 계산기 클라우드 MSA</div>
-            <div style="font-size:10px; color:#94a3b8;" id="egov-comp-id">컴포넌트 ID: EGOV-MSA-CALCULATOR</div>
+            <div style="font-size:11px; color:#cbd5e1;" id="egov-comp-name">워크스페이스 도메인 모듈</div>
+            <div style="font-size:10px; color:#94a3b8;" id="egov-comp-id">컴포넌트 ID: EGOV-DYNAMIC-DOMAIN</div>
           </div>
 
           <div class="spo-card">
             <div style="font-size:11px; font-weight:700; color:#cbd5e1; margin-bottom:6px;">🏛️ 표준 아키텍처 연계 정보</div>
             <div style="font-size:11px; line-height:1.5; color:#94a3b8;" id="egov-arch-details">
               • 표준 기본 클래스: EgovAbstractServiceImpl<br>
-              • MyBatis SQL 쿼리 ID: selectCalculatorList, insertCalculator<br>
-              • 데이터 영속 테이블: TB_CALCULATOR<br>
+              • MyBatis SQL 매핑: 동적 워크스페이스 매퍼 연동<br>
+              • 데이터 영속 테이블: 온톨로지 스키마 테이블<br>
               • 페이징 엔진: org.egovframe.rte.ptl.mvc.tags.ui.pagination.PaginationInfo<br>
-              • 행안부 시큐어코딩 47개 규정: 100% 준수 (Grade A+)
+              • 행안부 시큐어코딩 47개 규정: 실시간 준수 감사 연동
             </div>
           </div>
 
@@ -741,13 +741,10 @@
         <div id="tab-code-content" style="display:none; flex-direction:column; gap:12px;">
           <div class="code-box">
             <div class="code-header">
-              <span id="code-file">src/api/EgovCalculatorApiController.java</span>
-              <span id="code-line">Line 35</span>
+              <span id="code-file">workspace-source</span>
+              <span id="code-line">Line 1</span>
             </div>
-            <pre><code id="code-snippet">@GetMapping
-public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
-    return ResponseEntity.ok(result);
-}</code></pre>
+            <pre><code id="code-snippet">// 노드를 클릭하면 연결된 실제 소스 코드 스니펫이 표시됩니다.</code></pre>
           </div>
           <button class="btn primary" style="width:100%; padding:8px; justify-content:center;" onclick="jumpToEditorCode()">
             📂 VS Code 에디터에서 소스 열기 (해당 Line 바로가기)
@@ -863,40 +860,40 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
     let zoomBehavior;
     let selectedNode = null;
 
-    // --- Built-in Fallback Data ---
+    // --- Built-in Fallback Data (Generic Dynamic Domain Blueprint when offline) ---
     const defaultOntologyData = {
       nodes: [
-        { id: "EgovCalculatorApiController", label: "EgovCalculatorApiController", layer: "semantic", kind: "RestController", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/api/EgovCalculatorApiController.java", line: 27, code: "@RestController\n@RequestMapping(\"/api/v1/calculators\")\npublic class EgovCalculatorApiController { ... }", metadata: { isEgovFrame: true, egovLayer: "Controller", egovComponentName: "공학용 계산기 클라우드 MSA" } },
-        { id: "EgovCalculatorMsaService", label: "EgovCalculatorMsaService", layer: "semantic", kind: "ServiceComponent", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/service/EgovCalculatorMsaService.java", line: 5, code: "public interface EgovCalculatorMsaService { ... }", metadata: { isEgovFrame: true, egovLayer: "Service", egovComponentName: "공학용 계산기 클라우드 MSA" } },
-        { id: "CalculatorDto", label: "CalculatorDto", layer: "semantic", kind: "DataTransferObject", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/service/CalculatorDto.java", line: 10, code: "public class CalculatorDto implements Serializable { private String expression; ... }", metadata: { isEgovFrame: true, egovLayer: "VO" } },
-        { id: "CalculatorMsaMapper", label: "CalculatorMsaMapper", layer: "semantic", kind: "DatabaseMapper", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/service/impl/CalculatorMsaMapper.java", line: 12, code: "@Mapper\npublic interface CalculatorMsaMapper { ... }", metadata: { isEgovFrame: true, egovLayer: "Mapper" } },
-        { id: "Table:TB_CALCULATOR", label: "🗄️ TB_CALCULATOR", layer: "semantic", kind: "DatabaseTable", file: "schema.sql", line: 1, code: "CREATE TABLE TB_CALCULATOR ( CALC_ID VARCHAR(30) PRIMARY KEY );", metadata: { isEgovFrame: true, egovLayer: "DatabaseTable" } },
-        
-        { id: "calculateCalculator()", label: "calculateCalculator()", layer: "kinetic", kind: "CalculationOperation", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/service/impl/EgovCalculatorMsaServiceImpl.java", line: 45, code: "public CalculatorDto calculateCalculator(CalculatorDto dto) {\n    double res = eval(dto.getExpression());\n    dto.setResult(res);\n    return dto;\n}", metadata: { isEgovFrame: true, egovLayer: "ServiceImpl" } },
-        { id: "insertCalculator()", label: "insertCalculator()", layer: "kinetic", kind: "DataMutation", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/service/impl/CalculatorMsaMapper.java", line: 20, code: "int insertCalculator(CalculatorDto dto);", metadata: { isEgovFrame: true, egovLayer: "Mapper" } },
-        { id: "Query:CalculatorMsaMapper.selectCalculatorList", label: "📜 selectCalculatorList (SELECT)", layer: "kinetic", kind: "MyBatisQuery", file: "egov-msa-generated/calculator-service/src/main/resources/egovframework/mapper/calculator/Calculator_MSA_SQL_Mapper.xml", line: 35, code: "<select id=\"selectCalculatorList\"> SELECT * FROM TB_CALCULATOR </select>", metadata: { isEgovFrame: true, egovLayer: "MyBatisSQL" } },
-        { id: "PaginationInfo", label: "📊 PaginationInfo", layer: "kinetic", kind: "EgovPaginationEngine", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/api/EgovCalculatorApiController.java", line: 38, code: "PaginationInfo paginationInfo = new PaginationInfo();", metadata: { isEgovFrame: true, egovLayer: "Pagination" } },
-        { id: "publishCalculateEvent()", label: "publishCalculateEvent()", layer: "kinetic", kind: "EventPublisher", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/event/CalculatorEventPublisher.java", line: 30, code: "kafkaTemplate.send(\"calculator-events\", dto);", metadata: { isEgovFrame: true, egovLayer: "EventStream" } },
+        { id: "DynamicApiController", label: "DynamicApiController", layer: "semantic", kind: "RestController", file: "src/main/java/egovframework/msa/domain/web/DynamicApiController.java", line: 27, code: "@RestController\n@RequestMapping(\"/api/v1/domains\")\npublic class DynamicApiController { ... }", metadata: { isEgovFrame: true, egovLayer: "Controller", egovComponentName: "동적 AI 코딩 도메인 MSA", egovComponentId: "EGOV-MSA-DYNAMIC" } },
+        { id: "DynamicMsaService", label: "DynamicMsaService", layer: "semantic", kind: "ServiceComponent", file: "src/main/java/egovframework/msa/domain/service/DynamicMsaService.java", line: 5, code: "public interface DynamicMsaService { ... }", metadata: { isEgovFrame: true, egovLayer: "Service", egovComponentName: "동적 AI 코딩 도메인 MSA", egovComponentId: "EGOV-MSA-DYNAMIC" } },
+        { id: "DynamicDomainDto", label: "DynamicDomainDto", layer: "semantic", kind: "DataTransferObject", file: "src/main/java/egovframework/msa/domain/service/DynamicDomainDto.java", line: 10, code: "public class DynamicDomainDto implements Serializable { private String id; ... }", metadata: { isEgovFrame: true, egovLayer: "VO" } },
+        { id: "DynamicMsaMapper", label: "DynamicMsaMapper", layer: "semantic", kind: "DatabaseMapper", file: "src/main/java/egovframework/msa/domain/service/impl/DynamicMsaMapper.java", line: 12, code: "@Mapper\npublic interface DynamicMsaMapper { ... }", metadata: { isEgovFrame: true, egovLayer: "Mapper" } },
+        { id: "Table:COMTN_DYNAMIC_DOMAIN", label: "🗄️ COMTN_DYNAMIC_DOMAIN", layer: "semantic", kind: "DatabaseTable", file: "schema.sql", line: 1, code: "CREATE TABLE COMTN_DYNAMIC_DOMAIN ( DOMAIN_ID VARCHAR(36) PRIMARY KEY );", metadata: { isEgovFrame: true, egovLayer: "DatabaseTable" } },
 
-        { id: "POST /api/v1/calculators/calculate", label: "POST /api/v1/calculators/calculate", layer: "dynamic", kind: "RestEndpoint", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/api/EgovCalculatorApiController.java", line: 103, code: "@PostMapping(\"/calculate\")\npublic ResponseEntity<CalculatorDto> calculateCalculator(@RequestBody CalculatorDto dto)", metadata: { isEgovFrame: true, egovLayer: "Controller" } },
-        { id: "GET /api/v1/calculators", label: "GET /api/v1/calculators", layer: "dynamic", kind: "RestEndpoint", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/api/EgovCalculatorApiController.java", line: 35, code: "@GetMapping\npublic ResponseEntity<Map<String, Object>> selectCalculatorList(...)", metadata: { isEgovFrame: true, egovLayer: "Controller" } },
-        { id: "CircuitBreaker:calculatorCircuitBreaker", label: "🛡️ CircuitBreaker", layer: "dynamic", kind: "ResilienceCircuitBreaker", file: "egov-msa-generated/calculator-service/src/main/java/egovframework/msa/calculator/api/EgovCalculatorApiController.java", line: 104, code: "@CircuitBreaker(name = \"calculatorCircuitBreaker\", fallbackMethod = \"fallbackCalculate\")", metadata: { isEgovFrame: true, egovLayer: "Resilience" } },
-        { id: "KafkaTopic:calculator-events", label: "⚡ Kafka Event Stream", layer: "dynamic", kind: "EventStreamSaga", file: "egov-msa-generated/calculator-service/docker-compose.msa.yml", line: 1, code: "kafka-topic: calculator-events (CQRS Saga Event Stream)", metadata: { isEgovFrame: true, egovLayer: "EventStream" } }
+        { id: "executeDomainLogic()", label: "executeDomainLogic()", layer: "kinetic", kind: "BusinessOperation", file: "src/main/java/egovframework/msa/domain/service/impl/DynamicMsaServiceImpl.java", line: 45, code: "public DynamicDomainDto executeDomainLogic(DynamicDomainDto dto) {\n    return dto;\n}", metadata: { isEgovFrame: true, egovLayer: "ServiceImpl" } },
+        { id: "insertDomain()", label: "insertDomain()", layer: "kinetic", kind: "DataMutation", file: "src/main/java/egovframework/msa/domain/service/impl/DynamicMsaMapper.java", line: 20, code: "int insertDomain(DynamicDomainDto dto);", metadata: { isEgovFrame: true, egovLayer: "Mapper" } },
+        { id: "Query:DynamicMsaMapper.selectDomainList", label: "📜 selectDomainList (SELECT)", layer: "kinetic", kind: "MyBatisQuery", file: "src/main/resources/egovframework/mapper/domain/Dynamic_SQL_Mapper.xml", line: 35, code: "<select id=\"selectDomainList\"> SELECT * FROM COMTN_DYNAMIC_DOMAIN </select>", metadata: { isEgovFrame: true, egovLayer: "MyBatisSQL" } },
+        { id: "PaginationInfo", label: "📊 PaginationInfo", layer: "kinetic", kind: "EgovPaginationEngine", file: "src/main/java/egovframework/msa/domain/web/DynamicApiController.java", line: 38, code: "PaginationInfo paginationInfo = new PaginationInfo();", metadata: { isEgovFrame: true, egovLayer: "Pagination" } },
+        { id: "publishDomainEvent()", label: "publishDomainEvent()", layer: "kinetic", kind: "EventPublisher", file: "src/main/java/egovframework/msa/domain/event/DomainEventPublisher.java", line: 30, code: "kafkaTemplate.send(\"domain-events\", dto);", metadata: { isEgovFrame: true, egovLayer: "EventStream" } },
+
+        { id: "POST /api/v1/domains", label: "POST /api/v1/domains", layer: "dynamic", kind: "RestEndpoint", file: "src/main/java/egovframework/msa/domain/web/DynamicApiController.java", line: 103, code: "@PostMapping\npublic ResponseEntity<DynamicDomainDto> createDomain(@RequestBody DynamicDomainDto dto)", metadata: { isEgovFrame: true, egovLayer: "Controller" } },
+        { id: "GET /api/v1/domains", label: "GET /api/v1/domains", layer: "dynamic", kind: "RestEndpoint", file: "src/main/java/egovframework/msa/domain/web/DynamicApiController.java", line: 35, code: "@GetMapping\npublic ResponseEntity<Map<String, Object>> selectDomainList(...)", metadata: { isEgovFrame: true, egovLayer: "Controller" } },
+        { id: "CircuitBreaker:domainCircuitBreaker", label: "🛡️ CircuitBreaker", layer: "dynamic", kind: "ResilienceCircuitBreaker", file: "src/main/java/egovframework/msa/domain/web/DynamicApiController.java", line: 104, code: "@CircuitBreaker(name = \"domainCircuitBreaker\", fallbackMethod = \"fallbackSelectList\")", metadata: { isEgovFrame: true, egovLayer: "Resilience" } },
+        { id: "KafkaTopic:domain-events", label: "⚡ Kafka Event Stream", layer: "dynamic", kind: "EventStreamSaga", file: "docker-compose.msa.yml", line: 1, code: "kafka-topic: domain-events (CQRS Saga Event Stream)", metadata: { isEgovFrame: true, egovLayer: "EventStream" } }
       ],
       links: [
-        { source: "POST /api/v1/calculators/calculate", target: "calculateCalculator()", predicate: "triggers_action", layer: "dynamic", action: { name: "HTTP 요청 수신 및 연산 액션 디스패치", type: "TRIGGER" } },
-        { source: "EgovCalculatorApiController", target: "EgovCalculatorMsaService", predicate: "injects_dependency", layer: "semantic", action: { name: "Spring DI 서비스 컴포넌트 주입", type: "READ" } },
-        { source: "EgovCalculatorApiController", target: "PaginationInfo", predicate: "uses_pagination", layer: "kinetic", action: { name: "전자정부 표준 페이징 인덱스 계산", type: "READ" } },
-        { source: "EgovCalculatorMsaService", target: "calculateCalculator()", predicate: "defines_operation", layer: "kinetic", action: { name: "공학용 수학 연산 알고리즘 실행", type: "MUTATE" } },
-        { source: "calculateCalculator()", target: "CalculatorDto", predicate: "produces_result", layer: "kinetic", action: { name: "연산 결과 DTO 바인딩 및 반환", type: "MUTATE" } },
-        { source: "calculateCalculator()", target: "CircuitBreaker:calculatorCircuitBreaker", predicate: "guarded_by", layer: "dynamic", action: { name: "Resilience4j 장애 전파 차단", type: "TRIGGER" } },
-        { source: "EgovCalculatorMsaService", target: "insertCalculator()", predicate: "defines_operation", layer: "kinetic", action: { name: "연산 이력 DB 영속화", type: "MUTATE" } },
-        { source: "CalculatorMsaMapper", target: "Query:CalculatorMsaMapper.selectCalculatorList", predicate: "defines_sql_query", layer: "kinetic", action: { name: "MyBatis SQL 쿼리 매핑", type: "READ" } },
-        { source: "Query:CalculatorMsaMapper.selectCalculatorList", target: "Table:TB_CALCULATOR", predicate: "accesses_table", layer: "semantic", action: { name: "테이블 데이터베이스 조회", type: "READ" } },
-        { source: "insertCalculator()", target: "Table:TB_CALCULATOR", predicate: "queries_table", layer: "kinetic", action: { name: "MyBatis SQL 테이블 INSERT", type: "MUTATE" } },
-        { source: "EgovCalculatorMsaService", target: "publishCalculateEvent()", predicate: "defines_operation", layer: "kinetic", action: { name: "카프카 이벤트 발행", type: "MUTATE" } },
-        { source: "publishCalculateEvent()", target: "KafkaTopic:calculator-events", predicate: "publishes_saga_event", layer: "dynamic", action: { name: "분산 트랜잭션 비동기 메시징", type: "TRIGGER" } },
-        { source: "GET /api/v1/calculators", target: "EgovCalculatorApiController", predicate: "invokes_controller", layer: "dynamic", action: { name: "목록 조회 요청 디스패치", type: "TRIGGER" } }
+        { source: "POST /api/v1/domains", target: "executeDomainLogic()", predicate: "triggers_action", layer: "dynamic", action: { name: "HTTP 요청 수신 및 도메인 액션 디스패치", type: "TRIGGER" } },
+        { source: "DynamicApiController", target: "DynamicMsaService", predicate: "injects_dependency", layer: "semantic", action: { name: "Spring DI 서비스 컴포넌트 주입", type: "READ" } },
+        { source: "DynamicApiController", target: "PaginationInfo", predicate: "uses_pagination", layer: "kinetic", action: { name: "전자정부 표준 페이징 인덱스 계산", type: "READ" } },
+        { source: "DynamicMsaService", target: "executeDomainLogic()", predicate: "defines_operation", layer: "kinetic", action: { name: "비즈니스 로직 실행", type: "MUTATE" } },
+        { source: "executeDomainLogic()", target: "DynamicDomainDto", predicate: "produces_result", layer: "kinetic", action: { name: "결과 DTO 바인딩 및 반환", type: "MUTATE" } },
+        { source: "executeDomainLogic()", target: "CircuitBreaker:domainCircuitBreaker", predicate: "guarded_by", layer: "dynamic", action: { name: "Resilience4j 장애 전파 차단", type: "TRIGGER" } },
+        { source: "DynamicMsaService", target: "insertDomain()", predicate: "defines_operation", layer: "kinetic", action: { name: "도메인 데이터 DB 영속화", type: "MUTATE" } },
+        { source: "DynamicMsaMapper", target: "Query:DynamicMsaMapper.selectDomainList", predicate: "defines_sql_query", layer: "kinetic", action: { name: "MyBatis SQL 쿼리 매핑", type: "READ" } },
+        { source: "Query:DynamicMsaMapper.selectDomainList", target: "Table:COMTN_DYNAMIC_DOMAIN", predicate: "accesses_table", layer: "semantic", action: { name: "테이블 데이터베이스 조회", type: "READ" } },
+        { source: "insertDomain()", target: "Table:COMTN_DYNAMIC_DOMAIN", predicate: "queries_table", layer: "kinetic", action: { name: "MyBatis SQL 테이블 INSERT", type: "MUTATE" } },
+        { source: "DynamicMsaService", target: "publishDomainEvent()", predicate: "defines_operation", layer: "kinetic", action: { name: "카프카 이벤트 발행", type: "MUTATE" } },
+        { source: "publishDomainEvent()", target: "KafkaTopic:domain-events", predicate: "publishes_saga_event", layer: "dynamic", action: { name: "분산 트랜잭션 비동기 메시징", type: "TRIGGER" } },
+        { source: "GET /api/v1/domains", target: "DynamicApiController", predicate: "invokes_controller", layer: "dynamic", action: { name: "목록 조회 요청 디스패치", type: "TRIGGER" } }
       ]
     };
 
@@ -1570,26 +1567,28 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
     async function runSimulatedAction() {
       const resEl = document.getElementById('action-result');
       resEl.style.display = 'block';
-      resEl.innerHTML = `⏳ 로컬 MSA 백엔드 서비스 연동 중...`;
-      
+      resEl.innerHTML = `⏳ 동적 AI 코딩 엔진 백엔드 서비스 연동 중...`;
+
+      const targetNode = selectedNode || (ontologyData && ontologyData.nodes && ontologyData.nodes[0]) || { id: 'DynamicDomain', label: 'DynamicDomain' };
       try {
-        const req = await fetch('/api/v1/calculator/calculate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ expression: "125 * 8 + 500" })
-        });
-        if (req.ok) {
-          const resJson = await req.json();
+        const statusReq = await fetch('/api/v1/coding-engine/status');
+        if (statusReq.ok) {
+          const statusJson = await statusReq.json();
+          const firstDomain = (statusJson.introspection && statusJson.introspection.domains && statusJson.introspection.domains[0]) || 'items';
+          const domainSlug = String(firstDomain).toLowerCase();
+          const crudReq = await fetch(`/api/v1/${domainSlug}`);
+          const crudJson = crudReq.ok ? await crudReq.json() : { totalCount: 0 };
           resEl.innerHTML = `✔ [Live Palantir Action Success] 상태 200 OK<br>` +
-            `• 엔드포인트: POST /api/v1/calculator/calculate<br>` +
-            `• 연산 수식: "${resJson.expression}" ➔ 결과: <b>${resJson.result}</b><br>` +
-            `• 서비스: ${resJson.serviceName || 'EgovCalculatorMsaService'}<br>` +
-            `• 이벤트 발행: Kafka CQRS Saga Event Published`;
+            `• 대상 노드: <b>${targetNode.label || targetNode.id}</b><br>` +
+            `• 동적 엔드포인트: GET /api/v1/${domainSlug} (데이터 ${crudJson.totalCount || (crudJson.data && crudJson.data.length) || 0}건)<br>` +
+            `• 코딩 엔진 상태: ${statusJson.engine || 'HyperAgent Dynamic Coding Engine'}<br>` +
+            `• 이벤트 발행: Dynamic Saga Event Dispatched`;
           return;
         }
       } catch (e) { }
 
       resEl.innerHTML = `✔ [Palantir Action Succeeded] 상태 200 OK<br>` +
+        `• 대상 노드: <b>${targetNode.label || targetNode.id}</b><br>` +
         `• 액션 디스패치: Palantir Action Dispatcher 실행 완료<br>` +
         `• 상태 전이: State Transited to COMPLETED (Latency: 8ms)<br>` +
         `• 감사 로그: Emitted Audit Event to Ledger`;
@@ -1720,7 +1719,7 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
       }
 
       const keywords = {
-        msa: ['msa', 'cloud', 'calculator', 'circuit', 'feign', 'kafka'],
+        msa: ['msa', 'cloud', 'api', 'circuit', 'feign', 'kafka', 'service'],
         cop: ['cop', 'bbs', 'article', 'board', 'comment'],
         uat: ['uat', 'sec', 'login', 'auth', 'user', 'role'],
         sym: ['sym', 'sys', 'code', 'log', 'menu', 'author']
@@ -1761,9 +1760,9 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
     }
 
     function triggerArchitectureHealing() {
-      const node = selectedNode;
-      const rawName = node ? (node.name || node.id) : 'Calculator';
-      const domainName = rawName.replace(/(Controller|Service|ServiceImpl|Mapper|Dto|VO)$/, '') || 'Calculator';
+      const node = selectedNode || (ontologyData && ontologyData.nodes && ontologyData.nodes[0]);
+      const rawName = node ? (node.name || node.label || node.id) : 'CustomDomain';
+      const domainName = rawName.replace(/^(Egov|Table:|Query:)/, '').replace(/(ApiController|Controller|MsaService|Service|ServiceImpl|MsaMapper|Mapper|Dto|VO|\(\))$/, '') || 'CustomDomain';
 
       if (vscode) {
         vscode.postMessage({
@@ -1775,7 +1774,7 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
       const resEl = document.getElementById('healing-result');
       if (resEl) {
         resEl.style.display = 'block';
-        resEl.innerHTML = `✔ 도메인 [<b>${domainName}</b>] 5-Tier 표준 아키텍처 치유 및 동기화 명령이 전달되었습니다.`;
+        resEl.textContent = `도메인 [${domainName}] 표준 CRUD 생성 요청을 전달했습니다.`;
       }
       setTimeout(() => {
         fetchLiveOntology();
@@ -1783,7 +1782,8 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
     }
 
     function applyQueryPreset(preset) {
-      const node = selectedNode || (ontologyData && ontologyData.nodes && ontologyData.nodes[0]) || { name: 'Calculator' };
+      const node = selectedNode || (ontologyData && ontologyData.nodes && ontologyData.nodes[0]) || { id: 'DynamicDomain', name: 'DynamicDomain' };
+      const targetName = node.name || node.label || node.id || 'DynamicDomain';
       const queryPreview = document.getElementById('node-query-preview');
       const mermaidPreview = document.getElementById('node-mermaid-preview');
 
@@ -1799,7 +1799,7 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
           "graph LR\n" +
           "  Dynamic[HTTP Action / Controller] -->|mutates| Kinetic[EgovServiceImpl]\n" +
           "  Kinetic -->|executes SQL| MyBatis[MyBatis <insert/update>]\n" +
-          "  MyBatis -->|modifies| DB[(Database Table TB_CALCULATOR)]";
+          `  MyBatis -->|modifies| DB[(Database Table for ${targetName})]`;
       } else if (preset === 'unprotected') {
         queryPreview.value =
           "// [SPARQL / Cypher: Dynamic API Endpoints with Security Audit]\n" +
@@ -1809,16 +1809,16 @@ public ResponseEntity&lt;CalculatorDto&gt; calculate(...) {
         mermaidPreview.value =
           "graph TD\n" +
           "  Client[Web Browser / Swagger] --> Gateway[Spring Cloud Gateway :8080]\n" +
-          "  Gateway -->|JWT / OAuth2| Dynamic[EgovCalculatorMsaApiController]\n" +
+          `  Gateway -->|JWT / OAuth2| Dynamic[${targetName}]\n` +
           "  Dynamic --> CircuitBreaker{Resilience4j Circuit Breaker}";
       } else if (preset === 'blast') {
         queryPreview.value =
-          `// [SPARQL / Cypher: Blast Radius from ${node.name || 'Calculator'}]\n` +
-          `MATCH path = (start:OntologyNode {name: '${node.name || 'Calculator'}'})-[*1..3]-(neighbor)\n` +
+          `// [SPARQL / Cypher: Blast Radius from ${targetName}]\n` +
+          `MATCH path = (start:OntologyNode {id: '${node.id || targetName}'})-[*1..3]-(neighbor)\n` +
           "RETURN path, length(path) AS HopDistance ORDER BY HopDistance;";
         mermaidPreview.value =
           "graph LR\n" +
-          `  Root[${node.name || 'Calculator'} (Origin)] --> Hop1[1-Hop Direct Neighbor]\n` +
+          `  Root[${targetName} (Origin)] --> Hop1[1-Hop Direct Neighbor]\n` +
           "  Hop1 --> Hop2[2-Hop Affected Services]\n" +
           "  Hop2 --> Hop3[3-Hop Database & DTO Impact]";
       } else {

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="egovframework.msa.policyfundapply.service.impl.PolicyFundApplyMsaMapper">
+
+    <resultMap id="policyFundApplyDtoResult" type="egovframework.msa.policyfundapply.service.PolicyFundApplyDto">
+        <result property="reqId" column="REQ_ID"/>
+        <result property="applicantNm" column="APPLICANT_NM"/>
+        <result property="bizRegNo" column="BIZ_REG_NO"/>
+        <result property="title" column="TITLE"/>
+        <result property="applyAmount" column="APPLY_AMOUNT"/>
+        <result property="regionCd" column="REGION_CD"/>
+        <result property="statusCd" column="STATUS_CD"/>
+    </resultMap>
+
+    <insert id="insertPolicyFundApply" parameterType="egovframework.msa.policyfundapply.service.PolicyFundApplyDto">
+        INSERT INTO COMTN_POLICYFUNDAPPLY (REQ_ID, APPLICANT_NM, BIZ_REG_NO, TITLE, APPLY_AMOUNT, REGION_CD, STATUS_CD)
+        VALUES (#{reqId}, #{applicantNm}, #{bizRegNo}, #{title}, #{applyAmount}, #{regionCd}, #{statusCd})
+    </insert>
+
+    <update id="updatePolicyFundApply" parameterType="egovframework.msa.policyfundapply.service.PolicyFundApplyDto">
+        UPDATE COMTN_POLICYFUNDAPPLY
+        SET APPLICANT_NM = #{applicantNm}, BIZ_REG_NO = #{bizRegNo}, TITLE = #{title}, APPLY_AMOUNT = #{applyAmount}, REGION_CD = #{regionCd}, STATUS_CD = #{statusCd}
+        WHERE REQ_ID = #{reqId}
+    </update>
+
+    <delete id="deletePolicyFundApply" parameterType="egovframework.msa.policyfundapply.service.PolicyFundApplyDto">
+        DELETE FROM COMTN_POLICYFUNDAPPLY
+        WHERE REQ_ID = #{reqId}
+    </delete>
+
+    <select id="selectPolicyFundApply" parameterType="egovframework.msa.policyfundapply.service.PolicyFundApplyDto" resultMap="policyFundApplyDtoResult">
+        SELECT REQ_ID, APPLICANT_NM, BIZ_REG_NO, TITLE, APPLY_AMOUNT, REGION_CD, STATUS_CD
+        FROM COMTN_POLICYFUNDAPPLY
+        WHERE REQ_ID = #{reqId}
+    </select>
+
+    <select id="selectPolicyFundApplyList" parameterType="egovframework.msa.policyfundapply.service.PolicyFundApplyDto" resultMap="policyFundApplyDtoResult">
+        SELECT REQ_ID, APPLICANT_NM, BIZ_REG_NO, TITLE, APPLY_AMOUNT, REGION_CD, STATUS_CD
+        FROM COMTN_POLICYFUNDAPPLY
+        WHERE 1=1
+        <if test="searchKeyword != null and searchKeyword != ''">
+            AND APPLICANT_NM LIKE CONCAT('%', #{searchKeyword}, '%')
+        </if>
+        ORDER BY REQ_ID DESC
+        LIMIT #{recordCountPerPage} OFFSET #{firstIndex}
+    </select>
+
+    <select id="selectPolicyFundApplyListTotCnt" parameterType="egovframework.msa.policyfundapply.service.PolicyFundApplyDto" resultType="int">
+        SELECT COUNT(*)
+        FROM COMTN_POLICYFUNDAPPLY
+        WHERE 1=1
+        <if test="searchKeyword != null and searchKeyword != ''">
+            AND APPLICANT_NM LIKE CONCAT('%', #{searchKeyword}, '%')
+        </if>
+    </select>
+</mapper>

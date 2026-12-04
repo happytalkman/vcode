@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: egov-notice
+  namespace: egovvibe
+  labels:
+    app: egov-notice
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: egov-notice
+  template:
+    metadata:
+      labels:
+        app: egov-notice
+    spec:
+      containers:
+        - name: egov-notice
+          image: ghcr.io/egovvibe/egovnotice:latest
+          ports:
+            - containerPort: 9100
+          envFrom:
+            - configMapRef:
+                name: egovvibe-config
+            - secretRef:
+                name: egovvibe-secret
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 9100
+            initialDelaySeconds: 30

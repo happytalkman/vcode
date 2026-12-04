@@ -429,10 +429,13 @@ class EgovEngine {
 	 * (DefaultVO, VO, Service, ServiceImpl, Mapper, Controller, MyBatis SQL XML, DDL & JSP)
 	 */
 	scaffoldCrud(options = {}) {
-		const rawDomain = String(options.domainName || 'Sample').trim();
+		const rawDomain = String(options.domainName || '').trim();
 		const domainPascal = rawDomain.charAt(0).toUpperCase() + rawDomain.slice(1).replace(/[^a-zA-Z0-9]/g, '');
+		if (!domainPascal || !String(options.koreanTitle || '').trim()) {
+			throw new Error('domainName and koreanTitle are required to generate an eGovFrame CRUD scaffold.');
+		}
 		const domainCamel = domainPascal.charAt(0).toLowerCase() + domainPascal.slice(1);
-		const koreanTitle = String(options.koreanTitle || `${domainPascal} 관리`).trim();
+		const koreanTitle = String(options.koreanTitle).trim();
 		const basePackage = String(options.basePackage || 'egovframework.let').trim().replace(/\.+$/, '');
 		const subPackage = String(options.subPackage || domainCamel.toLowerCase()).trim().toLowerCase();
 		const fullPackage = `${basePackage}.${subPackage}`;
@@ -1239,10 +1242,13 @@ ${columns.map((c, idx) => idx === 0
 	 * (Spring Boot 3 + Spring Cloud Gateway + Eureka + FeignClient + Resilience4j + Kafka Saga + Docker + K8s/K-PaaS + OpenAPI 3.0)
 	 */
 	scaffoldMsaService(options = {}) {
-		const rawDomain = String(options.domainName || 'Asset').trim();
+		const rawDomain = String(options.domainName || '').trim();
 		const domainPascal = rawDomain.charAt(0).toUpperCase() + rawDomain.slice(1).replace(/[^a-zA-Z0-9]/g, '');
+		if (!domainPascal || !String(options.koreanTitle || '').trim()) {
+			throw new Error('domainName and koreanTitle are required to generate an eGovFrame MSA scaffold.');
+		}
 		const domainCamel = domainPascal.charAt(0).toLowerCase() + domainPascal.slice(1);
-		const koreanTitle = String(options.koreanTitle || `${domainPascal} 클라우드 MSA 서비스`).trim();
+		const koreanTitle = String(options.koreanTitle).trim();
 		const serviceId = String(options.serviceId || `${domainCamel}-service`).trim().toLowerCase();
 		const basePackage = String(options.basePackage || 'egovframework.msa').trim().replace(/\.+$/, '');
 		const subPackage = String(options.subPackage || domainCamel.toLowerCase()).trim().toLowerCase();
@@ -2588,10 +2594,13 @@ scrape_configs:
 	 * 🧪 전자정부 클라우드 네이티브 MSA JUnit 5 + MockMvc + Mockito 단위·통합 테스트 & 감리용 테스트 결과서 자동 생성기
 	 */
 	generateMsaUnitTests(options = {}) {
-		const rawDomain = (options.domainName || 'WelfareOrder').trim();
+		const rawDomain = String(options.domainName || '').trim();
 		const domainPascal = rawDomain.charAt(0).toUpperCase() + rawDomain.slice(1);
+		if (!domainPascal || !String(options.koreanTitle || '').trim()) {
+			throw new Error('domainName and koreanTitle are required to generate MSA tests.');
+		}
 		const domainCamel = rawDomain.charAt(0).toLowerCase() + rawDomain.slice(1);
-		const koreanTitle = (options.koreanTitle || `${domainPascal} 마이크로서비스`).trim();
+		const koreanTitle = String(options.koreanTitle).trim();
 		const basePackage = (options.basePackage || 'egovframework.msa').trim();
 		const subPackage = (options.subPackage || domainPascal.toLowerCase()).trim();
 		const fullPackage = `${basePackage}.${subPackage}`;

@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "민원 접수 및 처리 시스템과 공지사항. 승인/반려 워크플로 포함, 통계 포함 — ERD",
+    "output": "erd.html",
+    "quality_profile": "eGovVibe",
+    "visual_preset": "egov-msa",
+    "locale": "ko",
+    "views": [
+      "overview"
+    ]
+  },
+  "entities": [
+    {
+      "id": "erd-notice",
+      "label": "egov_notice",
+      "tag": "공지사항",
+      "row": 1,
+      "col": 1,
+      "width": 220,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "BIGINT",
+          "key": "pk"
+        },
+        {
+          "name": "title",
+          "type": "VARCHAR(200)"
+        },
+        {
+          "name": "content",
+          "type": "TEXT"
+        },
+        {
+          "name": "writer",
+          "type": "VARCHAR(50)"
+        },
+        {
+          "name": "hit_cnt",
+          "type": "INT"
+        },
+        {
+          "name": "category",
+          "type": "VARCHAR(50)"
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(20)"
+        },
+        {
+          "name": "approver_id",
+          "type": "VARCHAR(50)"
+        },
+        {
+          "name": "reject_reason",
+          "type": "VARCHAR(1000)"
+        },
+        {
+          "name": "reg_user_id",
+          "type": "VARCHAR(50)"
+        },
+        {
+          "name": "reg_dt",
+          "type": "DATETIME"
+        },
+        {
+          "name": "updt_user_id",
+          "type": "VARCHAR(50)"
+        },
+        {
+          "name": "updt_dt",
+          "type": "DATETIME"
+        }
+      ]
+    },
+    {
+      "id": "erd-complaint",
+      "label": "egov_complaint",
+      "tag": "민원",
+      "row": 1,
+      "col": 2,
+      "width": 220,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "BIGINT",
+          "key": "pk"
+        },
+        {
+          "name": "title",
+          "type": "VARCHAR(200)"
+        },
+        {
+          "name": "content",
+          "type": "TEXT"
+        },
+        {
+          "name": "applicant_id",
+          "type": "VARCHAR(50)"
+        },
+        {
+          "name": "telno",
+          "type": "VARCHAR(20)"
+        },
+        {
+          "name": "dept_cd",
+          "type": "VARCHAR(20)"
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(20)"
+        },
+        {
+          "name": "purpose",
+          "type": "VARCHAR(500)"
+        },
+        {
+          "name": "approver_id",
+          "type": "VARCHAR(50)"
+        },
+        {
+          "name": "reject_reason",
+          "type": "VARCHAR(1000)"
+        },
+        {
+          "name": "reg_user_id",
+          "type": "VARCHAR(50)"
+        },
+        {
+          "name": "reg_dt",
+          "type": "DATETIME"
+        },
+        {
+          "name": "updt_user_id",
+          "type": "VARCHAR(50)"
+        },
+        {
+          "name": "updt_dt",
+          "type": "DATETIME"
+        }
+      ]
+    }
+  ],
+  "relationships": []
+}

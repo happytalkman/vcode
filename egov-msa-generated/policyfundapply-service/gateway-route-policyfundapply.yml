@@ -1,0 +1,15 @@
+# Spring Cloud Gateway (apigateway-service) 라우팅 및 JWT 인가 필터 설정
+spring:
+  cloud:
+    gateway:
+      routes:
+        - id: policyfundapply-service-route
+          uri: lb://policyfundapply-service
+          predicates:
+            - Path=/msa/policyfundapply/**
+          filters:
+            - RewritePath=/msa/policyfundapply/(?<segment>.*), /api/v1/policyfundapplys/${segment}
+            - name: CircuitBreaker
+              args:
+                name: policyfundapply-serviceGatewayCB
+                fallbackUri: forward:/fallback/policyfundapply

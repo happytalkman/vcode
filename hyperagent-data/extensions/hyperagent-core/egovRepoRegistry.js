@@ -358,19 +358,54 @@ function initFromOfficialRepo(workspaceRoot, shadowGit, options = {}) {
 	const domainPascal = ((options.domainName || 'CitizenService').trim()).replace(/^[a-z]/, c => c.toUpperCase());
 	const domainCamel = domainPascal.charAt(0).toLowerCase() + domainPascal.slice(1);
 	const koreanTitle = (options.koreanTitle || '대민행정통합서비스').trim();
-	const mode = (options.mode || 'starter').trim(); // 'starter' | 'clone'
-
-	const repoInfo = EGOV_OFFICIAL_REPOS.find(r => r.name.toLowerCase() === repoName.toLowerCase()) || EGOV_OFFICIAL_REPOS[0];
-	const targetRelDir = (options.targetDir || `egov-starters/${repoInfo.name}-${domainCamel}`).replace(/\\/g, '/');
+	const isArchify = ['archify', 'tt-a1i/archify'].includes(repoName.toLowerCase());
+	const mode = (options.mode || (options.shallowClone ? 'clone' : 'starter')).trim(); // 'starter' | 'clone'
+	const archifyRepo = {
+		name: 'archify',
+		title: 'Archify interactive architecture diagrams',
+		url: 'https://github.com/tt-a1i/archify',
+		cloneUrl: 'https://github.com/tt-a1i/archify.git',
+		starterType: 'archify-cli'
+	};
+	const repoInfo = isArchify ? archifyRepo : EGOV_OFFICIAL_REPOS.find(r => r.name.toLowerCase() === repoName.toLowerCase());
+	if (!repoInfo) throw new Error(`Unknown eGovFramework repository: ${repoName}`);
+	const defaultTarget = isArchify ? 'vendor/archify' : `egov-starters/${repoInfo.name}-${domainCamel}`;
+	const targetRelDir = (options.targetDir || defaultTarget).replace(/\\/g, '/');
 	const targetAbsDir = path.resolve(workspaceRoot, targetRelDir);
 
 	if (mode === 'clone') {
 		fs.mkdirSync(path.dirname(targetAbsDir), { recursive: true });
 		if (!fs.existsSync(targetAbsDir)) {
-			cp.execFileSync('git', ['clone', '--depth', '1', repoInfo.cloneUrl, targetAbsDir], {
+			const cloneArgs = ['clone', '--depth', '1'];
+			if (isArchify) cloneArgs.push('--filter=blob:none', '--sparse');
+			cloneArgs.push(repoInfo.cloneUrl, targetAbsDir);
+			cp.execFileSync('git', cloneArgs, {
 				cwd: workspaceRoot,
-				timeout: 45000
+				timeout: 180000
 			});
+			if (isArchify) {
+				cp.execFileSync('git', ['sparse-checkout', 'set', 'archify'], {
+					cwd: targetAbsDir,
+					timeout: 45000
+				});
+			}
+		}
+		if (isArchify) {
+			const demoRelDir = `${targetRelDir}/archify-demo`;
+			cp.execFileSync('node', [path.join('archify', 'bin', 'archify.mjs'), 'demo', path.join(targetAbsDir, 'archify-demo')], {
+				cwd: targetAbsDir,
+				timeout: 120000
+			});
+			return {
+				repoName: repoInfo.name,
+				title: repoInfo.title,
+				mode: 'clone-and-demo',
+				starterType: repoInfo.starterType,
+				targetDir: targetRelDir,
+				demoDir: demoRelDir,
+				generatedCount: 2,
+				generatedFiles: [targetRelDir, demoRelDir]
+			};
 		}
 		return {
 			repoName: repoInfo.name,

@@ -1,0 +1,32 @@
+{
+  "name": "egovvibe-sidebar",
+  "displayName": "eGovVibe Sidebar",
+  "description": "Start/stop eGovVibe MSA services and view the demo UI in the sidebar",
+  "version": "0.1.0",
+  "publisher": "egovvibe",
+  "engines": { "vscode": "^1.80.0" },
+  "main": "./extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [{ "id": "egovvibe", "title": "eGovVibe", "icon": "icon.svg" }]
+    },
+    "views": {
+      "egovvibe": [{ "type": "webview", "id": "egovvibe.panel", "name": "민원/공지 시스템" }]
+    },
+    "commands": [
+      { "command": "egovvibe.start", "title": "eGovVibe: 서비스 시작" },
+      { "command": "egovvibe.stop", "title": "eGovVibe: 서비스 중지" },
+      { "command": "egovvibe.openEditor", "title": "eGovVibe: 에디터에서 화면 열기" }
+    ],
+    "configuration": {
+      "title": "eGovVibe",
+      "properties": {
+        "egovvibe.root": {
+          "type": "string",
+          "default": "",
+          "description": "egovvibe-output 폴더 경로 (비우면 워크스페이스에서 자동 탐색)"
+        }
+      }
+    }
+  }
+}

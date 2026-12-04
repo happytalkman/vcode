@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "diagram_type": "tree",
+  "meta": {
+    "title": "민원 접수 및 처리 시스템과 공지사항. 승인/반려 워크플로 포함, 통계 포함 — 모듈 구조",
+    "output": "tree.html",
+    "quality_profile": "eGovVibe",
+    "visual_preset": "egov-msa",
+    "locale": "ko",
+    "views": [
+      "overview"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "root",
+      "label": "민원 접수 및 처리 시스템과 공지사항. 승인/반려 워크플로 포함, 통계 "
+    },
+    {
+      "id": "m-gateway",
+      "label": "GatewayServer",
+      "parent": "root",
+      "sublabel": ":9000"
+    },
+    {
+      "id": "m-eureka",
+      "label": "EurekaServer",
+      "parent": "root",
+      "sublabel": ":8761"
+    },
+    {
+      "id": "m-config",
+      "label": "ConfigServer",
+      "parent": "root",
+      "sublabel": ":8888"
+    },
+    {
+      "id": "m-notice",
+      "label": "EgovNotice",
+      "parent": "root",
+      "sublabel": ":9100"
+    },
+    {
+      "id": "n-notice-vo",
+      "label": "NoticeVO / SearchVO",
+      "parent": "m-notice",
+      "sublabel": "vo"
+    },
+    {
+      "id": "n-notice-svc",
+      "label": "NoticeService / Impl",
+      "parent": "m-notice",
+      "sublabel": "service.impl"
+    },
+    {
+      "id": "n-notice-web",
+      "label": "NoticeController",
+      "parent": "m-notice",
+      "sublabel": "web"
+    },
+    {
+      "id": "n-notice-db",
+      "label": "NoticeMapper + XML",
+      "parent": "m-notice",
+      "sublabel": "mapper (+ resources/mapper)"
+    },
+    {
+      "id": "n-notice-ddl",
+      "label": "db/egov_notice.sql",
+      "parent": "m-notice",
+      "sublabel": "DDL"
+    },
+    {
+      "id": "n-notice-test",
+      "label": "NoticeServiceTest",
+      "parent": "m-notice",
+      "sublabel": "test"
+    },
+    {
+      "id": "m-complaint",
+      "label": "EgovComplaint",
+      "parent": "root",
+      "sublabel": ":9101"
+    },
+    {
+      "id": "n-complaint-vo",
+      "label": "ComplaintVO / SearchVO",
+      "parent": "m-complaint",
+      "sublabel": "vo"
+    },
+    {
+      "id": "n-complaint-svc",
+      "label": "ComplaintService / Impl",
+      "parent": "m-complaint",
+      "sublabel": "service.impl"
+    },
+    {
+      "id": "n-complaint-web",
+      "label": "ComplaintController",
+      "parent": "m-complaint",
+      "sublabel": "web"
+    },
+    {
+      "id": "n-complaint-db",
+      "label": "ComplaintMapper + XML",
+      "parent": "m-complaint",
+      "sublabel": "mapper (+ resources/mapper)"
+    },
+    {
+      "id": "n-complaint-ddl",
+      "label": "db/egov_complaint.sql",
+      "parent": "m-complaint",
+      "sublabel": "DDL"
+    },
+    {
+      "id": "n-complaint-test",
+      "label": "ComplaintServiceTest",
+      "parent": "m-complaint",
+      "sublabel": "test"
+    }
+  ]
+}

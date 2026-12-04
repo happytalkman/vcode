@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: egov-complaint
+  namespace: egovvibe
+  labels:
+    app: egov-complaint
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: egov-complaint
+  template:
+    metadata:
+      labels:
+        app: egov-complaint
+    spec:
+      containers:
+        - name: egov-complaint
+          image: ghcr.io/egovvibe/egovcomplaint:latest
+          ports:
+            - containerPort: 9101
+          envFrom:
+            - configMapRef:
+                name: egovvibe-config
+            - secretRef:
+                name: egovvibe-secret
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 9101
+            initialDelaySeconds: 30
