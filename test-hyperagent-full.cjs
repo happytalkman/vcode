@@ -549,7 +549,7 @@ async function runTests() {
     console.log('[SUITE 17] Instant Local Dev Server & Live Web Preview Runner ("실행시켜줘" Engine)...');
     const { getLocalServerRunner } = require('./hyperagent-data/extensions/hyperagent-core/localServerRunner');
     const suite17Tools = agent.getAllTools();
-    assert.strictEqual(suite17Tools.length, 39, 'Total autonomous tools must be exactly 39 (35 core + 4 MCP)');
+    assert.strictEqual(suite17Tools.length, 45, 'Total autonomous tools must be exactly 45 (41 core + 4 MCP)');
 
     const serverRunner = getLocalServerRunner(workspaceRoot);
     const testPort = 8999;
@@ -748,6 +748,212 @@ async function runTests() {
     await serverRunner.stopServer(8996);
 
     console.log('  ✔ Verified Commercial-Grade eGovFrame 4.x ↔ Palantir Ontology 5-Tier Bridge (100% Architecture Integrity, MyBatis Query Nodes, SPO Causal Triples & Live API).\n');
+
+    // Suite 20: eGovFrame Development Guide Rules (Jakarta migration, extra audit rules, project/domain/build tools)
+    console.log('[SUITE 20] eGov Development Guide Rules, Jakarta Migration & Create/Add-Domain/Build Tools...');
+    const egovGuide = require('./hyperagent-data/extensions/hyperagent-core/egovGuide.js');
+    const mig = egovGuide.migrateJavaxToJakarta('import javax.servlet.http.HttpServletRequest;\nimport javax.sql.DataSource;\nimport javax.transaction.Transactional;\nimport javax.transaction.xa.XAResource;\nimport javax.annotation.Resource;\nimport javax.crypto.Cipher;\n');
+    assert.strictEqual(mig.count, 3, 'Only Jakarta EE packages must be migrated');
+    assert.ok(mig.content.includes('jakarta.servlet.http') && mig.content.includes('jakarta.transaction.Transactional') && mig.content.includes('jakarta.annotation.Resource'), 'javax → jakarta migration failed');
+    assert.ok(mig.content.includes('javax.sql.DataSource') && mig.content.includes('javax.transaction.xa.XAResource') && mig.content.includes('javax.crypto.Cipher'), 'JDK javax.* packages must be preserved');
+
+    const guideDir = 'egov-guide-suite-tmp';
+    const guideAbs = path.join(workspaceRoot, guideDir);
+    fs.rmSync(guideAbs, { recursive: true, force: true });
+    const guidePkgAbs = path.join(guideAbs, 'src/main/java/egovframework/guide');
+    fs.mkdirSync(path.join(guidePkgAbs, 'web'), { recursive: true });
+    fs.mkdirSync(path.join(guideAbs, 'src/main/resources/templates'), { recursive: true });
+    fs.writeFileSync(path.join(guidePkgAbs, 'GuideApplication.java'), 'package egovframework.guide;\nimport org.springframework.boot.autoconfigure.SpringBootApplication;\n@SpringBootApplication\npublic class GuideApplication {}\n', 'utf8');
+    fs.writeFileSync(path.join(guidePkgAbs, 'web/EgovBadController.java'), 'package egovframework.guide.web;\nimport javax.servlet.http.HttpServletRequest;\nimport javax.sql.DataSource;\npublic class EgovBadController {\n  private BadMapper badMapper;\n  void run(String id) throws Exception {\n    String sql = "SELECT * FROM T WHERE ID = \'" + id + "\'";\n    int n = new java.util.Random().nextInt();\n    try { Runtime.getRuntime().exec(id); } catch (Exception e) {}\n  }\n}\n', 'utf8');
+    fs.writeFileSync(path.join(guideAbs, 'src/main/resources/templates/list.html'), '<div th:utext="${content}"></div>\n', 'utf8');
+    fs.writeFileSync(path.join(guideAbs, 'src/main/resources/application.yml'), 'spring:\n  datasource:\n    password: plainSecret1\n    username: sa\n', 'utf8');
+    const guideAudit = agent.egovEngine.auditStandardAndSecurity(guideDir);
+    const guideRuleIds = guideAudit.findings.map(f => f.ruleId.split(' ')[0]);
+    for (const id of ['EGOV-JKT-01', 'EGOV-STD-03', 'MOIS-SEC-07', 'MOIS-SEC-08', 'MOIS-SEC-09', 'MOIS-SEC-10', 'MOIS-SEC-11', 'MOIS-SEC-12']) {
+        assert.ok(guideRuleIds.includes(id), `Guide audit must detect ${id}`);
+    }
+    assert.strictEqual(guideRuleIds.filter(id => id === 'EGOV-JKT-01').length, 1, 'javax.sql must not be flagged as legacy javax');
+    for (const rule of egovGuide.RULE_CATALOG) {
+        assert.ok(/^(MOIS-SEC|EGOV-(STD|JKT|MIG))-\d+$/.test(rule.id), 'Rule catalog ids must be well-formed');
+    }
+    console.log(`  ✔ Verified guide audit rules (${[...new Set(guideRuleIds)].length} distinct rules detected) & javax → jakarta migration (JDK javax.* preserved).`);
+
+    agent.setMode('Act Mode');
+    const addDomainRes = await agent.executeTool('egov_add_domain', { project_dir: guideDir, domain_name: 'Notice', korean_title: '공지사항관리' });
+    assert.ok(addDomainRes.includes('egovframework.guide.notice'), 'egov_add_domain must auto-detect the base package from @SpringBootApplication');
+    const noticeImpl = fs.readFileSync(path.join(guidePkgAbs, 'notice/service/impl/EgovNoticeServiceImpl.java'), 'utf8');
+    assert.ok(noticeImpl.includes('import jakarta.annotation.Resource;') && !/import\s+javax\.annotation/.test(noticeImpl), 'Scaffolded code must use jakarta.*');
+    assert.ok(/@Mapper\("noticeMapper"\)/.test(fs.readFileSync(path.join(guidePkgAbs, 'notice/service/impl/NoticeMapper.java'), 'utf8')), 'Non-Boot projects must keep the 4.x scaffold as-is');
+    const noPomBuild = await agent.executeTool('egov_build', { project_dir: guideDir });
+    // Boot 프로젝트(pom 에 spring-boot + thymeleaf)에서는 공식 boot-sample 관례의 전용 생성기를 쓴다
+    fs.rmSync(path.join(guideAbs, 'src/main/webapp'), { recursive: true, force: true });
+    fs.writeFileSync(path.join(guideAbs, 'pom.xml'), '<project><parent><artifactId>egovframe-boot-starter-parent</artifactId></parent><dependencies><dependency><artifactId>spring-boot-starter-thymeleaf</artifactId></dependency><dependency><artifactId>spring-boot-starter-validation</artifactId></dependency><dependency><artifactId>spring-boot-starter-test</artifactId></dependency></dependencies></project>', 'utf8');
+    fs.mkdirSync(path.join(guidePkgAbs, 'config'), { recursive: true });
+    fs.writeFileSync(path.join(guidePkgAbs, 'config/EgovConfigMapper.java'), [
+        'package egovframework.guide.config;',
+        'import org.egovframe.rte.psl.dataaccess.mapper.EgovMapper;',
+        'import org.egovframe.rte.fdl.idgnr.impl.EgovTableIdGnrServiceImpl;',
+        'class EgovConfigMapper {',
+        '  void f(org.springframework.core.io.support.PathMatchingResourcePatternResolver r, org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder b, org.springframework.context.support.ReloadableResourceBundleMessageSource m) throws Exception {',
+        '    r.getResources("classpath:/egovframework/sqlmap/guide/mappers/*.xml");',
+        '    b.addScripts("classpath:/db/guide_ddl.sql", "classpath:/db/guide_data.sql");',
+        '    m.setBasenames("classpath:/egovframework/message/message-common");',
+        '  }',
+        '}', ''].join('\n'), 'utf8');
+    fs.mkdirSync(path.join(guideAbs, 'src/main/resources/db'), { recursive: true });
+    fs.writeFileSync(path.join(guideAbs, 'src/main/resources/db/guide_ddl.sql'), 'CREATE TABLE IDS (TABLE_NAME VARCHAR(16) NOT NULL, NEXT_ID NUMERIC(30) NOT NULL);\n', 'utf8');
+    fs.writeFileSync(path.join(guideAbs, 'src/main/resources/db/guide_data.sql'), "INSERT INTO IDS VALUES('SAMPLE',1);\n", 'utf8');
+    fs.mkdirSync(path.join(guideAbs, 'src/main/resources/egovframework/message'), { recursive: true });
+    fs.writeFileSync(path.join(guideAbs, 'src/main/resources/egovframework/message/message-common.properties'), 'button.list=\\ubaa9\\ub85d\n', 'utf8');
+    fs.writeFileSync(path.join(guideAbs, 'src/main/resources/egovframework/message/message-common_en.properties'), 'button.list=List\n', 'utf8');
+
+    const bootDomain = agent.egovEngine.addDomain({ projectDir: guideDir, domainName: 'Board', koreanTitle: '게시판<관리>', columns: 'boardId:String:게시글ID, boardSj:String:제목:100:required, boardCn:text:내용, useAt:yn:사용여부, pubDe:date:게시일, rdcnt:int:조회수' });
+    assert.strictEqual(bootDomain.profile, 'egov-boot', 'Boot project must be detected');
+    assert.strictEqual(bootDomain.entryUrl, '/board/selectBoardList.do', 'Entry URL must follow select*List.do naming');
+    assert.strictEqual(bootDomain.todos.length, 0, 'A fully detected Boot project must leave no manual work');
+    const boardMapper = fs.readFileSync(path.join(guidePkgAbs, 'board/service/impl/BoardMapper.java'), 'utf8');
+    assert.ok(boardMapper.includes('@EgovMapper') && boardMapper.includes('mapper.EgovMapper;'), 'Boot mapper must use @EgovMapper');
+    const boardVo = fs.readFileSync(path.join(guidePkgAbs, 'board/service/BoardVO.java'), 'utf8');
+    assert.ok(boardVo.includes('import jakarta.validation.constraints.NotBlank;') && boardVo.includes('@Size(max = 100') && !/javax\./.test(boardVo), 'VO must use jakarta Bean Validation');
+    const boardImpl = fs.readFileSync(path.join(guidePkgAbs, 'board/service/impl/EgovBoardServiceImpl.java'), 'utf8');
+    assert.ok(boardImpl.includes('extends EgovAbstractServiceImpl') && boardImpl.includes('@Qualifier("egovBoardIdGnrService")') && !boardImpl.includes('@Resource'), 'ServiceImpl must extend EgovAbstractServiceImpl with constructor injection');
+    const boardCtl = fs.readFileSync(path.join(guidePkgAbs, 'board/web/EgovBoardController.java'), 'utf8');
+    assert.ok(boardCtl.includes('@Valid @ModelAttribute("boardVO") BoardVO') && boardCtl.includes('PaginationInfo') && !/Mapper\b/.test(boardCtl) && !boardCtl.includes('springmodules'), 'Controller must use @Valid, PaginationInfo and only the service layer');
+    const boardXml = fs.readFileSync(path.join(guideAbs, 'src/main/resources/egovframework/sqlmap/guide/mappers/Board_SQL.xml'), 'utf8');
+    assert.ok(boardXml.includes('#{boardSj}') && !boardXml.includes('${') && boardXml.includes('LIMIT #{recordCountPerPage} OFFSET #{firstIndex}'), 'Mapper XML must be placed in mapperLocations and use #{} binding only');
+    assert.ok(fs.existsSync(path.join(guidePkgAbs, 'config/EgovConfigBoardIdGnr.java')), 'ID generation bean config must be generated');
+    const boardList = fs.readFileSync(path.join(guideAbs, 'src/main/resources/templates/board/egovBoardList.html'), 'utf8');
+    const boardReg = fs.readFileSync(path.join(guideAbs, 'src/main/resources/templates/board/egovBoardRegister.html'), 'utf8');
+    assert.ok(boardList.includes('th:text="#{board.title}"') && boardList.includes('#{egov.ui.search}') && !boardList.includes('th:utext') && !/[^\x00-\x7F]/.test(boardList + boardReg), 'Templates must use message keys (ASCII only) and escaped output');
+    assert.ok(boardReg.includes('th:field="*{boardSj}"') && boardReg.includes('type="date"') && boardReg.includes('<textarea') && boardReg.includes('<select'), 'Register template must render inputs by column type');
+    const guideDdl = fs.readFileSync(path.join(guideAbs, 'src/main/resources/db/guide_ddl.sql'), 'utf8');
+    const guideData = fs.readFileSync(path.join(guideAbs, 'src/main/resources/db/guide_data.sql'), 'utf8');
+    assert.ok(guideDdl.includes('CREATE TABLE TB_BOARD') && guideDdl.includes('BOARD_SJ') && guideData.includes("INSERT INTO IDS VALUES('BOARD', 1);"), 'Table DDL and IDS row must be appended to the project init scripts');
+    const msgKo = fs.readFileSync(path.join(guideAbs, 'src/main/resources/egovframework/message/message-common.properties'), 'utf8');
+    const msgEn = fs.readFileSync(path.join(guideAbs, 'src/main/resources/egovframework/message/message-common_en.properties'), 'utf8');
+    assert.ok(msgKo.includes('board.title=\\uac8c\\uc2dc\\ud310<\\uad00\\ub9ac>') && msgKo.includes('button.list=') && msgEn.includes('board.title=Board') && msgEn.includes('egov.ui.search=Search'), 'Message bundles must receive escaped Korean and English labels');
+    const bootAudit = agent.egovEngine.auditStandardAndSecurity(guideDir + '/src/main/java/egovframework/guide/board');
+    assert.strictEqual(bootAudit.findings.length, 0, 'Generated Boot domain must pass the standard/security audit');
+    assert.throws(() => agent.egovEngine.addDomain({ projectDir: guideDir, domainName: 'Board' }), /이미/, 'Adding the same domain twice must be refused');
+    const ddlBefore = guideDdl.length;
+    agent.egovEngine.addDomain({ projectDir: guideDir, domainName: 'Board', koreanTitle: '게시판<관리>', columns: 'boardId:String:게시글ID, boardSj:String:제목:100:required, boardCn:text:내용, useAt:yn:사용여부, pubDe:date:게시일, rdcnt:int:조회수', overwrite: true });
+    assert.strictEqual((fs.readFileSync(path.join(guideAbs, 'src/main/resources/db/guide_ddl.sql'), 'utf8').match(/CREATE TABLE TB_BOARD/g) || []).length, 1, 'Init script must not get duplicate DDL');
+    assert.ok(ddlBefore > 0);
+    assert.ok(agent.egovEngine.findBootProjects().includes(guideDir), 'Boot project discovery must find the project');
+
+    // REST API · 단위 테스트 · 업무 기록
+    const boardApi = fs.readFileSync(path.join(guidePkgAbs, 'board/web/EgovBoardApiController.java'), 'utf8');
+    assert.ok(bootDomain.apiUrl === '/api/v1/board' && boardApi.includes('@RequestMapping("/api/v1/board")') && boardApi.includes('@Valid @RequestBody BoardVO') && boardApi.includes('ResponseEntity.notFound()') && !/Mapper\b/.test(boardApi), 'REST API controller must be generated on the service layer with validation');
+    const boardTestPath = path.join(guideAbs, 'src/test/java/egovframework/guide/board/service/impl/EgovBoardServiceImplTest.java');
+    assert.ok(bootDomain.hasTest && fs.readFileSync(boardTestPath, 'utf8').includes('@ExtendWith(MockitoExtension.class)'), 'Unit test must be generated when the project has a test starter');
+    const listedDomains = agent.egovEngine.listDomains(guideDir);
+    assert.ok(listedDomains.length === 1 && listedDomains[0].domainName === 'Board' && listedDomains[0].columns.includes('boardSj:String:제목:100:required'), 'Generated domains must be recorded for later modification');
+
+    // 항목 추가 · 삭제 · 변경 (한글명으로도 대상 지정)
+    const modOut = await agent.executeTool('egov_modify_domain', { project_dir: guideDir, domain_name: '게시판', add_columns: 'atchFileNm:String:첨부파일:200, endDe:date:종료일', remove_columns: '조회수', change_columns: 'boardSj:String:글 제목:150:required' });
+    assert.ok(modOut.startsWith('[업무 변경]') && modOut.includes('추가: atchFileNm, endDe') && modOut.includes('삭제: rdcnt') && modOut.includes('변경: boardSj'), 'egov_modify_domain must report added/removed/changed columns');
+    const boardVo2 = fs.readFileSync(path.join(guidePkgAbs, 'board/service/BoardVO.java'), 'utf8');
+    assert.ok(boardVo2.includes('private String atchFileNm;') && boardVo2.includes('private String endDe;') && !boardVo2.includes('rdcnt') && boardVo2.includes('@Size(max = 150'), 'VO must reflect the modified columns');
+    const boardXml2 = fs.readFileSync(path.join(guideAbs, 'src/main/resources/egovframework/sqlmap/guide/mappers/Board_SQL.xml'), 'utf8');
+    assert.ok(boardXml2.includes('ATCH_FILE_NM') && !boardXml2.includes('RDCNT'), 'Mapper XML must reflect the modified columns');
+    const guideDdl2 = fs.readFileSync(path.join(guideAbs, 'src/main/resources/db/guide_ddl.sql'), 'utf8');
+    assert.ok((guideDdl2.match(/CREATE TABLE TB_BOARD/g) || []).length === 1 && guideDdl2.includes('ATCH_FILE_NM') && !guideDdl2.includes('RDCNT') && guideDdl2.includes('CREATE TABLE IDS'), 'DDL block must be replaced in place without touching other tables');
+    const msgKo2 = fs.readFileSync(path.join(guideAbs, 'src/main/resources/egovframework/message/message-common.properties'), 'utf8');
+    assert.ok(msgKo2.includes('board.col.atchFileNm=') && !msgKo2.includes('board.col.rdcnt=') && (msgKo2.match(/board\.title=/g) || []).length === 1 && msgKo2.includes('button.list='), 'Message bundle must add new keys, drop removed ones and keep unrelated keys');
+    assert.ok(msgKo2.includes('board.col.boardSj=\\uae00 \\uc81c\\ubaa9'), 'Changed Korean label must be written to the bundle');
+
+    // 사람이 고친 파일은 덮어쓰지 않는다
+    fs.appendFileSync(path.join(guidePkgAbs, 'board/service/BoardVO.java'), '\n// hand edit\n');
+    const refusedOut = await agent.executeTool('egov_modify_domain', { project_dir: guideDir, domain_name: 'Board', add_columns: 'memo:String:메모' });
+    assert.ok(refusedOut.startsWith('[업무 변경 실패]') && refusedOut.includes('BoardVO.java') && fs.readFileSync(path.join(guidePkgAbs, 'board/service/BoardVO.java'), 'utf8').includes('// hand edit'), 'Hand-edited files must not be overwritten');
+    const forcedOut = await agent.executeTool('egov_modify_domain', { project_dir: guideDir, domain_name: 'Board', add_columns: 'memo:String:메모', force: true });
+    assert.ok(forcedOut.includes('추가: memo') && forcedOut.includes('덮어썼습니다'), 'force must overwrite and say so');
+    const noChange = await agent.executeTool('egov_modify_domain', { project_dir: guideDir, domain_name: 'Board', add_columns: 'memo:String:메모', remove_columns: '없는항목,boardId' });
+    assert.ok(noChange.startsWith('[업무 변경 없음]') && noChange.includes('없는항목') && noChange.includes('PK'), 'No-op modification must explain why nothing changed');
+    const unknownDomain = await agent.executeTool('egov_modify_domain', { project_dir: guideDir, domain_name: 'Nope' });
+    assert.ok(unknownDomain.includes('찾지 못했습니다') && unknownDomain.includes('Board'), 'Unknown domain must list the known ones');
+    const listOut = await agent.executeTool('egov_list_domains', { project_dir: guideDir });
+    assert.ok(listOut.includes('Board (게시판<관리>)') && listOut.includes('/api/v1/board') && listOut.includes('memo:String:메모'), 'egov_list_domains must show the current definition');
+
+    // 수정 요청 해석
+    const { parseModifyIntent, toColumns } = require('./hyperagent-data/extensions/hyperagent-core/egovVibeIntent.js');
+    assert.deepStrictEqual(parseModifyIntent('공지사항에 첨부파일, 종료일 항목 추가해줘'), { target: '공지사항', addText: '첨부파일, 종료일', removeText: '' });
+    assert.deepStrictEqual(parseModifyIntent('공지사항에서 조회수 빼줘'), { target: '공지사항', addText: '', removeText: '조회수' });
+    assert.strictEqual(parseModifyIntent('공지사항 게시판 만들어줘'), null, 'Creation requests are not modification requests');
+    // 초기화 스크립트 재실행 안전성: 스크립트가 DROP 관례를 쓰면 생성 테이블도 먼저 지운다
+    const guideDdlPath = path.join(guideAbs, 'src/main/resources/db/guide_ddl.sql');
+    assert.ok(!fs.readFileSync(guideDdlPath, 'utf8').includes('DROP TABLE IF EXISTS TB_BOARD'), 'No DROP is added when the script does not use that convention');
+    fs.writeFileSync(guideDdlPath, 'DROP TABLE IF EXISTS IDS CASCADE;\n' + fs.readFileSync(guideDdlPath, 'utf8'), 'utf8');
+    const dropOut = await agent.executeTool('egov_modify_domain', { project_dir: guideDir, domain_name: 'Board', add_columns: 'rm:String:비고:200' });
+    const guideDdl3 = fs.readFileSync(guideDdlPath, 'utf8');
+    assert.ok(dropOut.includes('추가: rm') && (guideDdl3.match(/DROP TABLE IF EXISTS TB_BOARD CASCADE;/g) || []).length === 1 && guideDdl3.indexOf('DROP TABLE IF EXISTS TB_BOARD') < guideDdl3.indexOf('CREATE TABLE TB_BOARD'), 'Re-runnable init scripts must drop the generated table before creating it');
+
+    // 테스트 실패 보고서에서 근본 원인 추리기
+    const sfDir = path.join(guideAbs, 'target/surefire-reports');
+    fs.mkdirSync(sfDir, { recursive: true });
+    fs.writeFileSync(path.join(sfDir, 'TEST-egovframework.guide.BoardTest.xml'), [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<testsuite name="egovframework.guide.BoardTest" tests="4" errors="2" failures="1">',
+        '  <testcase name="ok" classname="egovframework.guide.BoardTest" time="0.01"/>',
+        '  <testcase name="loads" classname="egovframework.guide.BoardTest" time="0.5">',
+        '    <error message="Failed to load ApplicationContext" type="java.lang.IllegalStateException"><![CDATA[java.lang.IllegalStateException: Failed to load ApplicationContext',
+        '\tat egovframework.guide.BoardTest.loads(BoardTest.java:21)',
+        'Caused by: org.springframework.beans.factory.BeanCreationException: Error creating bean &quot;dataSource&quot;',
+        'Caused by: org.hsqldb.HsqlException: object name already exists: TB_BOARD',
+        ']]></error>',
+        '  </testcase>',
+        '  <testcase name="skipped" classname="egovframework.guide.BoardTest" time="0.0">',
+        '    <error type="java.lang.IllegalStateException"><![CDATA[java.lang.IllegalStateException: ApplicationContext failure threshold (1) exceeded: skipping repeated attempt to load context for [x]',
+        ']]></error>',
+        '  </testcase>',
+        '  <testcase name="count" classname="egovframework.guide.BoardTest" time="0.01">',
+        '    <failure message="expected: &lt;1&gt; but was: &lt;2&gt;" type="org.opentest4j.AssertionFailedError"><![CDATA[org.opentest4j.AssertionFailedError: expected: <1> but was: <2>',
+        '\tat egovframework.guide.BoardTest.count(BoardTest.java:42)',
+        ']]></failure>',
+        '  </testcase>',
+        '</testsuite>'
+    ].join('\n'), 'utf8');
+    const sfReport = agent.egovEngine._readSurefireReports(guideAbs, 0);
+    assert.strictEqual(sfReport.failures.length, 3, 'Errored and failed test cases must be listed, passing ones skipped');
+    assert.deepStrictEqual(sfReport.failures[0], { test: 'egovframework.guide.BoardTest.loads', line: 21, kind: 'error', message: 'org.hsqldb.HsqlException: object name already exists: TB_BOARD' }, 'Deepest cause and the test line must be reported');
+    assert.ok(sfReport.failures[2].kind === 'failure' && sfReport.failures[2].line === 42 && sfReport.failures[2].message.includes('expected: <1> but was: <2>'), 'Assertion failures must keep their message');
+    assert.ok(sfReport.rootCauses[0].derived === false && sfReport.rootCauses[sfReport.rootCauses.length - 1].derived === true, 'Skipped-after-context-failure entries must rank below real causes');
+    assert.strictEqual(agent.egovEngine._readSurefireReports(guideAbs, Date.now() + 60000).failures.length, 0, 'Reports older than the current build must be ignored');
+
+    assert.strictEqual(toColumns('전화번호와 이메일', 'member', '회원', { withPk: false }), 'telno:String:전화번호:20, email:String:이메일:100');
+
+    // 자연어 의도 해석 (LLM 없이도 동작하는 경로)
+    const { parseVibeIntent } = require('./hyperagent-data/extensions/hyperagent-core/egovVibeIntent.js');
+    const intent1 = parseVibeIntent('자산관리 만들어서 실행해줘. 항목은 자산명, 수량, 금액, 등록일, 사용여부');
+    assert.ok(intent1 && intent1.run && intent1.domains[0].domainName === 'Asset' && intent1.domains[0].columns.includes('registDe:date:등록일') && intent1.domains[0].columns.includes('useAt:yn:사용여부'), 'Korean request must be parsed into domain and typed columns');
+    const intent2 = parseVibeIntent('새 프로젝트 만들고 민원 접수와 예약 기능 추가해줘');
+    assert.ok(intent2 && intent2.newProject && intent2.domains.map(d => d.domainName).join(',') === 'Complaint,Reservation', 'Multiple domains and new-project intent must be parsed');
+    assert.strictEqual(parseVibeIntent('"hello.js" 파일 만들어줘'), null, 'File creation must not be treated as a domain request');
+    assert.strictEqual(parseVibeIntent('클라우드 MSA 마이크로서비스 생성해줘'), null, 'MSA requests must not be treated as a domain request');
+    assert.strictEqual(parseVibeIntent('시큐어코딩 점검해줘'), null, 'Non-creation requests must be ignored');
+
+    // 한도가 있는 LLM 제공자에는 관련 도구만 축약해 보낸다
+    const bigBody = { model: 'x', messages: [{ role: 'system', content: agent.getSystemPrompt() }, { role: 'user', content: '공지사항 게시판 만들어서 실행해줘' }], tools: agent.getAllTools() };
+    const fittedBody = agent._fitPayloadToBudget(bigBody, 14500, '공지사항 게시판 만들어서 실행해줘');
+    assert.ok(JSON.stringify({ messages: fittedBody.messages, tools: fittedBody.tools }).length <= 14500, 'Fitted payload must respect the provider budget');
+    assert.ok(fittedBody.tools.some(t => t.function.name === 'egov_vibe_app') && fittedBody.tools.some(t => t.function.name === 'write_file'), 'Fitted payload must keep core and intent-relevant tools');
+    assert.strictEqual(bigBody.tools.length, agent.getAllTools().length, 'Fitting must not mutate the original payload');
+    assert.strictEqual(agent._fitPayloadToBudget(bigBody, 0, '') , bigBody, 'Providers without a limit must receive the full payload');
+
+    // 빌드 실패 시 파이프라인이 그 단계에서 멈추고 원인을 돌려준다 (빌드 도구가 없거나 pom 이 불완전한 경우 포함)
+    const vibeOut = await agent.executeTool('egov_vibe_app', { project_dir: guideDir, domains: [{ domain_name: 'Memo', korean_title: '메모' }] });
+    assert.ok(vibeOut.includes('업무 생성: 메모 (Memo)') && vibeOut.includes('/memo/selectMemoList.do') && vibeOut.includes('컴파일 실패') && vibeOut.includes('중단'), 'egov_vibe_app must report each step and stop at a failed build');
+    fs.rmSync(path.join(guideAbs, 'pom.xml'), { force: true });
+    assert.ok(noPomBuild.includes('빌드 실패') && noPomBuild.includes('pom.xml'), 'egov_build must report a missing build file');
+    const outsideBuild = await agent.executeTool('egov_build', { project_dir: '../outside' });
+    assert.ok(outsideBuild.includes('Error building project'), 'egov_build must reject paths outside the workspace');
+    assert.ok(agent.getSystemPrompt().includes('전자정부 표준프레임워크 개발가이드'), 'System prompt must include the development guide');
+    agent.setMode('Plan Mode');
+    const planBlocked = await agent.executeTool('egov_add_domain', { project_dir: guideDir, domain_name: 'Blocked' });
+    assert.ok(!fs.existsSync(path.join(guidePkgAbs, 'blocked')), 'Plan Mode must block egov_add_domain');
+    agent.setMode('Act Mode');
+    fs.rmSync(guideAbs, { recursive: true, force: true });
+    console.log('  ✔ Verified egov_add_domain (base package auto-detect, jakarta), egov_build guardrails & guide system prompt.\n');
 
     const totalMs = Date.now() - startTime;
     console.log('╔══════════════════════════════════════════════════════════════════════╗');

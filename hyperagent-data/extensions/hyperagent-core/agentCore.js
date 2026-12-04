@@ -5,6 +5,8 @@ const shadowGit = require('./shadowGit');
 const mcpHub = require('./mcpHub');
 const terminalSandbox = require('./terminalSandbox');
 const { EgovEngine } = require('./egovEngine');
+const { EGOV_GUIDE_PROMPT, RULE_CATALOG } = require('./egovGuide');
+const { parseVibeIntent, parseModifyIntent, toColumns } = require('./egovVibeIntent');
 const { getAgentBrowser } = require('./agentBrowser');
 const { getLocalServerRunner } = require('./localServerRunner');
 const { getOntologyEngine } = require('./ontologyGraph');
@@ -434,6 +436,120 @@ const TOOLS_SCHEMA = [
     {
         type: 'function',
         function: {
+            name: 'egov_vibe_app',
+            description: '전자정부 표준프레임워크(Spring Boot 3 · Jakarta EE) 업무 화면을 한 번에 만듭니다: 프로젝트가 없으면 공식 샘플 기반으로 생성 → 업무별 CRUD(목록·등록·수정·삭제·검색·페이징, DB 테이블, 메시지, ID 채번) 생성 → 컴파일 검증 → 표준/보안 점검 → (run=true 면) 실제 실행. "○○ 게시판/관리 만들어줘" 요청에는 이 도구를 먼저 쓰세요.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    project_dir: { type: 'string', description: '기존 프로젝트 폴더 (생략 시 워크스페이스의 Boot 프로젝트 자동 선택, 없으면 새로 생성)' },
+                    project_name: { type: 'string', description: '새 프로젝트 이름 (예: welfare-portal). 지정하면 그 이름으로 새로 만듭니다.' },
+                    domains: {
+                        type: 'array',
+                        description: '만들 업무 목록',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                domain_name: { type: 'string', description: '영문 도메인명 PascalCase (예: Notice)' },
+                                korean_title: { type: 'string', description: '한글 업무명 (예: 공지사항)' },
+                                columns: { type: 'string', description: '컬럼 정의. 형식 "이름:타입:한글명[:길이][:required]", 타입은 String|text|int|long|yn|date, 첫 컬럼이 PK. 예: "noticeId:String:공지ID, noticeSj:String:제목:100:required, noticeCn:text:내용, useAt:yn:사용여부, pubDe:date:게시일"' }
+                            },
+                            required: ['domain_name']
+                        }
+                    },
+                    run: { type: 'boolean', description: 'true 면 빌드 후 실제 애플리케이션을 실행하고 브라우저를 엽니다.' },
+                    port: { type: 'number', description: '실행 포트 (기본값 8080)' }
+                }
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'egov_create_project',
+            description: '새 전자정부 표준프레임워크 Boot 프로젝트를 만듭니다. 공식 egovframe-boot-sample-java-config(Spring Boot 3 · Jakarta EE · JDK 17)를 내려받아 빌드 가능한 기준 프로젝트로 사용하며, 내려받기가 불가하면 내장 코드 골격으로 대체하고 결과에 표시합니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    project_name: { type: 'string', description: '프로젝트(폴더) 이름 (예: welfare-portal)' },
+                    target_dir: { type: 'string', description: '생성할 상대 경로 (기본값: project_name). 비어 있지 않은 폴더는 거부됩니다.' },
+                    domain_name: { type: 'string', description: '내장 골격으로 대체될 때 쓸 영문 도메인명 (PascalCase)' },
+                    korean_title: { type: 'string', description: '내장 골격으로 대체될 때 쓸 한글 업무명' }
+                },
+                required: ['project_name']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'egov_add_domain',
+            description: '기존 전자정부 프로젝트에 업무(도메인)를 추가합니다. Boot+Thymeleaf 프로젝트면 바로 동작하는 CRUD(VO, Service, ServiceImpl, @EgovMapper, Controller, MyBatis XML, 목록·등록 화면, DB 테이블·메시지·ID 채번 반영)를 프로젝트 관례에 맞춰 생성합니다. 기본 패키지는 자동 감지합니다. 생성 후 egov_build 로 검증하세요.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    project_dir: { type: 'string', description: '프로젝트 루트 상대 경로 (pom.xml 이 있는 폴더)' },
+                    domain_name: { type: 'string', description: '영문 도메인명 (PascalCase, 예: Notice)' },
+                    korean_title: { type: 'string', description: '한글 업무명 (예: 공지사항관리)' },
+                    base_package: { type: 'string', description: '기본 패키지 (생략 시 자동 감지)' },
+                    sub_package: { type: 'string', description: '업무 하위 패키지 (기본값: 도메인명 소문자)' },
+                    table_name: { type: 'string', description: 'DB 테이블명' },
+                    columns: { type: 'string', description: '컬럼 정의. 형식 "이름:타입:한글명[:길이][:required]", 타입은 String|text|int|long|yn|date, 첫 컬럼이 PK. 예: "noticeId:String:공지ID, noticeSj:String:제목:100:required, noticeCn:text:내용, useAt:yn:사용여부"' }
+                },
+                required: ['project_dir', 'domain_name']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'egov_build',
+            description: 'Maven(또는 Gradle)으로 프로젝트를 컴파일해 검증하고, 컴파일 오류를 파일·행 단위로 돌려줍니다. 코드를 수정한 뒤에는 반드시 호출하세요.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    project_dir: { type: 'string', description: 'pom.xml 또는 build.gradle 이 있는 폴더의 상대 경로 (기본값: 워크스페이스 루트)' },
+                    goal: { type: 'string', description: 'compile(기본값), package, 또는 test(단위 테스트 실행)' },
+                    test_filter: { type: 'string', description: 'goal=test 일 때 실행할 테스트 클래스 패턴 (예: EgovNotice*Test). 생략 시 전체' }
+                }
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'egov_modify_domain',
+            description: '이미 생성한 전자정부 업무의 항목(컬럼)을 추가·삭제·변경하거나 업무명을 바꿉니다. VO·Mapper XML·화면·REST API·테이블 DDL·메시지를 새 정의로 함께 맞춥니다. 사람이 직접 고친 파일이 있으면 덮어쓰지 않고 그 목록을 돌려줍니다. 변경 후 egov_build 로 검증하세요.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    project_dir: { type: 'string', description: '프로젝트 폴더 (생략 시 워크스페이스의 Boot 프로젝트 자동 선택)' },
+                    domain_name: { type: 'string', description: '업무 영문명 또는 한글명 (예: Notice, 공지사항)' },
+                    add_columns: { type: 'string', description: '추가할 컬럼. 형식 "이름:타입:한글명[:길이][:required]" 쉼표 목록, 타입은 String|text|int|long|yn|date. 예: "atchFileNm:String:첨부파일:200, endDe:date:종료일"' },
+                    remove_columns: { type: 'string', description: '삭제할 컬럼 이름 또는 한글명 쉼표 목록' },
+                    change_columns: { type: 'string', description: '타입·길이·필수 여부·한글명을 바꿀 컬럼 (add_columns 와 같은 형식, 이름으로 대상 지정)' },
+                    korean_title: { type: 'string', description: '새 한글 업무명 (바꿀 때만)' },
+                    force: { type: 'boolean', description: 'true 면 직접 수정한 파일도 덮어씁니다. 사용자가 명시적으로 동의한 경우에만 쓰세요.' }
+                },
+                required: ['domain_name']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'egov_list_domains',
+            description: '프로젝트에서 생성기로 만든 전자정부 업무 목록(영문명, 한글명, 테이블, 컬럼 정의, 화면 URL, REST API 경로)을 조회합니다. 업무를 고치기 전에 현재 정의를 확인할 때 씁니다.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    project_dir: { type: 'string', description: '프로젝트 폴더 (생략 시 워크스페이스의 Boot 프로젝트 자동 선택)' }
+                }
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
             name: 'browser_open',
             description: 'Vercel agent-browser를 실행하여 지정한 웹 URL 또는 전자정부 시뮬레이션 포털(egov://welfare, egov://react, egov://swagger)로 브라우저를 이동합니다.',
             parameters: {
@@ -524,7 +640,7 @@ const TOOLS_SCHEMA = [
         type: 'function',
         function: {
             name: 'run_local_server',
-            description: '로컬 개발 포트(예: 8080, 3000, 8081)를 열어 방금 개발된 전자정부/Spring Boot 마이크로서비스 또는 웹 프론트엔드를 즉시 실행하고 웹 브라우저를 띄워 실시간 UI와 REST API를 확인합니다.',
+            description: '프로젝트를 로컬 포트에서 실행하고 브라우저를 엽니다. target_dir 이 Spring Boot/전자정부 Boot 프로젝트(pom.xml·build.gradle)면 실제로 빌드해 진짜 애플리케이션을 기동하고, 빌드·기동 오류를 돌려줍니다. 빌드 파일이 없는 폴더는 미리보기용 내장 서버로 실행합니다.',
             parameters: {
                 type: 'object',
                 properties: {
@@ -964,7 +1080,7 @@ class HyperAgentCore {
 
     async executeTool(name, args = {}) {
         // Enforce Plan Mode write guardrails
-        if (this.mode === 'Plan Mode' && ['write_file', 'edit_file', 'multi_edit_file', 'egov_scaffold_crud', 'egov_scaffold_msa', 'egov_scaffold_msa_cluster', 'egov_generate_msa_tests', 'egov_auto_heal_security', 'egov_generate_deliverables', 'egov_import_component', 'egov_init_official_repo'].includes(name)) {
+        if (this.mode === 'Plan Mode' && ['write_file', 'edit_file', 'multi_edit_file', 'egov_scaffold_crud', 'egov_scaffold_msa', 'egov_scaffold_msa_cluster', 'egov_generate_msa_tests', 'egov_auto_heal_security', 'egov_generate_deliverables', 'egov_import_component', 'egov_init_official_repo', 'egov_create_project', 'egov_add_domain', 'egov_build', 'egov_vibe_app', 'egov_modify_domain'].includes(name)) {
             return `Blocked by Plan Mode: File modification tool [${name}] is disabled in Plan Mode. Switch to Act Mode to modify files.`;
         }
 
@@ -1164,7 +1280,8 @@ class HyperAgentCore {
                     `- 검사 대상: ${res.scannedPath} (파일 ${res.scannedFiles}개)\n` +
                     `- 종합 점수: ${res.score}/100점 (${res.grade})\n` +
                     `- 위반 요약: CRITICAL ${res.summary.critical}건, WARNING ${res.summary.warning}건, RECOMMENDATION ${res.summary.recommendation}건\n` +
-                    (findingLines ? `\n상세 내역:\n${findingLines}` : '\n✅ 발견된 보안 취약점이나 표준 아키텍처 위반 사항이 없습니다.');
+                    (findingLines ? `\n상세 내역:\n${findingLines}` : '\n✅ 점검 규칙에 해당하는 위반 사항이 없습니다.') +
+                    `\n\n※ 자동 점검 규칙 ${RULE_CATALOG.length}종 기준 결과이며, 행안부 「소프트웨어 개발보안 가이드」 전 항목 점검을 대체하지 않습니다.`;
             }
 
             case 'egov_scaffold_msa': {
@@ -1271,6 +1388,173 @@ class HyperAgentCore {
                     (fileList.length > 15 ? `\n  ... and ${fileList.length - 15} more files.` : '');
             }
 
+            case 'egov_vibe_app': {
+                try {
+                    let domains = args.domains;
+                    if (typeof domains === 'string') {
+                        try { domains = JSON.parse(domains); } catch (_) { domains = []; }
+                    }
+                    if (!Array.isArray(domains) || domains.length === 0) {
+                        domains = args.domain_name ? [{ domain_name: args.domain_name, korean_title: args.korean_title, columns: args.columns }] : [];
+                    }
+                    const res = await this.egovEngine.vibeApp({ projectDir: args.project_dir, projectName: args.project_name, domains });
+                    const lines = [`[전자정부 바이브 코딩] 프로젝트: ${res.projectDir}`];
+                    for (const s of res.steps) {
+                        const mark = s.ok ? '✔' : '✖';
+                        if (s.step === 'create_project') lines.push(`${mark} 프로젝트 생성 (${s.mode === 'clone' ? '공식 egovframe-boot-sample-java-config' : '내장 골격'}${s.basePackage ? `, 패키지 ${s.basePackage}` : ''})`);
+                        else if (s.step === 'use_project') lines.push(`${mark} 기존 프로젝트 사용`);
+                        else if (s.step === 'add_domain') {
+                            lines.push(s.ok ? `${mark} 업무 생성: ${s.koreanTitle} (${s.domainName}) — 파일 ${s.files}개${s.entryUrl ? `, 화면 ${s.entryUrl}` : ''}${s.apiUrl ? `, API ${s.apiUrl}` : ''}` : `${mark} 업무 생성 실패: ${s.domainName} — ${s.reason}`);
+                            for (const t of s.todos || []) lines.push(`    - 남은 작업: ${t}`);
+                        } else if (s.step === 'build') {
+                            lines.push(s.ok ? `${mark} 컴파일 성공 (${s.command})` : `${mark} 컴파일 실패${s.reason ? `: ${s.reason}` : ''}`);
+                            for (const e of (s.errors || []).slice(0, 30)) lines.push(`    ${e.file}:${e.line} ${e.message}`);
+                            if (!s.ok && !(s.errors || []).length && s.outputTail) lines.push(s.outputTail);
+                        } else if (s.step === 'audit') {
+                            lines.push(`${mark} 표준/보안 점검: ${s.score}점 (CRITICAL ${s.summary.critical}, WARNING ${s.summary.warning}, 권고 ${s.summary.recommendation})`);
+                            for (const f of (s.findings || []).slice(0, 10)) lines.push(`    [${f.severity}] ${f.ruleId} ${f.file}:${f.line}`);
+                        }
+                    }
+                    if (!res.ok) {
+                        lines.push(`중단: ${res.reason}. 오류를 수정한 뒤 egov_build 로 다시 검증하세요.`);
+                        return lines.join('\n');
+                    }
+                    if (args.run) {
+                        const runner = getLocalServerRunner(this.workspaceRoot);
+                        const run = await runner.startServer({ port: args.port || 8080, targetDir: res.projectDir, openBrowser: args.open_browser !== false, entryPath: (res.entryUrls || [])[0] });
+                        if (run.status === 'running') {
+                            lines.push(`✔ 실행 중: ${run.entryUrl || run.url} (종료: stop_local_server port=${run.port})`);
+                        } else {
+                            lines.push(`✖ 실행 실패 (${run.status}): ${run.message}`);
+                            if (run.outputTail) lines.push(run.outputTail);
+                        }
+                    } else {
+                        lines.push(`다음 단계: run_local_server(target_dir="${res.projectDir}") 로 실행하세요.${(res.entryUrls || []).length ? ` 화면: ${res.entryUrls.join(', ')}` : ''}`);
+                    }
+                    return lines.join('\n');
+                } catch (e) {
+                    return `Error in egov_vibe_app: ${e.message}`;
+                }
+            }
+
+            case 'egov_create_project': {
+                try {
+                    const res = await this.egovEngine.createProject({
+                        projectName: args.project_name,
+                        targetDir: args.target_dir,
+                        domainName: args.domain_name,
+                        koreanTitle: args.korean_title
+                    });
+                    return `[전자정부 프로젝트 생성] ${res.projectDir}\n` +
+                        `- 기준: ${res.stack}\n` +
+                        (res.mode === 'clone'
+                            ? `- 방식: 공식 ${res.sourceRepo} 내려받기\n`
+                            : `- 방식: 내장 코드 골격 (공식 저장소 내려받기 실패: ${res.cloneError})\n`) +
+                        `- 기본 패키지: ${res.basePackage || '(감지 실패)'}\n` +
+                        `- 빌드 파일: ${res.buildable ? '있음 → egov_build 로 검증 가능' : '없음 → 이 상태로는 egov_build 불가. pom.xml 을 직접 구성해야 합니다.'}\n` +
+                        `다음 단계: egov_add_domain(project_dir="${res.projectDir}") 으로 업무를 추가하세요.`;
+                } catch (e) {
+                    return `Error creating eGov project: ${e.message}`;
+                }
+            }
+
+            case 'egov_add_domain': {
+                try {
+                    const res = this.egovEngine.addDomain({
+                        projectDir: args.project_dir,
+                        domainName: args.domain_name,
+                        koreanTitle: args.korean_title,
+                        basePackage: args.base_package,
+                        subPackage: args.sub_package,
+                        tableName: args.table_name,
+                        columns: args.columns
+                    });
+                    return `[업무 골격 추가] ${res.koreanTitle} (${res.domainName}) → ${res.projectDir}\n` +
+                        `- 패키지: ${res.fullPackage}\n- 테이블: ${res.tableName}\n` +
+                        (res.entryUrl ? `- 화면 URL: ${res.entryUrl}\n` : '') +
+                        (res.apiUrl ? `- REST API: ${res.apiUrl} (GET 목록·단건, POST, PUT, DELETE)\n` : '') +
+                        (res.hasTest ? `- 단위 테스트: egov_build(goal="test") 로 실행\n` : '') +
+                        `- 생성 파일 ${res.generatedCount}개:\n` +
+                        res.generatedFiles.map(f => `  • ${f}`).join('\n') +
+                        (res.modifiedFiles && res.modifiedFiles.length ? `\n- 반영한 기존 파일:\n${res.modifiedFiles.map(f => `  • ${f}`).join('\n')}` : '') +
+                        (res.todos && res.todos.length ? `\n남은 작업:\n${res.todos.map(t => `  - ${t}`).join('\n')}` : '') +
+                        `\n골격은 출발점입니다. 요구사항에 맞게 수정한 뒤 egov_build 로 컴파일을 검증하세요.`;
+                } catch (e) {
+                    return `Error adding eGov domain: ${e.message}`;
+                }
+            }
+
+            case 'egov_modify_domain': {
+                try {
+                    const projectDir = args.project_dir || (this.egovEngine.findBootProjects()[0] || '.');
+                    const res = this.egovEngine.modifyDomain({
+                        projectDir,
+                        domainName: args.domain_name,
+                        addColumns: args.add_columns,
+                        removeColumns: args.remove_columns,
+                        changeColumns: args.change_columns,
+                        koreanTitle: args.korean_title,
+                        force: args.force === true
+                    });
+                    const c = res.changes || {};
+                    const notes = [
+                        c.added && c.added.length ? `- 추가: ${c.added.join(', ')}` : '',
+                        c.removed && c.removed.length ? `- 삭제: ${c.removed.join(', ')}` : '',
+                        c.changed && c.changed.length ? `- 변경: ${c.changed.join(', ')}` : '',
+                        c.notFound && c.notFound.length ? `- 찾지 못한 항목: ${c.notFound.join(', ')}` : '',
+                        c.skipped && c.skipped.length ? `- 건너뜀: ${c.skipped.join(', ')}` : ''
+                    ].filter(Boolean).join('\n');
+                    if (!res.changed) {
+                        return `[업무 변경 없음] ${res.koreanTitle} (${res.domainName})\n${notes || '- 바꿀 내용이 없습니다.'}\n현재 컬럼: ${(res.columns || []).join(', ')}`;
+                    }
+                    return `[업무 변경] ${res.koreanTitle} (${res.domainName}) → ${res.projectDir}\n${notes}\n` +
+                        `- 현재 컬럼: ${res.columns.map(col => `${col.javaName}(${col.comment})`).join(', ')}\n` +
+                        `- 다시 만든 파일 ${res.generatedCount}개, 반영한 기존 파일 ${res.modifiedFiles.length}개\n` +
+                        (res.overwrittenEdits && res.overwrittenEdits.length ? `- 직접 수정했던 파일을 덮어썼습니다: ${res.overwrittenEdits.join(', ')}\n` : '') +
+                        (res.todos && res.todos.length ? `남은 작업:\n${res.todos.map(t => `  - ${t}`).join('\n')}\n` : '') +
+                        `egov_build 로 컴파일을 검증하세요. 실행 중인 서버는 다시 실행해야 반영됩니다.`;
+                } catch (e) {
+                    return `[업무 변경 실패] ${e.message}`;
+                }
+            }
+
+            case 'egov_list_domains': {
+                try {
+                    const projects = args.project_dir ? [args.project_dir] : this.egovEngine.findBootProjects();
+                    if (!projects.length) return '워크스페이스에 Spring Boot(전자정부 Boot) 프로젝트가 없습니다. egov_vibe_app 으로 먼저 만드세요.';
+                    return projects.map(projectDir => {
+                        const list = this.egovEngine.listDomains(projectDir);
+                        return `[${projectDir}] 생성한 업무 ${list.length}개` + (list.length ? '\n' + list.map(dm =>
+                            `• ${dm.domainName} (${dm.koreanTitle}) — 테이블 ${dm.tableName}, 화면 ${dm.entryUrl}${dm.apiUrl ? `, API ${dm.apiUrl}` : ''}\n  컬럼: ${dm.columns.join(', ')}`).join('\n') : '');
+                    }).join('\n\n');
+                } catch (e) {
+                    return `Error listing domains: ${e.message}`;
+                }
+            }
+
+            case 'egov_build': {
+                try {
+                    const res = await this.egovEngine.buildProject({ projectDir: args.project_dir || '.', goal: args.goal, testFilter: args.test_filter });
+                    if (res.success) {
+                        return `[${res.goal === 'test' ? '테스트 통과' : '빌드 성공'}] ${res.projectDir} (${res.command})${res.testSummary ? `\n- ${res.testSummary}` : ''}`;
+                    }
+                    if (res.goal === 'test' && res.testFailures && res.testFailures.length && !res.errors.length) {
+                        return `[테스트 실패] ${res.projectDir} (${res.command})\n` +
+                            (res.testSummary ? `- ${res.testSummary}\n` : '') +
+                            (res.testRootCauses && res.testRootCauses.length ? `- 근본 원인:\n${res.testRootCauses.slice(0, 5).map(c => `  (${c.count}건) ${c.message}`).join('\n')}\n` : '') +
+                            `- 실패한 테스트 ${res.testFailures.length}건${res.testFailures.length > 30 ? ' (앞 30건만 표시)' : ''}:\n` +
+                            res.testFailures.slice(0, 30).map(f => `  ${f.test}${f.line ? ':' + f.line : ''} ${f.message}`).join('\n');
+                    }
+                    const errLines = res.errors.slice(0, 30).map(e => `  ${e.file}:${e.line}${e.column ? ':' + e.column : ''} ${e.message}`).join('\n');
+                    return `[빌드 실패] ${res.projectDir}${res.command ? ` (${res.command}, exit ${res.exitCode})` : ''}\n` +
+                        (res.reason ? `- 원인: ${res.reason}\n` : '') +
+                        (errLines ? `- 컴파일 오류 ${res.errors.length}건:\n${errLines}\n` : '') +
+                        (!errLines && res.outputTail ? `- 출력(마지막 부분):\n${res.outputTail}` : '');
+                } catch (e) {
+                    return `Error building project: ${e.message}`;
+                }
+            }
+
             case 'browser_open': {
                 const browser = getAgentBrowser(this.workspaceRoot);
                 const res = await browser.open(args.url || 'about:blank');
@@ -1321,6 +1605,22 @@ class HyperAgentCore {
                     serviceType: args.service_type || '',
                     openBrowser: args.open_browser !== false
                 });
+                if (res.real) {
+                    if (res.status === 'running') {
+                        return `[실제 애플리케이션 실행 중] ${res.message}\n` +
+                            `- URL: ${res.entryUrl || res.url}\n` +
+                            (res.pid ? `- PID: ${res.pid}\n` : '') +
+                            (res.logFile ? `- 로그: ${res.logFile}\n` : '') +
+                            `- 화면:\n` + (res.endpoints || []).map(e => `  • ${e}`).join('\n') +
+                            `\n종료하려면 stop_local_server(port=${res.port}) 를 호출하세요.`;
+                    }
+                    const errLines = (res.errors || []).slice(0, 30).map(e => `  ${e.file}:${e.line} ${e.message}`).join('\n');
+                    return `[실행 실패: ${res.status}] ${res.message}\n` +
+                        (res.reason ? `- 원인: ${res.reason}\n` : '') +
+                        (errLines ? `- 컴파일 오류 ${res.errors.length}건:\n${errLines}\n` : '') +
+                        (!errLines && res.outputTail ? `- 로그:\n${res.outputTail}\n` : '') +
+                        (res.logFile ? `- 전체 로그: ${res.logFile}` : '');
+                }
                 return `[Local Dev Server Running] 로컬 개발 서버가 포트 ${res.port}에서 정상 실행되었습니다.\n` +
                     `- Status: ${res.status.toUpperCase()}\n` +
                     `- URL: ${res.url}\n` +
@@ -1585,8 +1885,138 @@ class HyperAgentCore {
         return [...TOOLS_SCHEMA, ...mcpTools];
     }
 
-    getSystemPrompt() {
+    /**
+     * 요청 크기 한도(문자 수). 0 이면 제한 없음.
+     * Zero-Key 무료 API 는 메시지+도구 합계 16,000자를 넘으면 413 으로 거절한다.
+     */
+    _payloadBudget(llmCfg) {
+        return llmCfg && llmCfg.provider === 'zero-key' ? 14500 : 0;
+    }
+
+    /**
+     * 요청과 관련된 도구만 고른다 (기본 파일 도구 + 의도별 묶음 + 이미 쓰인 도구).
+     */
+    _selectToolsForPrompt(tools, text, usedNames = []) {
+        const t = String(text || '').toLowerCase();
+        const keep = new Set(['read_file', 'write_file', 'edit_file', 'list_directory', 'grep_search', 'run_terminal_command', ...usedNames]);
+        const groups = [
+            [/msa|마이크로|k-?paas|쿠버|helm|모놀리식/, ['egov_scaffold_msa', 'egov_scaffold_msa_cluster', 'egov_monolith_to_msa']],
+            [/공통\s*컴포넌트|컴포넌트|component/, ['egov_search_component', 'egov_import_component']],
+            [/브라우저|browser|스크린샷|e2e|화면\s*테스트/, ['browser_open', 'browser_snapshot', 'browser_click', 'browser_fill', 'browser_read']],
+            [/온톨로지|ontology|지식\s*그래프|팔란티어/, ['analyze_ontology_graph', 'analyze_ontology_blast_radius', 'bridge_egov_ontology']],
+            [/코드\s*그래프|의존성/, ['analyze_code_graph']],
+            [/mcp|메모리|memory|기억/, ['mcp_memory_store', 'mcp_memory_query']],
+            [/자동\s*패치|치유|heal|마이그레이션|전환/, ['egov_auto_heal_security']],
+            [/산출물|설계서|명세서/, ['egov_generate_deliverables']],
+            [/저장소|레포|repo|스타터|템플릿/, ['egov_list_official_repos', 'egov_init_official_repo']],
+            [/서브\s*에이전트|subagent|위임/, ['delegate_subagent']],
+            [/진단|diagnostic|lsp/, ['get_diagnostics']]
+        ];
+        let matched = false;
+        for (const [re, names] of groups) {
+            if (re.test(t)) { matched = true; names.forEach(n => keep.add(n)); }
+        }
+        // 전자정부 업무 개발 묶음: 관련 표현이 있거나 다른 묶음에 해당하지 않으면 기본으로 포함
+        if (!matched || /전자정부|egov|게시판|관리|화면|crud|프로젝트|만들|생성|추가|빌드|build|실행|jakarta|자카르타|점검|보안|시큐어|감사/.test(t)) {
+            ['egov_vibe_app', 'egov_add_domain', 'egov_modify_domain', 'egov_list_domains', 'egov_build', 'egov_security_audit', 'run_local_server', 'stop_local_server'].forEach(n => keep.add(n));
+        }
+        for (const tool of tools) {
+            if (t.includes(tool.function.name.toLowerCase())) keep.add(tool.function.name);
+        }
+        return tools.filter(tool => keep.has(tool.function.name));
+    }
+
+    /**
+     * 도구 정의 축약. level 1: 설명을 줄인다. level 2: 매개변수 설명을 뺀다.
+     */
+    _compactTool(tool, level) {
+        const cut = (s, n) => (typeof s === 'string' && s.length > n ? s.slice(0, n - 1) + '…' : s);
+        const compactSchema = (schema, depth = 0) => {
+            if (!schema || typeof schema !== 'object') return schema;
+            const out = { ...schema };
+            if (out.description !== undefined) {
+                if (level >= 2 && depth > 0) delete out.description;
+                else out.description = cut(out.description, level >= 2 ? 60 : 90);
+            }
+            if (out.properties) {
+                out.properties = Object.fromEntries(Object.entries(out.properties).map(([k, v]) => [k, compactSchema(v, depth + 1)]));
+            }
+            if (out.items) out.items = compactSchema(out.items, depth + 1);
+            return out;
+        };
+        return {
+            type: 'function',
+            function: {
+                name: tool.function.name,
+                description: cut(tool.function.description, level >= 2 ? 80 : 160),
+                parameters: compactSchema(tool.function.parameters || { type: 'object', properties: {} })
+            }
+        };
+    }
+
+    /**
+     * 요청 본문을 제공자 한도에 맞춘다. 한도가 없거나 이미 맞으면 그대로 둔다.
+     * 원본 messages 배열은 바꾸지 않는다.
+     */
+    _fitPayloadToBudget(bodyPayload, budget, userPrompt) {
+        const size = (b) => JSON.stringify({ messages: b.messages, tools: b.tools || [] }).length;
+        if (!budget || size(bodyPayload) <= budget) return bodyPayload;
+
+        const body = { ...bodyPayload, messages: bodyPayload.messages.map(m => ({ ...m })) };
+        const usedNames = [];
+        for (const m of body.messages) {
+            for (const tc of m.tool_calls || []) if (tc.function && tc.function.name) usedNames.push(tc.function.name);
+        }
+        const conversationText = body.messages.filter(m => m.role === 'user').map(m => String(m.content || '')).join('\n') + '\n' + String(userPrompt || '');
+        const allowed = body.tools || [];
+        const selected = this._selectToolsForPrompt(allowed, conversationText, usedNames);
+
+        // 1단계: 관련 도구만 + 축약 설명 + 짧은 시스템 프롬프트
+        body.tools = selected.map(t => this._compactTool(t, 1));
+        if (body.messages[0] && body.messages[0].role === 'system') body.messages[0].content = this.getSystemPrompt(true);
+        if (size(body) <= budget) return body;
+
+        // 2단계: 매개변수 설명 제거, 긴 도구 결과 줄이기
+        body.tools = selected.map(t => this._compactTool(t, 2));
+        for (const m of body.messages) {
+            if (m.role === 'tool' && typeof m.content === 'string' && m.content.length > 1200) m.content = m.content.slice(0, 1200) + '\n…(생략)';
+        }
+        if (size(body) <= budget) return body;
+
+        // 3단계: 오래된 대화부터 버린다 (마지막 사용자 요청 이후는 유지, tool 메시지가 앞에 홀로 남지 않게)
+        const lastUser = body.messages.map(m => m.role).lastIndexOf('user');
+        let removable = Math.max(0, lastUser - 1);
+        while (size(body) > budget && removable > 0) {
+            body.messages.splice(1, 1);
+            removable--;
+            while (removable > 0 && body.messages[1] && body.messages[1].role !== 'user') {
+                body.messages.splice(1, 1);
+                removable--;
+            }
+        }
+        if (size(body) <= budget) return body;
+
+        // 4단계: 남은 긴 본문을 줄인다
+        for (const m of body.messages) {
+            if (m.role !== 'system' && typeof m.content === 'string' && m.content.length > 600) m.content = m.content.slice(0, 600) + '\n…(생략)';
+        }
+        return body;
+    }
+
+    getSystemPrompt(compact = false) {
         const isPlan = this.mode === 'Plan Mode';
+        if (compact) {
+            return `You are HyperAgent, an autonomous coding agent and eGovFrame (전자정부 표준프레임워크 5.x, Spring Boot 3, Jakarta EE, JDK 17) specialist inside an IDE.
+Workspace: ${this.workspaceRoot}
+Mode: ${this.mode}. ${isPlan ? 'Do NOT edit files; produce a step-by-step plan.' : 'Use tools to really create and edit files; do not just describe.'}
+Rules:
+- 업무 화면 요청("○○ 게시판/관리 만들어줘")은 egov_vibe_app 한 번으로 처리한다 (프로젝트 생성 → CRUD 생성 → 컴파일 → 점검, run=true 면 실행).
+- 코드를 고친 뒤에는 egov_build 로 컴파일을 검증하고 오류를 고친다. 실행은 run_local_server(target_dir=프로젝트 폴더).
+- 계층: Controller → Egov*Service → Egov*ServiceImpl(extends EgovAbstractServiceImpl) → @EgovMapper → MyBatis XML. 생성자 주입.
+- jakarta.* 와 org.egovframe.rte.* 만 쓴다 (javax.servlet 등 금지, javax.sql/crypto 는 JDK).
+- MyBatis 는 #{} 바인딩만, 화면은 th:text/th:field, 문구는 메시지 번들(#{key}), 로깅은 SLF4J.
+- Inspect files before editing. Answer in the user's language.`;
+        }
         return `You are HyperAgent, an autonomous AI coding engineering assistant & Cloud-Native eGovFrame 4.x (전자정부 표준프레임워크 & K-PaaS 클라우드 MSA) Specialist built into an Electron IDE.
 Workspace Directory: ${this.workspaceRoot}
 Current Operational Mode: ${this.mode}
@@ -1607,6 +2037,8 @@ Directives:
 6. MULTI-AGENT SWARM, CODE-GRAPH & MODEL CONTEXT PROTOCOL (MCP):
    - You can spawn specialized Sub-Agents via delegate_subagent (architect, coder, reviewer, tester) and inspect AST dependency graphs via analyze_code_graph.
    - External MCP tools (mcp_*) including persistent Knowledge Graph memory (mcp_memory_store, mcp_memory_query) are available.
+
+${EGOV_GUIDE_PROMPT}
 `;
     }
 
@@ -1666,12 +2098,53 @@ Directives:
             callbacks.onThought('Analyzing user intent and dispatching autonomous workspace/eGovFrame tools...');
         }
 
+        // 0-m. 기존 업무 수정 의도 ("공지사항에 첨부파일 항목 추가해줘", "공지사항에서 조회수 빼줘")
+        //      대상이 실제로 생성된 업무일 때만 수정으로 본다. 아니면 아래 생성 의도로 넘어간다.
+        const modify = this.mode === 'Act Mode' && this.egovEngine ? parseModifyIntent(p) : null;
+        if (modify) {
+            const norm = (v) => String(v).replace(/\s+/g, '').replace(/(관리|게시판)$/, '');
+            for (const projectDir of this.egovEngine.findBootProjects()) {
+                const hit = this.egovEngine.listDomains(projectDir).find(dm =>
+                    dm.domainName.toLowerCase() === modify.target.toLowerCase() || norm(dm.koreanTitle) === norm(modify.target) || norm(dm.koreanTitle).includes(norm(modify.target)));
+                if (!hit) continue;
+                const camel = hit.domainName.charAt(0).toLowerCase() + hit.domainName.slice(1);
+                const taken = hit.columns.map(def => def.split(':')[0]);
+                const res = await runToolWithCallbacks('egov_modify_domain', {
+                    project_dir: projectDir,
+                    domain_name: hit.domainName,
+                    add_columns: modify.addText ? toColumns(modify.addText, camel, hit.koreanTitle, { withPk: false, taken }) : '',
+                    remove_columns: modify.removeText
+                });
+                let buildNote = '';
+                if (/^\[업무 변경\]/.test(res)) {
+                    buildNote = '\n\n' + await runToolWithCallbacks('egov_build', { project_dir: projectDir });
+                }
+                return `🏛️ **[전자정부 업무 수정]**\n\n${res}${buildNote}`;
+            }
+        }
+
+        // 0-a. 전자정부 업무 화면 생성 의도 ("공지사항 게시판 만들어줘", "회원 관리 만들어서 실행해줘")
+        const vibe = this.mode === 'Act Mode' ? parseVibeIntent(p) : null;
+        if (vibe && (vibe.domains.length || vibe.newProject)) {
+            const res = await runToolWithCallbacks('egov_vibe_app', {
+                project_name: vibe.projectName || (vibe.newProject ? `egov-app-${Date.now().toString(36).slice(-4)}` : undefined),
+                domains: vibe.domains.map(d => ({ domain_name: d.domainName, korean_title: d.koreanTitle, columns: d.columns })),
+                run: vibe.run
+            });
+            const guessed = vibe.domains.filter(d => d.guessed).map(d => `"${d.koreanTitle}" → ${d.domainName}`);
+            return `🏛️ **[전자정부 바이브 코딩]**\n\n${res}` +
+                (guessed.length ? `\n\n※ 영문 도메인명을 정하지 못해 일반 이름을 썼습니다: ${guessed.join(', ')}. 원하는 영문명을 알려주시면 그 이름으로 다시 만듭니다.` : '');
+        }
+
         // 0. Check for local dev server / preview intent ("실행시켜줘", "로컬에서 실행", "포트 열어", "run server")
         if (/실행시켜줘|로컬.*실행|서버.*실행|포트.*열어|run_local_server|start.*server/i.test(p)) {
             const portMatch = p.match(/(?:포트|port)\s*[:=]?\s*(\d{4,5})/i);
             const targetPort = portMatch ? Number(portMatch[1]) : 8080;
+            // 워크스페이스에 실제 Boot 프로젝트가 있으면 그것을 빌드해 띄운다
+            const bootProjects = this.egovEngine ? this.egovEngine.findBootProjects() : [];
             const res = await runToolWithCallbacks('run_local_server', {
                 port: targetPort,
+                target_dir: bootProjects[0] || '',
                 open_browser: true
             });
             return `🚀 **[로컬 개발 서버 실행 및 브라우저 프리뷰]**\n\n${res}`;
@@ -1902,15 +2375,16 @@ Directives:
                     bodyPayload.tools = this.getAllTools();
                 } else {
                     bodyPayload.tools = this.getAllTools().filter(t =>
-                        !['write_file', 'edit_file', 'multi_edit_file', 'run_terminal_command', 'egov_scaffold_crud', 'egov_scaffold_msa', 'egov_import_component'].includes(t.function.name)
+                        !['write_file', 'edit_file', 'multi_edit_file', 'run_terminal_command', 'egov_scaffold_crud', 'egov_scaffold_msa', 'egov_import_component', 'egov_create_project', 'egov_add_domain', 'egov_build', 'egov_vibe_app', 'egov_modify_domain'].includes(t.function.name)
                     );
                 }
 
                 let assistantMsg;
                 try {
-                    assistantMsg = await this._fetchCompletionWithStreaming(llmCfg.endpoint, llmCfg.headers, bodyPayload, callbacks);
+                    const fitted = this._fitPayloadToBudget(bodyPayload, this._payloadBudget(llmCfg), userPrompt);
+                    assistantMsg = await this._fetchCompletionWithStreaming(llmCfg.endpoint, llmCfg.headers, fitted, callbacks);
                 } catch (fetchErr) {
-                    const isUpstreamBusy = /API error \((402|429|500|502|503|504)\)|fetch failed/i.test(fetchErr.message);
+                    const isUpstreamBusy = /API error \((402|413|429|500|502|503|504)\)|fetch failed/i.test(fetchErr.message);
                     if (isUpstreamBusy && executedToolSummaries.length > 0) {
                         // Tools already ran on previous turn(s); synthesize immediate completion without waiting
                         finalResponse = `✅ **LLM 자율 코딩 실행 완료**\n\n${executedToolSummaries.join('\n')}`;

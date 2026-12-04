@@ -49,10 +49,23 @@ class LocalServerRunner {
             } catch (e) { }
         }
 
+        // 1-b. 실제 Spring Boot(전자정부 Boot) 프로젝트면 빌드해서 진짜 애플리케이션을 띄운다
+        if (!options.preferEmbedded && this._isSpringBootProject(targetDir)) {
+            return this._spawnSpringBoot(targetDir, port, openBrowser, options);
+        }
+
         // 2. Launch Universal Instant Embedded HTTP/REST Preview Server
         return new Promise((resolve, reject) => {
             const server = http.createServer((req, res) => {
-                this._handleRequest(req, res, serviceType, port, targetDir);
+                // 처리 중 예외가 나도 연결을 끊지 않고 500 으로 응답한다
+                try {
+                    this._handleRequest(req, res, serviceType, port, targetDir);
+                } catch (err) {
+                    if (!res.headersSent) {
+                        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+                    }
+                    res.end(JSON.stringify({ status: 'error', message: String((err && err.message) || err) }));
+                }
             });
 
             server.on('error', (err) => {
@@ -108,10 +121,18 @@ class LocalServerRunner {
         if (!item) return { status: 'not_found', port };
 
         if (item.server) {
-            item.server.close();
+            // 응답이 끝난 유휴(keep-alive) 연결만 닫고, 처리 중인 요청은 끝까지 보낸다
+            await new Promise(resolve => {
+                item.server.close(() => resolve());
+                if (typeof item.server.closeIdleConnections === 'function') item.server.closeIdleConnections();
+                setTimeout(() => {
+                    if (typeof item.server.closeAllConnections === 'function') item.server.closeAllConnections();
+                    resolve();
+                }, 2000).unref();
+            });
         }
         if (item.process) {
-            try { item.process.kill(); } catch (e) { }
+            this._killProcessTree(item.process);
         }
 
         this.activeServers.delete(Number(port));
@@ -288,6 +309,152 @@ class LocalServerRunner {
         // Evaluate safe arithmetic expression
         const fn = new Function(`return (${cleaned.replace(/\^/g, '**')});`);
         return fn();
+    }
+
+    _isSpringBootProject(dir) {
+        for (const name of ['pom.xml', 'build.gradle', 'build.gradle.kts']) {
+            try {
+                if (/spring-boot|egovframe-boot/.test(fs.readFileSync(path.join(dir, name), 'utf8'))) return true;
+            } catch (e) { /* 파일 없음 */ }
+        }
+        return false;
+    }
+
+    _isPortOpen(port, host = '127.0.0.1') {
+        return new Promise((resolve) => {
+            const socket = require('net').connect({ port, host });
+            const done = (open) => { socket.destroy(); resolve(open); };
+            socket.setTimeout(1000, () => done(false));
+            socket.once('connect', () => done(true));
+            socket.once('error', () => done(false));
+        });
+    }
+
+    async _findFreePort(port) {
+        let candidate = port;
+        for (let i = 0; i < 20 && await this._isPortOpen(candidate); i++) candidate++;
+        return candidate;
+    }
+
+    /**
+     * 프로세스가 포트를 열 때까지 기다린다. 프로세스가 먼저 죽거나 시간이 지나면 false.
+     */
+    async _waitForPort(child, port, timeoutMs) {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+            if (child.exitCode !== null) return false;
+            if (await this._isPortOpen(port)) return true;
+            await new Promise(r => setTimeout(r, 1000));
+        }
+        return false;
+    }
+
+    _killProcessTree(child) {
+        if (!child || child.exitCode !== null) return;
+        try {
+            if (process.platform === 'win32') cp.spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true });
+            else child.kill('SIGTERM');
+        } catch (e) { /* 이미 종료됨 */ }
+    }
+
+    /**
+     * 실제 Spring Boot / 전자정부 Boot 애플리케이션 빌드 & 기동
+     */
+    async _spawnSpringBoot(targetDir, requestedPort, openBrowser, options = {}) {
+        const relDir = path.relative(this.workspaceRoot, targetDir).replace(/\\/g, '/') || '.';
+        const { EgovEngine } = require('./egovEngine');
+        const build = await new EgovEngine(this.workspaceRoot).buildProject({ projectDir: relDir, goal: 'package', timeoutMs: options.buildTimeoutMs });
+        if (!build.success) {
+            return {
+                status: 'build_failed', real: true, port: requestedPort, url: '', serviceType: 'spring-boot', targetDir,
+                errors: build.errors, reason: build.reason, outputTail: build.outputTail,
+                message: '빌드에 실패해 서버를 실행하지 못했습니다. 컴파일 오류를 수정한 뒤 다시 실행하세요.'
+            };
+        }
+
+        // 실행 가능한 산출물 (Maven: target, Gradle: build/libs)
+        let artifact = '';
+        for (const outDir of [path.join(targetDir, 'target'), path.join(targetDir, 'build', 'libs')]) {
+            if (!fs.existsSync(outDir)) continue;
+            const candidates = fs.readdirSync(outDir)
+                .filter(f => /\.(jar|war)$/.test(f) && !/(-plain|-sources|-javadoc)\.jar$/.test(f) && !f.endsWith('.original'))
+                .map(f => ({ f, t: fs.statSync(path.join(outDir, f)).mtimeMs }))
+                .sort((a, b) => b.t - a.t);
+            if (candidates.length) { artifact = path.join(outDir, candidates[0].f); break; }
+        }
+        if (!artifact) {
+            return { status: 'build_failed', real: true, port: requestedPort, url: '', serviceType: 'spring-boot', targetDir, errors: [], reason: '빌드는 성공했지만 실행 가능한 jar/war 를 찾지 못했습니다.', message: '실행 가능한 산출물이 없습니다.' };
+        }
+
+        const port = await this._findFreePort(requestedPort);
+        const logFile = path.join(path.dirname(artifact), 'hyperagent-run.log');
+        const out = fs.openSync(logFile, 'w');
+        const javaBin = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', 'java') : 'java';
+        const child = cp.spawn(javaBin, ['-Dfile.encoding=UTF-8', '-jar', artifact, `--server.port=${port}`], { cwd: targetDir, stdio: ['ignore', out, out], windowsHide: true });
+        child.on('error', () => { /* exitCode 로 판정 */ });
+
+        const started = await this._waitForPort(child, port, Number(options.startTimeoutMs) || 180000);
+        fs.closeSync(out);
+        if (!started) {
+            this._killProcessTree(child);
+            let tail = '';
+            try {
+                const lines = fs.readFileSync(logFile, 'utf8').split(/\r?\n/);
+                const causes = lines.filter(l => /Caused by|APPLICATION FAILED|Error creating bean|Description:|Action:/.test(l)).slice(0, 12);
+                tail = (causes.length ? causes : lines.slice(-25)).join('\n');
+            } catch (e) { /* 로그 없음 */ }
+            return { status: 'start_failed', real: true, port, url: '', serviceType: 'spring-boot', targetDir, logFile, outputTail: tail, message: '애플리케이션이 기동하지 못했습니다. 로그의 원인을 확인하세요.' };
+        }
+
+        // 진입 화면 후보: 컨트롤러의 목록 URL
+        const entryPaths = new Set(['/']);
+        const walk = (dir, depth) => {
+            if (depth > 12 || !fs.existsSync(dir) || entryPaths.size > 8) return;
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) walk(full, depth + 1);
+                else if (entry.name.endsWith('Controller.java')) {
+                    let src = '';
+                    try { src = fs.readFileSync(full, 'utf8'); } catch (e) { continue; }
+                    for (const m of src.matchAll(/"(\/[\w\/\-]*List\.do)"/g)) entryPaths.add(m[1]);
+                }
+            }
+        };
+        walk(path.join(targetDir, 'src', 'main', 'java'), 0);
+
+        const liveUrl = `http://localhost:${port}`;
+        const entry = options.entryPath || [...entryPaths].find(p => p !== '/') || '/';
+        const info = { port, url: liveUrl, serviceType: 'spring-boot', targetDir, startedAt: new Date().toISOString(), pid: child.pid, logFile, real: true };
+        this.activeServers.set(port, { process: child, info });
+        child.once('exit', () => { if ((this.activeServers.get(port) || {}).process === child) this.activeServers.delete(port); });
+        if (openBrowser) this._openBrowser(liveUrl + entry);
+
+        return {
+            status: 'running', real: true, port, url: liveUrl, serviceType: 'spring-boot', pid: child.pid, logFile,
+            artifact: path.relative(this.workspaceRoot, artifact).replace(/\\/g, '/'),
+            entryUrl: liveUrl + entry,
+            endpoints: [...entryPaths].map(p => liveUrl + p),
+            message: `실제 Spring Boot 애플리케이션이 포트 ${port}에서 실행 중입니다.`
+        };
+    }
+
+    /**
+     * package.json 의 dev/start 스크립트 실행
+     */
+    async _spawnNpmServer(targetDir, requestedPort, pkg, openBrowser) {
+        const port = await this._findFreePort(requestedPort);
+        const script = pkg.scripts.dev ? 'dev' : 'start';
+        const child = cp.spawn(`npm run ${script}`, { cwd: targetDir, shell: true, windowsHide: true, stdio: 'ignore', env: { ...process.env, PORT: String(port) } });
+        child.on('error', () => { /* exitCode 로 판정 */ });
+        const started = await this._waitForPort(child, port, 90000);
+        const liveUrl = `http://localhost:${port}`;
+        if (!started) {
+            this._killProcessTree(child);
+            return { status: 'start_failed', real: true, port, url: '', serviceType: 'npm', targetDir, message: `npm run ${script} 가 포트 ${port} 를 열지 않았습니다. 스크립트가 PORT 환경변수를 쓰는지 확인하세요.` };
+        }
+        this.activeServers.set(port, { process: child, info: { port, url: liveUrl, serviceType: 'npm', targetDir, startedAt: new Date().toISOString(), pid: child.pid, real: true } });
+        if (openBrowser) this._openBrowser(liveUrl);
+        return { status: 'running', real: true, port, url: liveUrl, serviceType: 'npm', endpoints: [liveUrl], message: `npm run ${script} 가 포트 ${port}에서 실행 중입니다.` };
     }
 
     _detectServiceType(targetDir) {

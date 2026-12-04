@@ -82,6 +82,11 @@
         "icon": "$(cloud)"
       },
       {
+        "command": "hyperagent.egovVibeApp",
+        "title": "HyperAgent [전자정부 바이브 코딩]: 말로 업무 화면 만들기 (Boot 3 · Jakarta EE, 생성→빌드→점검→실행)",
+        "icon": "$(sparkle)"
+      },
+      {
         "command": "hyperagent.egovScaffoldCrud",
         "title": "HyperAgent [전자정부 4.x CRUD]: Generate 9-File Standard Full-Stack CRUD",
         "icon": "$(Organization)"
@@ -142,6 +147,10 @@
       {
         "command": "hyperagent.egovScaffoldCrud",
         "key": "ctrl+alt+e"
+      },
+      {
+        "command": "hyperagent.egovVibeApp",
+        "key": "ctrl+alt+j"
       },
       {
         "command": "hyperagent.openOntologyGraph",

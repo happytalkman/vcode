@@ -1,5 +1,8 @@
 const fs = require('fs');
 const path = require('path');
+const cp = require('child_process');
+const { EGOV_STACK, migrateJavaxToJakarta, inspectGuideRules } = require('./egovGuide');
+const { scaffoldBootDomain, modifyBootDomain, listBootDomains } = require('./egovBootScaffold');
 const { EGOV_OFFICIAL_REPOS, searchOfficialRepos, initFromOfficialRepo } = require('./egovRepoRegistry');
 
 /**
@@ -668,7 +671,7 @@ public interface ${domainPascal}Mapper {
 		const serviceImplContent = `package ${fullPackage}.service.impl;
 
 import java.util.List;
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import org.egovframe.rte.fdl.cmmn.EgovAbstractServiceImpl;
 import org.egovframe.rte.fdl.idgnr.EgovIdGnrService;
 import org.slf4j.Logger;
@@ -737,7 +740,7 @@ public class Egov${domainPascal}ServiceImpl extends EgovAbstractServiceImpl impl
 		const controllerContent = `package ${fullPackage}.web;
 
 import java.util.List;
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import org.egovframe.rte.fdl.property.EgovPropertyService;
 import org.egovframe.rte.ptl.mvc.tags.ui.pagination.PaginationInfo;
 import org.springframework.stereotype.Controller;
@@ -1065,7 +1068,9 @@ ${columns.map((c, idx) => idx === 0
 			domainName: domainPascal,
 			koreanTitle,
 			fullPackage,
+			subPackage,
 			tableName,
+			columns: columns.map(c => ({ javaName: c.javaName, comment: c.comment, pk: !!c.pk })),
 			generatedCount: generatedFiles.length,
 			generatedFiles
 		};
@@ -1087,13 +1092,13 @@ ${columns.map((c, idx) => idx === 0
 			if (!fs.existsSync(dir)) return;
 			const entries = fs.readdirSync(dir, { withFileTypes: true });
 			for (const entry of entries) {
-				if (['node_modules', '.git', 'vscodium', '.hyperagent', 'egovframe-common-components'].includes(entry.name)) {
+				if (['node_modules', '.git', 'target', 'vscodium', '.hyperagent', 'egovframe-common-components'].includes(entry.name)) {
 					continue;
 				}
 				const full = path.join(dir, entry.name);
 				if (entry.isDirectory()) {
 					walk(full);
-				} else if (/\.(java|xml|jsp|properties)$/i.test(entry.name)) {
+				} else if (/\.(java|xml|jsp|html|properties|ya?ml)$/i.test(entry.name)) {
 					scannedFiles++;
 					this._inspectFileForEgovAudit(full, findings);
 				}
@@ -1224,6 +1229,9 @@ ${columns.map((c, idx) => idx === 0
 				}
 			});
 		}
+
+		// 4. 개발가이드 추가 규칙 (Jakarta 전환, 계층 위반, 난수/명령어 실행/SQL 결합/빈 catch/CORS/th:utext/평문 비밀번호)
+		findings.push(...inspectGuideRules(relPath, content));
 	}
 
 	/**
@@ -1964,7 +1972,7 @@ services:
 			if (depth > 6 || !fs.existsSync(dir)) return;
 			const entries = fs.readdirSync(dir, { withFileTypes: true });
 			for (const entry of entries) {
-				if (['node_modules', '.git', 'vscodium', '.hyperagent', 'egovframe-common-components'].includes(entry.name)) continue;
+				if (['node_modules', '.git', 'target', 'vscodium', '.hyperagent', 'egovframe-common-components'].includes(entry.name)) continue;
 				const full = path.join(dir, entry.name);
 				if (entry.isDirectory()) {
 					walk(full, depth + 1);
@@ -2099,7 +2107,7 @@ services:
 			if (depth > 4 || edges.length >= 60 || !fs.existsSync(dir)) return;
 			const entries = fs.readdirSync(dir, { withFileTypes: true });
 			for (const entry of entries) {
-				if (['node_modules', '.git', 'vscodium', '.hyperagent', 'egovframe-common-components'].includes(entry.name)) continue;
+				if (['node_modules', '.git', 'target', 'vscodium', '.hyperagent', 'egovframe-common-components'].includes(entry.name)) continue;
 				const full = path.join(dir, entry.name);
 				if (entry.isDirectory()) {
 					walk(full, depth + 1);
@@ -2175,7 +2183,7 @@ services:
 			if (depth > 6 || !fs.existsSync(dir)) return;
 			const entries = fs.readdirSync(dir, { withFileTypes: true });
 			for (const entry of entries) {
-				if (['node_modules', '.git', 'vscodium', '.hyperagent', 'egovframe-common-components'].includes(entry.name)) continue;
+				if (['node_modules', '.git', 'target', 'vscodium', '.hyperagent', 'egovframe-common-components'].includes(entry.name)) continue;
 				const full = path.join(dir, entry.name);
 				if (entry.isDirectory()) {
 					walk(full, depth + 1);
@@ -2197,9 +2205,10 @@ services:
 							content = content.replace(/import\s+egovframework\.rte\./g, 'import org.egovframe.rte.');
 							appliedFixes.push({ file: rel, ruleId: 'EGOV-MIG-42', fix: '레거시 egovframework.rte.* 패키지를 최신 org.egovframe.rte.* (eGovFrame 4.2)로 전환' });
 						}
-						if (/import\s+javax\.(servlet|annotation\.Resource|validation)\b/.test(content)) {
-							content = content.replace(/import\s+javax\.(servlet|annotation\.Resource|validation)/g, 'import jakarta.$1');
-							appliedFixes.push({ file: rel, ruleId: 'EGOV-BOOT3-JAKARTA', fix: 'javax.(servlet/annotation/validation) 임포트를 Spring Boot 3 표준 jakarta.*로 전환' });
+						const jakartaMig = migrateJavaxToJakarta(content);
+						if (jakartaMig.count > 0) {
+							content = jakartaMig.content;
+							appliedFixes.push({ file: rel, ruleId: 'EGOV-JKT-01', fix: `Jakarta EE 로 옮겨간 javax.* 참조 ${jakartaMig.count}건을 jakarta.* 로 전환 (JDK 의 javax.sql/crypto/naming 은 유지)` });
 						}
 
 						// 3. printStackTrace() -> LOGGER.error(...)
@@ -2270,7 +2279,7 @@ services:
 			if (depth > 6 || !fs.existsSync(dir)) return;
 			const entries = fs.readdirSync(dir, { withFileTypes: true });
 			for (const entry of entries) {
-				if (['node_modules', '.git', 'vscodium', '.hyperagent', 'egovframe-common-components', 'deliverables'].includes(entry.name)) continue;
+				if (['node_modules', '.git', 'target', 'vscodium', '.hyperagent', 'egovframe-common-components', 'deliverables'].includes(entry.name)) continue;
 				const full = path.join(dir, entry.name);
 				if (entry.isDirectory()) {
 					walk(full, depth + 1);
@@ -2768,6 +2777,556 @@ public class Egov${domainPascal}MsaServiceImplTest {
 			generatedCount: generatedFiles.length,
 			generatedFiles
 		};
+	}
+
+	/**
+	 * 워크스페이스 내부 경로만 허용한다.
+	 */
+	_resolveInsideWorkspace(relPath) {
+		const abs = path.resolve(this.workspaceRoot, relPath || '.');
+		const rel = path.relative(this.workspaceRoot, abs);
+		if (rel.startsWith('..') || path.isAbsolute(rel)) {
+			throw new Error(`워크스페이스 밖의 경로는 사용할 수 없습니다: ${relPath}`);
+		}
+		return abs;
+	}
+
+	/**
+	 * 새 전자정부 표준프레임워크 Boot 프로젝트 생성.
+	 * 공식 egovframe-boot-sample-java-config 를 shallow clone 해 빌드 가능한 기준 프로젝트를 만든다.
+	 * 네트워크/git 사용이 불가하면 내장 스타터(코드 골격, 빌드 불가일 수 있음)로 대체하고 그 사실을 결과에 표시한다.
+	 */
+	async createProject(options = {}) {
+		const projectName = String(options.projectName || 'egov-boot-project').trim().replace(/[^\w.\-]/g, '-');
+		const targetRelDir = String(options.targetDir || projectName).replace(/\\/g, '/');
+		const targetAbs = this._resolveInsideWorkspace(targetRelDir);
+		if (fs.existsSync(targetAbs) && fs.readdirSync(targetAbs).length > 0) {
+			throw new Error(`대상 폴더가 이미 있고 비어 있지 않습니다: ${targetRelDir}`);
+		}
+
+		const repoName = 'egovframe-boot-sample-java-config';
+		let res;
+		let mode = 'clone';
+		let cloneError = '';
+		try {
+			res = initFromOfficialRepo(this.workspaceRoot, this.shadowGit, { repoName, mode: 'clone', targetDir: targetRelDir });
+			// 원본 저장소 이력은 새 프로젝트에 필요 없다
+			fs.rmSync(path.join(targetAbs, '.git'), { recursive: true, force: true });
+		} catch (e) {
+			cloneError = String(e && e.message || e).split(/\r?\n/)[0];
+			mode = 'starter-fallback';
+			fs.rmSync(targetAbs, { recursive: true, force: true });
+			res = initFromOfficialRepo(this.workspaceRoot, this.shadowGit, {
+				repoName,
+				mode: 'starter',
+				targetDir: targetRelDir,
+				domainName: options.domainName,
+				koreanTitle: options.koreanTitle
+			});
+		}
+
+		const hasPom = fs.existsSync(path.join(targetAbs, 'pom.xml'));
+		const hasGradle = fs.existsSync(path.join(targetAbs, 'build.gradle')) || fs.existsSync(path.join(targetAbs, 'build.gradle.kts'));
+		return {
+			projectDir: targetRelDir,
+			mode,
+			cloneError,
+			sourceRepo: repoName,
+			stack: EGOV_STACK.label,
+			buildable: hasPom || hasGradle,
+			basePackage: this._detectBasePackage(targetAbs),
+			generatedFiles: (res && res.generatedFiles) || []
+		};
+	}
+
+	/**
+	 * @SpringBootApplication 클래스의 패키지를 기본 패키지로 본다.
+	 */
+	_detectBasePackage(projectAbs) {
+		const javaRoot = path.join(projectAbs, 'src', 'main', 'java');
+		let found = '';
+		const walk = (dir, depth) => {
+			if (found || depth > 8 || !fs.existsSync(dir)) return;
+			for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+				if (found) return;
+				const full = path.join(dir, entry.name);
+				if (entry.isDirectory()) {
+					walk(full, depth + 1);
+				} else if (entry.name.endsWith('.java')) {
+					let content = '';
+					try { content = fs.readFileSync(full, 'utf8'); } catch (_) { continue; }
+					if (content.includes('@SpringBootApplication')) {
+						const m = content.match(/^\s*package\s+([\w.]+)\s*;/m);
+						if (m) found = m[1];
+					}
+				}
+			}
+		};
+		walk(javaRoot, 0);
+		return found;
+	}
+
+	/**
+	 * 기존 프로젝트에 업무(도메인) 표준 골격을 추가한다 (scaffoldCrud 를 프로젝트 소스 트리에 직접 적용).
+	 */
+	addDomain(options = {}) {
+		const projectRelDir = String(options.projectDir || '.').replace(/\\/g, '/');
+		const projectAbs = this._resolveInsideWorkspace(projectRelDir);
+		if (!fs.existsSync(projectAbs)) {
+			throw new Error(`프로젝트 폴더가 없습니다: ${projectRelDir}`);
+		}
+		const basePackage = String(options.basePackage || this._detectBasePackage(projectAbs) || 'egovframework.example').trim();
+		// Boot + Thymeleaf 프로젝트: 공식 boot-sample 관례의 전용 생성기 (바로 동작하는 CRUD)
+		const boot = scaffoldBootDomain(this.workspaceRoot, projectRelDir, options, this.shadowGit);
+		if (boot.supported) {
+			return { ...boot, projectDir: projectRelDir };
+		}
+		const hadWebapp = fs.existsSync(path.join(projectAbs, 'src', 'main', 'webapp'));
+		const res = this.scaffoldCrud({
+			domainName: options.domainName,
+			koreanTitle: options.koreanTitle,
+			basePackage,
+			subPackage: options.subPackage,
+			tableName: options.tableName,
+			columns: options.columns,
+			outputDir: projectRelDir
+		});
+		const adapted = this._adaptScaffoldToBootProject(projectAbs, projectRelDir, res, basePackage, hadWebapp);
+		return { ...res, ...adapted, projectDir: projectRelDir, basePackage };
+	}
+
+	/**
+	 * scaffoldCrud 결과(4.x XML/JSP 관례)를 Spring Boot 기반 프로젝트(공식 boot-sample-java-config 관례)에 맞춘다.
+	 * - Mapper: @EgovMapper (@MapperScan annotationClass=EgovMapper 대상)
+	 * - Controller: springmodules DefaultBeanValidator → jakarta @Valid
+	 * - MyBatis XML: 프로젝트의 mapperLocations 폴더로 이동
+	 * - ID 채번: ServiceImpl 이 참조하는 EgovIdGnrService 빈을 Java Config 로 등록
+	 * - 화면: Thymeleaf 프로젝트면 JSP 대신 목록 템플릿 생성
+	 * Boot 프로젝트가 아니면 아무것도 바꾸지 않는다.
+	 */
+	_adaptScaffoldToBootProject(projectAbs, projectRelDir, res, basePackage, hadWebapp) {
+		const readIf = (abs) => { try { return fs.readFileSync(abs, 'utf8'); } catch (_) { return ''; } };
+		const buildFile = readIf(path.join(projectAbs, 'pom.xml')) + readIf(path.join(projectAbs, 'build.gradle')) + readIf(path.join(projectAbs, 'build.gradle.kts'));
+		if (!/spring-boot|egovframe-boot/.test(buildFile)) {
+			return { profile: 'egov-4x-xml', todos: [] };
+		}
+
+		const D = res.domainName;
+		const sub = res.subPackage;
+		const todos = [];
+		let files = res.generatedFiles.slice();
+		const absOf = (rel) => path.join(this.workspaceRoot, rel);
+		const relOf = (inProject) => `${projectRelDir}/${inProject}`.replace(/^\.\//, '');
+		const rewrite = (rel, fn) => {
+			const before = readIf(absOf(rel));
+			const after = fn(before);
+			if (after !== before) fs.writeFileSync(absOf(rel), after, 'utf8');
+		};
+		const writeNew = (rel, content) => {
+			if (this.shadowGit) this.shadowGit.recordFileBeforeEdit(rel);
+			fs.mkdirSync(path.dirname(absOf(rel)), { recursive: true });
+			fs.writeFileSync(absOf(rel), content, 'utf8');
+			files.push(rel);
+		};
+		const removeGenerated = (rel) => {
+			fs.rmSync(absOf(rel), { force: true });
+			files = files.filter(f => f !== rel);
+			// 비게 된 상위 폴더 정리 (프로젝트 루트까지만)
+			let dir = path.dirname(absOf(rel));
+			while (dir.startsWith(projectAbs) && dir !== projectAbs && fs.existsSync(dir) && fs.readdirSync(dir).length === 0) {
+				fs.rmdirSync(dir);
+				dir = path.dirname(dir);
+			}
+		};
+		const find = (suffix) => files.find(f => f.endsWith(suffix));
+
+		// 프로젝트 자바 소스(설정 탐지용). 방금 생성한 파일은 제외한다.
+		const generatedAbs = new Set(files.map(f => path.resolve(absOf(f))));
+		let javaSources = '';
+		const walk = (dir, depth) => {
+			if (depth > 10 || !fs.existsSync(dir)) return;
+			for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+				const full = path.join(dir, entry.name);
+				if (entry.isDirectory()) walk(full, depth + 1);
+				else if (entry.name.endsWith('.java') && !generatedAbs.has(path.resolve(full))) javaSources += readIf(full) + '\n';
+			}
+		};
+		walk(path.join(projectAbs, 'src', 'main', 'java'), 0);
+		const resourcesAbs = path.join(projectAbs, 'src', 'main', 'resources');
+		const appProps = ['application.properties', 'application.yml', 'application.yaml'].map(n => readIf(path.join(resourcesAbs, n))).join('\n');
+
+		// 1. Mapper → @EgovMapper
+		const mapperRel = find(`/${D}Mapper.java`);
+		if (mapperRel) {
+			rewrite(mapperRel, c => c
+				.replace('import org.egovframe.rte.psl.dataaccess.mapper.Mapper;', 'import org.egovframe.rte.psl.dataaccess.mapper.EgovMapper;')
+				.replace(/@Mapper\("[^"]*"\)/, '@EgovMapper')
+				.replace('(@Mapper 표준)', '(@EgovMapper 표준)'));
+		}
+
+		// 2. Controller: Bean Validation(@Valid) 로 전환
+		const useThymeleaf = /thymeleaf/i.test(buildFile) && !hadWebapp;
+		const controllerRel = find(`/Egov${D}Controller.java`);
+		if (controllerRel) {
+			rewrite(controllerRel, c => {
+				let out = c
+					.replace('import org.springmodules.validation.commons.DefaultBeanValidator;', 'import jakarta.validation.Valid;')
+					.replace(/[ \t]*@Resource\(name = "beanValidator"\)\s*\r?\n[ \t]*protected DefaultBeanValidator beanValidator;\s*\r?\n/, '')
+					.replace(/[ \t]*beanValidator\.validate\([^;]*\);\s*\r?\n/g, '')
+					.replace(/(\n[ \t]*)(\w+VO \w+,\s*\r?\n\s*BindingResult)/g, '$1@Valid $2');
+				if (useThymeleaf) out = out.replace(/"egovframework\/(\w+)\/(\w+)"/g, '"$1/$2"');
+				return out;
+			});
+		}
+
+		// 3. MyBatis XML 을 프로젝트 mapperLocations 로 이동
+		const xmlRel = find(`/${D}_SQL_Mapper.xml`);
+		const locMatch = javaSources.match(/getResources?\(\s*"classpath\*?:\/?([^"*]+?)\/\*+\.xml"\s*\)/) || appProps.match(/mapper-locations\s*[:=]\s*classpath\*?:\/?([^\s*]+?)\/\*+\.xml/);
+		if (xmlRel) {
+			if (locMatch) {
+				const targetRel = relOf(`src/main/resources/${locMatch[1].replace(/^\/+|\/+$/g, '')}/${D}_SQL_Mapper.xml`);
+				if (targetRel !== xmlRel) {
+					const content = readIf(absOf(xmlRel));
+					removeGenerated(xmlRel);
+					writeNew(targetRel, content);
+				}
+			} else {
+				todos.push(`MyBatis mapperLocations 설정을 찾지 못했습니다. ${xmlRel} 이 SqlSessionFactory 의 매퍼 경로에 포함되는지 확인하세요.`);
+			}
+		}
+
+		// 4. ID 채번 빈 등록
+		const implRel = find(`/Egov${D}ServiceImpl.java`);
+		const idBean = implRel ? (readIf(absOf(implRel)).match(/@Resource\(name = "(\w+IdGnrService)"\)/) || [])[1] : '';
+		if (idBean && !new RegExp(`\\b${idBean}\\b`).test(javaSources)) {
+			const qualifier = /"dataSource"/.test(javaSources) ? '@Qualifier("dataSource") ' : '';
+			const strategyBean = `${D.charAt(0).toLowerCase()}${D.slice(1)}IdGnrStrategy`;
+			writeNew(relOf(`src/main/java/${basePackage.replace(/\./g, '/')}/config/EgovConfig${D}IdGnr.java`), `package ${basePackage}.config;
+
+import javax.sql.DataSource;
+
+import org.egovframe.rte.fdl.idgnr.impl.EgovTableIdGnrServiceImpl;
+import org.egovframe.rte.fdl.idgnr.impl.strategy.EgovIdGnrStrategyImpl;
+${qualifier ? 'import org.springframework.beans.factory.annotation.Qualifier;\n' : ''}import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/**
+ * ${res.koreanTitle} ID 채번 설정 (IDS 테이블, ${D.toUpperCase()}- 접두어)
+ */
+@Configuration
+public class EgovConfig${D}IdGnr {
+
+	@Bean
+	EgovIdGnrStrategyImpl ${strategyBean}() {
+		EgovIdGnrStrategyImpl strategy = new EgovIdGnrStrategyImpl();
+		strategy.setPrefix("${D.toUpperCase()}-");
+		strategy.setCipers(5);
+		strategy.setFillChar('0');
+		return strategy;
+	}
+
+	@Bean(destroyMethod = "destroy")
+	EgovTableIdGnrServiceImpl ${idBean}(${qualifier}DataSource dataSource) {
+		EgovTableIdGnrServiceImpl idGnrService = new EgovTableIdGnrServiceImpl();
+		idGnrService.setDataSource(dataSource);
+		idGnrService.setStrategy(${strategyBean}());
+		idGnrService.setBlockSize(10);
+		idGnrService.setTable("IDS");
+		idGnrService.setTableName("${D.toUpperCase()}");
+		return idGnrService;
+	}
+
+}
+`);
+			todos.push(`ID 채번: IDS 테이블에 TABLE_NAME='${D.toUpperCase()}' 행이 필요할 수 있습니다 (프로젝트의 IDS 초기화 스크립트 확인).`);
+		}
+
+		// 5. 화면: Thymeleaf 프로젝트면 JSP 대신 목록 템플릿
+		const jspRel = find(`/${D}List.jsp`);
+		if (useThymeleaf) {
+			if (jspRel) removeGenerated(jspRel);
+			const esc = (v) => String(v).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+			const tplRoot = fs.existsSync(path.join(resourcesAbs, 'templates', 'thymeleaf')) ? 'templates/thymeleaf' : 'templates';
+			const cols = res.columns || [];
+			writeNew(relOf(`src/main/resources/${tplRoot}/${sub}/${D}List.html`), `<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+	<meta charset="utf-8">
+	<title>${esc(res.koreanTitle)} 목록</title>
+</head>
+<body>
+	<h1>${esc(res.koreanTitle)} 목록</h1>
+	<table>
+		<caption>${esc(res.koreanTitle)} 목록</caption>
+		<thead>
+			<tr>
+${cols.map(c => `				<th scope="col">${esc(c.comment)}</th>`).join('\n')}
+			</tr>
+		</thead>
+		<tbody>
+			<tr th:each="result : \${resultList}">
+${cols.map(c => `				<td th:text="\${result.${c.javaName}}"></td>`).join('\n')}
+			</tr>
+			<tr th:if="\${#lists.isEmpty(resultList)}">
+				<td colspan="${cols.length || 1}">조회된 자료가 없습니다.</td>
+			</tr>
+		</tbody>
+	</table>
+</body>
+</html>
+`);
+			todos.push(`화면: 목록 템플릿만 생성했습니다. 등록/수정 화면(${sub}/${D}Register)과 페이징 UI 는 프로젝트 화면 규격에 맞게 작성하세요.`);
+		}
+
+		const ddlRel = files.find(f => f.endsWith('_DDL.sql'));
+		if (ddlRel) todos.push(`DB: ${ddlRel} 의 테이블을 프로젝트 DB(초기화 스크립트)에 반영하세요.`);
+
+		return { profile: 'egov-boot', generatedFiles: files, generatedCount: files.length, todos };
+	}
+
+	/**
+	 * 생성기로 만든 업무의 항목 추가·삭제·변경, 업무명 변경
+	 */
+	modifyDomain(options = {}) {
+		const projectRelDir = String(options.projectDir || '.').replace(/\\/g, '/');
+		this._resolveInsideWorkspace(projectRelDir);
+		const res = modifyBootDomain(this.workspaceRoot, projectRelDir, options, this.shadowGit);
+		return { ...res, projectDir: projectRelDir };
+	}
+
+	/**
+	 * 프로젝트에서 생성기로 만든 업무 목록
+	 */
+	listDomains(projectRelDir = '.') {
+		this._resolveInsideWorkspace(projectRelDir);
+		return listBootDomains(this.workspaceRoot, projectRelDir);
+	}
+
+	/**
+	 * 워크스페이스에서 Spring Boot(전자정부 Boot) 프로젝트 폴더를 찾는다 (루트 + 2단계 하위).
+	 * @returns {string[]} 워크스페이스 기준 상대 경로
+	 */
+	findBootProjects() {
+		const found = [];
+		const skip = new Set(['node_modules', '.git', 'target', 'build', 'vscodium', '.hyperagent', 'egovframe-common-components', 'examples', 'egov-starters']);
+		const isBoot = (dir) => ['pom.xml', 'build.gradle', 'build.gradle.kts'].some(name => {
+			try { return /spring-boot|egovframe-boot/.test(fs.readFileSync(path.join(dir, name), 'utf8')); } catch (_) { return false; }
+		});
+		const walk = (dir, depth) => {
+			if (isBoot(dir) && fs.existsSync(path.join(dir, 'src', 'main', 'java'))) {
+				found.push(path.relative(this.workspaceRoot, dir).replace(/\\/g, '/') || '.');
+				return;
+			}
+			if (depth >= 2) return;
+			let entries = [];
+			try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
+			for (const entry of entries) {
+				if (entry.isDirectory() && !skip.has(entry.name) && !entry.name.startsWith('.')) walk(path.join(dir, entry.name), depth + 1);
+			}
+		};
+		walk(this.workspaceRoot, 0);
+		return found;
+	}
+
+	/**
+	 * 바이브 코딩 파이프라인: (프로젝트 없으면 생성) → 업무 추가 → 컴파일 검증 → 표준/보안 점검.
+	 * 각 단계 결과를 그대로 돌려주며, 실패한 단계에서 멈춘다.
+	 */
+	async vibeApp(options = {}) {
+		const steps = [];
+		let projectDir = String(options.projectDir || '').replace(/\\/g, '/').replace(/\/+$/, '');
+		const exists = (rel) => {
+			const abs = this._resolveInsideWorkspace(rel);
+			return ['pom.xml', 'build.gradle', 'build.gradle.kts'].some(n => fs.existsSync(path.join(abs, n)));
+		};
+
+		if (!projectDir && !options.projectName) {
+			const candidates = this.findBootProjects();
+			if (candidates.length) projectDir = candidates[0];
+		}
+		if (!projectDir || !exists(projectDir)) {
+			const created = await this.createProject({ projectName: options.projectName || projectDir || 'egov-app', targetDir: projectDir || undefined });
+			projectDir = created.projectDir;
+			steps.push({ step: 'create_project', ok: created.buildable, projectDir, mode: created.mode, cloneError: created.cloneError, basePackage: created.basePackage });
+			if (!created.buildable) {
+				return { ok: false, projectDir, steps, failedStep: 'create_project', reason: `공식 저장소를 내려받지 못해 빌드 가능한 프로젝트를 만들지 못했습니다 (${created.cloneError || '원인 미상'}). 네트워크 연결 후 다시 시도하세요.` };
+			}
+		} else {
+			steps.push({ step: 'use_project', ok: true, projectDir });
+		}
+
+		const domains = [];
+		for (const dom of Array.isArray(options.domains) ? options.domains : []) {
+			if (!dom || !(dom.domainName || dom.domain_name)) continue;
+			try {
+				const res = this.addDomain({
+					projectDir,
+					domainName: dom.domainName || dom.domain_name,
+					koreanTitle: dom.koreanTitle || dom.korean_title,
+					columns: dom.columns,
+					tableName: dom.tableName || dom.table_name,
+					subPackage: dom.subPackage || dom.sub_package
+				});
+				domains.push(res);
+				steps.push({ step: 'add_domain', ok: true, domainName: res.domainName, koreanTitle: res.koreanTitle, entryUrl: res.entryUrl, apiUrl: res.apiUrl, files: res.generatedCount, todos: res.todos || [] });
+			} catch (e) {
+				steps.push({ step: 'add_domain', ok: false, domainName: dom.domainName || dom.domain_name, reason: e.message });
+			}
+		}
+
+		const build = await this.buildProject({ projectDir, timeoutMs: options.buildTimeoutMs });
+		steps.push({ step: 'build', ok: build.success, command: build.command, errors: build.errors, reason: build.reason, outputTail: build.success ? '' : build.outputTail });
+		if (!build.success) {
+			return { ok: false, projectDir, steps, domains, failedStep: 'build', reason: build.reason || `컴파일 오류 ${build.errors.length}건` };
+		}
+
+		const audit = this.auditStandardAndSecurity(`${projectDir === '.' ? '' : projectDir + '/'}src/main`);
+		steps.push({ step: 'audit', ok: audit.summary.critical === 0, score: audit.score, grade: audit.grade, summary: audit.summary, findings: audit.findings.slice(0, 15) });
+
+		return { ok: true, projectDir, steps, domains, entryUrls: domains.map(d => d.entryUrl).filter(Boolean) };
+	}
+
+	/**
+	 * Surefire/Gradle 테스트 보고서(XML)에서 실패·오류 테스트와 근본 원인을 추린다.
+	 * 이번 빌드 이후에 쓰인 보고서만 읽는다.
+	 */
+	_readSurefireReports(projectAbs, sinceMs = 0) {
+		const failures = [];
+		const causeCount = new Map();
+		const decode = (t) => String(t || '').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+		const attr = (attrs, name) => { const m = String(attrs || '').match(new RegExp(`(?:^|[ ])${name}="([^"]*)"`)); return m ? decode(m[1]) : ''; };
+		const short = (t) => { const one = String(t || '').split(/\r?\n/)[0].trim(); return one.length > 300 ? `${one.slice(0, 300)}…` : one; };
+		for (const sub of ['target/surefire-reports', 'build/test-results/test']) {
+			const dir = path.join(projectAbs, sub);
+			if (!fs.existsSync(dir)) continue;
+			for (const name of fs.readdirSync(dir)) {
+				if (!/^TEST-.*\.xml$/.test(name)) continue;
+				const abs = path.join(dir, name);
+				let xml = '';
+				try {
+					if (fs.statSync(abs).mtimeMs + 2000 < sinceMs) continue;
+					xml = fs.readFileSync(abs, 'utf8');
+				} catch (e) { continue; }
+				if (!/<(error|failure)\b/.test(xml)) continue;
+				const caseRe = /<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g;
+				let m;
+				while ((m = caseRe.exec(xml)) !== null) {
+					const fm = String(m[2] || '').match(/<(error|failure)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:error|failure)>)/);
+					if (!fm) continue;
+					const stack = decode(String(fm[3] || '').replace(/^\s*<!\[CDATA\[/, '').replace(/\]\]>\s*$/, ''));
+					const causes = stack.split(/\r?\n/).filter(l => /^\s*Caused by: /.test(l));
+					let root = short(causes.length ? causes[causes.length - 1].replace(/^\s*Caused by: /, '') : (attr(fm[2], 'message') || stack || attr(fm[2], 'type')));
+					// 컨텍스트 기동이 한 번 실패하면 같은 설정의 나머지 테스트는 건너뛴다 — 원인이 아니라 결과이므로 한 줄로 묶는다
+					const skipped = /ApplicationContext failure threshold/.test(root);
+					if (skipped) root = '스프링 컨텍스트 기동 실패로 건너뜀 (원인은 다른 항목 참조)';
+					const className = attr(m[1], 'classname');
+					const simple = className.split('.').pop().split('$')[0];
+					const lineIdx = simple ? stack.indexOf(`(${simple}.java:`) : -1;
+					const line = lineIdx >= 0 ? parseInt(stack.slice(lineIdx + simple.length + 7), 10) || null : null;
+					failures.push({ test: `${className}.${attr(m[1], 'name')}`, line, kind: fm[1], message: root });
+					causeCount.set(root, (causeCount.get(root) || 0) + 1);
+				}
+			}
+		}
+		const rootCauses = Array.from(causeCount.entries()).map(([message, count]) => ({ message, count, derived: message.startsWith('스프링 컨텍스트 기동 실패로 건너뜀') }))
+			.sort((a, b) => (a.derived - b.derived) || (b.count - a.count));
+		return { failures, rootCauses };
+	}
+
+	/**
+	 * Maven/Gradle 컴파일 검증. 컴파일 오류를 파일/행 단위로 추려 돌려준다.
+	 */
+	buildProject(options = {}) {
+		const projectRelDir = String(options.projectDir || '.').replace(/\\/g, '/');
+		const projectAbs = this._resolveInsideWorkspace(projectRelDir);
+		const isWin = process.platform === 'win32';
+		const goal = ['package', 'test'].includes(options.goal) ? options.goal : 'compile';
+		const testFilter = /^[\w.*$#,]+$/.test(String(options.testFilter || '')) ? String(options.testFilter) : '';
+		const timeoutMs = Math.min(Math.max(Number(options.timeoutMs) || 300000, 10000), 900000);
+		const buildStartedAt = Date.now();
+
+		let command = '';
+		let tool = '';
+		if (fs.existsSync(path.join(projectAbs, 'pom.xml'))) {
+			tool = 'maven';
+			const wrapper = path.join(projectAbs, isWin ? 'mvnw.cmd' : 'mvnw');
+			const mvn = fs.existsSync(wrapper) ? (isWin ? 'mvnw.cmd' : './mvnw') : (process.env.HYPERAGENT_MVN ? `"${process.env.HYPERAGENT_MVN}"` : 'mvn');
+			command = goal === 'test'
+				? `${mvn} -B -q test${testFilter ? ` "-Dtest=${testFilter}" "-Dsurefire.failIfNoSpecifiedTests=false"` : ''}`
+				: `${mvn} -B -q -DskipTests ${goal}`;
+		} else if (fs.existsSync(path.join(projectAbs, 'build.gradle')) || fs.existsSync(path.join(projectAbs, 'build.gradle.kts'))) {
+			tool = 'gradle';
+			const wrapper = path.join(projectAbs, isWin ? 'gradlew.bat' : 'gradlew');
+			const gradle = fs.existsSync(wrapper) ? (isWin ? 'gradlew.bat' : './gradlew') : 'gradle';
+			command = goal === 'test'
+				? `${gradle} -q test${testFilter ? ` --tests "${testFilter}"` : ''}`
+				: `${gradle} -q ${goal === 'package' ? 'assemble' : 'compileJava'}`;
+		} else {
+			return Promise.resolve({
+				success: false, tool: '', command: '', projectDir: projectRelDir, exitCode: null, errors: [], outputTail: '',
+				reason: 'pom.xml 또는 build.gradle 이 없습니다. project_dir 을 빌드 파일이 있는 폴더로 지정하세요.'
+			});
+		}
+
+		return new Promise((resolve) => {
+			let output = '';
+			let settled = false;
+			const child = cp.spawn(command, { cwd: projectAbs, shell: true, windowsHide: true, env: process.env });
+			const finish = (exitCode, reason = '') => {
+				if (settled) return;
+				settled = true;
+				clearTimeout(timer);
+				const errors = [];
+				const seen = new Set();
+				for (const line of output.split(/\r?\n/)) {
+					// Maven: [ERROR] /abs/File.java:[12,5] message   Gradle/javac: /abs/File.java:12: error: message
+					const m = line.match(/^\[ERROR\]\s+(.+?\.java):\[(\d+),(\d+)\]\s*(.*)$/) || line.match(/^(.+?\.java):(\d+):()\s*error:\s*(.*)$/);
+					if (!m) continue;
+					const file = path.relative(this.workspaceRoot, m[1].replace(/^\/([A-Za-z]:)/, '$1')).replace(/\\/g, '/');
+					const key = `${file}:${m[2]}:${m[4]}`;
+					if (seen.has(key)) continue;
+					seen.add(key);
+					errors.push({ file, line: Number(m[2]), column: m[3] ? Number(m[3]) : null, message: m[4].trim() });
+				}
+				// 테스트 실패 (Surefire): [ERROR]   EgovXTest.method:42 expected: <1> but was: <2>
+				const testFailures = [];
+				let testSummary = '';
+				if (goal === 'test') {
+					for (const line of output.split(/\r?\n/)) {
+						const tm = line.match(/^\[ERROR\]\s+([\w.$]+Tests?)\.(\w+):(\d+)\s*(.*)$/);
+						if (tm) testFailures.push({ test: `${tm[1]}.${tm[2]}`, line: Number(tm[3]), message: tm[4].trim() });
+						const sm = line.match(/Tests run: \d+, Failures: \d+, Errors: \d+(?:, Skipped: \d+)?/);
+						if (sm) testSummary = sm[0];
+					}
+				}
+				// 콘솔에 실패 내역이 없으면(예: -q, 컨텍스트 기동 실패) 테스트 보고서에서 실패 테스트와 근본 원인을 읽는다
+				let testRootCauses = [];
+				if (goal === 'test' && exitCode !== 0) {
+					const report = this._readSurefireReports(projectAbs, buildStartedAt);
+					testRootCauses = report.rootCauses;
+					if (!testFailures.length) testFailures.push(...report.failures);
+				}
+				const notFound = exitCode !== 0 && /is not recognized|command not found|not found\s*$/im.test(output) && errors.length === 0;
+				resolve({
+					success: exitCode === 0,
+					tool, command, goal, projectDir: projectRelDir, exitCode, errors, testFailures, testSummary, testRootCauses,
+					outputTail: output.split(/\r?\n/).slice(-40).join('\n').trim(),
+					reason: reason || (notFound ? `${tool} 실행 파일을 찾지 못했습니다. PATH 에 추가하거나 프로젝트에 wrapper(mvnw/gradlew)를 두세요${tool === 'maven' ? ' (또는 환경변수 HYPERAGENT_MVN 에 mvn 경로 지정)' : ''}.` : '')
+				});
+			};
+			const timer = setTimeout(() => {
+				try {
+					if (isWin) cp.spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
+					else child.kill('SIGKILL');
+				} catch (_) { /* 이미 종료됨 */ }
+				finish(null, `빌드가 ${Math.round(timeoutMs / 1000)}초 안에 끝나지 않아 중단했습니다.`);
+			}, timeoutMs);
+			const onData = (d) => { output += d.toString(); if (output.length > 400000) output = output.slice(-200000); };
+			child.stdout.on('data', onData);
+			child.stderr.on('data', onData);
+			child.on('error', (e) => { output += `\n${e.message}`; finish(-1); });
+			child.on('close', (code) => finish(code));
+		});
 	}
 
 	/**

@@ -937,6 +937,52 @@ function activate(context) {
 	});
 	context.subscriptions.push(egovScaffoldCrudCmd);
 
+	// 전자정부 바이브 코딩: 한 문장 요청 → 프로젝트 생성 · 업무 CRUD · 컴파일 · 점검 · 실행
+	let egovVibeAppCmd = vscode.commands.registerCommand('hyperagent.egovVibeApp', async () => {
+		const workspaceFolders = vscode.workspace.workspaceFolders;
+		if (!workspaceFolders) {
+			vscode.window.showWarningMessage('폴더를 먼저 여세요. 프로젝트가 그 폴더 안에 만들어집니다.');
+			return;
+		}
+		const root = workspaceFolders[0].uri.fsPath;
+		if (!agentInstance.egovEngine) agentInstance.setWorkspace(root);
+
+		const request = await vscode.window.showInputBox({
+			title: '전자정부 바이브 코딩 (Spring Boot 3 · Jakarta EE)',
+			prompt: '만들 업무를 말로 적으세요. 항목과 실행 여부도 함께 적을 수 있습니다.',
+			placeHolder: '예: 공지사항 게시판 만들어서 실행해줘. 항목은 제목, 내용, 게시일, 사용여부',
+			ignoreFocusOut: true
+		});
+		if (!request) return;
+
+		// 생성("○○ 만들어줘") · 수정("○○에 △△ 항목 추가해줘") · 실행("실행시켜줘") 요청을 규칙 기반 경로로 처리한다
+		const { parseVibeIntent, parseModifyIntent } = require('./egovVibeIntent');
+		const intent = parseVibeIntent(request);
+		const isCreate = intent && (intent.domains.length || intent.newProject);
+		const isModify = !!parseModifyIntent(request);
+		const isRun = /실행|띄워|구동/.test(request);
+		if (!isCreate && !isModify && !isRun) {
+			vscode.window.showWarningMessage('요청을 알아듣지 못했습니다. "○○ 관리 만들어줘", "○○에 △△ 항목 추가해줘", "실행시켜줘" 처럼 적어 주세요.');
+			return;
+		}
+
+		const previousMode = agentInstance.mode;
+		agentInstance.setMode('Act Mode');
+		let report;
+		try {
+			report = await vscode.window.withProgress({
+				location: vscode.ProgressLocation.Notification,
+				title: '전자정부 바이브 코딩 처리 중 (첫 빌드는 몇 분 걸릴 수 있습니다)'
+			}, () => agentInstance._executeLocalAutonomousFallback(request));
+		} finally {
+			agentInstance.setMode(previousMode);
+		}
+
+		const doc = await vscode.workspace.openTextDocument({ content: report, language: 'markdown' });
+		await vscode.window.showTextDocument(doc, { preview: false });
+	});
+	context.subscriptions.push(egovVibeAppCmd);
+
 	// 14. Monolith-to-MSA Strangler-Fig Architecture Analyzer Command
 	let egovAnalyzeMsaCmd = vscode.commands.registerCommand('hyperagent.egovAnalyzeMsa', async () => {
 		const workspaceFolders = vscode.workspace.workspaceFolders;
