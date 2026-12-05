@@ -88,6 +88,15 @@ const diagnostics = new Map();          // 파일 경로 → 내장 편집기가
 let openFiles = [];                     // 편집기에 열려 있는 파일 경로
 const running = new Set();              // 출력 창에서 실행 중인 명령 (자식 프로세스)
 const inlineRequests = new Map();       // 인라인 완성 요청 id → 취소 함수
+let dirtyCount = 0;                     // 저장하지 않은 편집기 탭 수 (창을 닫을 때 묻는다)
+let closeAfterSave = false;
+let forceClose = false;
+
+const git = (args, cwd) => new Promise((resolve) => {
+    cp.execFile('git', args, { cwd, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => resolve({ ok: !err, out: String(stdout || ''), err: String(stderr || (err && err.message) || '') }));
+});
+const BAD_NAME = /[\\/:*?"<>|]/;
+const validName = (name) => { const n = String(name || '').trim(); return n && n !== '.' && n !== '..' && !BAD_NAME.test(n) ? n : ''; };
 
 /** 명령을 작업 폴더에서 실행하고 출력을 작업대의 출력 창에 보여준다 (내장 터미널 대신). */
 function runCommand(name, command) {
@@ -237,6 +246,7 @@ function buildMenu(pkg) {
                 { label: '파일 빠르게 열기…', accelerator: 'Ctrl+P', click: () => toShell('workbench:command', { id: 'quickOpen' }) },
                 { label: '파일에서 찾기…', accelerator: 'Ctrl+Shift+F', click: () => toShell('workbench:command', { id: 'search' }) },
                 { label: '저장', accelerator: 'Ctrl+S', click: () => toShell('workbench:command', { id: 'save' }) },
+                { label: '모두 저장', accelerator: 'Ctrl+K S', click: () => toShell('workbench:command', { id: 'saveAll' }) },
                 { type: 'separator' },
                 { label: '끝내기', role: 'quit' }
             ]
@@ -378,6 +388,73 @@ function registerIpc() {
         p.view.setVisible(true);
     });
     ipcMain.on('workbench:panel-close', (e, id) => { const p = panels.get(id); if (p) p.close(true); });
+    // 변경된 파일 (Git 기준). 작업 폴더가 저장소의 하위 폴더여도 된다.
+    ipcMain.handle('workbench:changes', async () => {
+        const top = await git(['rev-parse', '--show-toplevel'], workspaceRoot);
+        if (!top.ok) return { git: false, changes: [] };
+        const status = await git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', '.'], workspaceRoot);
+        if (!status.ok) return { git: true, changes: [], error: status.err.slice(0, 200) };
+        const root = top.out.trim();
+        const parts = status.out.split('\0');
+        const changes = [];
+        for (let i = 0; i < parts.length; i++) {
+            const entry = parts[i];
+            if (entry.length < 4) continue;
+            const code = entry.slice(0, 2);
+            if (code[0] === 'R' || code[0] === 'C') i++;          // 이름 바꾸기 · 복사는 다음 칸이 원래 경로
+            const abs = insideWorkspace(path.resolve(root, entry.slice(3)));
+            if (!abs) continue;
+            const kind = code === '??' ? 'U' : code.includes('D') ? 'D' : code.includes('A') ? 'A' : 'M';
+            changes.push({ path: abs, rel: path.relative(workspaceRoot, abs).replace(/\\/g, '/'), status: kind });
+            if (changes.length >= 300) return { git: true, changes, truncated: true };
+        }
+        return { git: true, changes };
+    });
+    // 파일 하나를 Git HEAD 로 되돌린다. 새 파일(추적 안 됨 · 추가됨)은 휴지통으로 보낸다.
+    ipcMain.handle('workbench:git-revert', async (e, file, status) => {
+        const abs = insideWorkspace(file);
+        if (!abs || abs === workspaceRoot) return { error: '작업 폴더 밖입니다.' };
+        try {
+            if (status === 'U' || status === 'A') {
+                if (status === 'A') await git(['rm', '--cached', '-q', '--', abs], path.dirname(abs));
+                if (fs.existsSync(abs)) await shell.trashItem(abs);
+                return { ok: true, removed: true };
+            }
+            const dir = fs.existsSync(path.dirname(abs)) ? path.dirname(abs) : workspaceRoot;
+            const res = await git(['checkout', 'HEAD', '--', abs], dir);
+            return res.ok ? { ok: true } : { error: res.err.slice(0, 300) };
+        } catch (err) { return { error: err.message }; }
+    });
+    // 탐색기의 파일 작업
+    ipcMain.handle('workbench:fs-op', async (e, { op, path: target, name }) => {
+        const abs = insideWorkspace(target || '.');
+        if (!abs) return { error: '작업 폴더 밖입니다.' };
+        try {
+            if (op === 'create-file' || op === 'create-dir') {
+                const n = validName(name);
+                if (!n) return { error: '쓸 수 없는 이름입니다.' };
+                const dest = path.join(abs, n);
+                if (fs.existsSync(dest)) return { error: '같은 이름이 이미 있습니다.' };
+                if (op === 'create-dir') fs.mkdirSync(dest); else fs.writeFileSync(dest, '', { flag: 'wx' });
+                return { ok: true, path: dest };
+            }
+            if (abs === workspaceRoot) return { error: '작업 폴더 자체에는 할 수 없습니다.' };
+            if (op === 'rename') {
+                const n = validName(name);
+                if (!n) return { error: '쓸 수 없는 이름입니다.' };
+                const dest = path.join(path.dirname(abs), n);
+                if (fs.existsSync(dest) && dest.toLowerCase() !== abs.toLowerCase()) return { error: '같은 이름이 이미 있습니다.' };
+                fs.renameSync(abs, dest);
+                return { ok: true, path: dest };
+            }
+            if (op === 'trash') { await shell.trashItem(abs); return { ok: true }; }
+            return { error: '알 수 없는 작업입니다.' };
+        } catch (err) { return { error: err.message }; }
+    });
+    ipcMain.on('workbench:dirty', (e, count) => {
+        dirtyCount = Number(count) || 0;
+        if (closeAfterSave && dirtyCount === 0) { forceClose = true; if (win && !win.isDestroyed()) win.close(); }
+    });
     ipcMain.on('workbench:reveal', (e, file) => { const abs = insideWorkspace(file); if (abs) shell.showItemInFolder(abs); });
 }
 
@@ -410,6 +487,14 @@ async function start() {
     win.contentView.addChildView(studioView);
     const studio = registerWebview(studioView.webContents);
     win.on('resize', layout);
+    win.on('close', (e) => {
+        // 저장하지 않은 편집이 있으면 닫기 전에 묻는다
+        if (forceClose || dirtyCount === 0) return;
+        e.preventDefault();
+        const choice = dialog.showMessageBoxSync(win, { type: 'warning', title: 'HyperAgent Studio', message: `저장하지 않은 파일이 ${dirtyCount}개 있습니다.`, buttons: ['모두 저장 후 닫기', '저장하지 않고 닫기', '취소'], defaultId: 0, cancelId: 2, noLink: true });
+        if (choice === 0) { closeAfterSave = true; toShell('workbench:command', { id: 'saveAll' }); }
+        else if (choice === 1) { forceClose = true; win.close(); }
+    });
     win.on('closed', () => { win = null; });
     layout();
 

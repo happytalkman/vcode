@@ -9,6 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const cp = require('child_process');
 const NodeEvents = require('events');
+const http = require('http');
 
 const EXTENSION_DIR = path.join(__dirname, '..', 'hyperagent-data', 'extensions', 'hyperagent-core');
 const WITH_APP = process.argv.includes('--app');
@@ -205,6 +206,32 @@ async function appTests() {
     for (const base of [__dirname, path.join(__dirname, '..')]) { try { electron = require(require.resolve('electron', { paths: [base] })); break; } catch (e) { /* 다음 */ } }
     if (!electron || !fs.existsSync(electron)) { check('Electron 실행 파일을 찾는다', false); return; }
     const workspaceRoot = makeWorkspace('app');
+    fs.writeFileSync(path.join(workspaceRoot, 'src', 'calc.js'), 'export function double(n) {\n  return n;\n}\n');
+    // 변경 검토를 시험하려고 Git 저장소로 만든다
+    let hasGit = true;
+    try {
+        const g = (...args) => cp.execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'core.autocrlf=false', ...args], { cwd: workspaceRoot, stdio: 'ignore' });
+        g('init', '-q'); g('add', '-A'); g('commit', '-q', '-m', 'init');
+    } catch (e) { hasGit = false; }
+    // 가짜 LLM (OpenAI 호환): 도구 결과가 아직 없으면 edit_file 을 부르고, 있으면 마무리 문장을 돌려준다
+    const llmRequests = [];
+    const llm = http.createServer((req, res) => {
+        let body = '';
+        req.on('data', d => { body += d; });
+        req.on('end', () => {
+            let parsed = {};
+            try { parsed = JSON.parse(body); } catch (e) { /* 무시 */ }
+            llmRequests.push(parsed);
+            const hasToolResult = (parsed.messages || []).some(m => m.role === 'tool');
+            const message = hasToolResult
+                ? { role: 'assistant', content: 'double 함수가 두 배를 돌려주도록 고쳤습니다. [가짜 LLM 완료]' }
+                : { role: 'assistant', content: '', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'edit_file', arguments: JSON.stringify({ file_path: 'src/calc.js', search: 'return n;', replace: 'return n * 2;' }) } }] };
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ id: 'x', object: 'chat.completion', choices: [{ index: 0, message, finish_reason: hasToolResult ? 'stop' : 'tool_calls' }], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } }));
+        });
+    });
+    await new Promise(resolve => llm.listen(0, '127.0.0.1', resolve));
+    const llmUrl = `http://127.0.0.1:${llm.address().port}/v1/chat/completions`;
     const dataDir = fs.mkdtempSync(path.join(process.env.TEMP || os.tmpdir(), 'hyperagent-desktop-data-'));
     const port = 9460 + Math.floor(Math.random() * 30);
     const env = { ...process.env, HYPERAGENT_DESKTOP_DATA: dataDir, HYPERAGENT_DESKTOP_DEBUG_PORT: String(port) };
@@ -269,6 +296,45 @@ async function appTests() {
         const inlineLabel = await evaluate('workbench.html', "(() => { const a = document.getElementById('stInline').textContent; window.__workbench.toggleInline(); const b = document.getElementById('stInline').textContent; window.__workbench.toggleInline(); return [a, b]; })()");
         check('작업대: AI 인라인 완성을 켜고 끌 수 있다', inlineLabel[0].includes('켬') && inlineLabel[1].includes('끔'), inlineLabel);
 
+        // 변경된 파일 검토 · 되돌리기 (Git)
+        const answer = "const answer = async (text) => { await new Promise(r => setTimeout(r, 400)); const i = document.getElementById('dlgInput'); if (text !== undefined) i.value = text; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); };";
+        if (hasGit) {
+            const changes = await evaluate('workbench.html', "(async () => { await window.__workbench.refreshChanges(); return window.__workbench.changes.map(c => c.status + ' ' + c.rel + (c.session ? ' session' : '')); })()");
+            check('변경된 파일: Git 상태와 이번 세션의 변경을 함께 보여준다', changes.includes('M src/math.js session') && changes.includes('U src/bad.js'), changes);
+            const reverted = await evaluate('workbench.html', `(async () => { ${answer} const w = window.__workbench; const c = w.changes.find(x => x.rel === 'src/math.js'); const p = w.revertChange(c); await answer(); const ok = await p; return { ok, left: w.changes.map(x => x.rel), text: [...w.tabs.values()].find(t => t.title === 'math.js').model.getValue() }; })()`);
+            check('변경된 파일: 이번 세션에서 바뀌기 전으로 되돌린다', reverted.ok && reverted.text.includes('return a + b') && !reverted.left.includes('src/math.js') && fs.readFileSync(file, 'utf8').includes('return a + b'), reverted);
+            const trashed = await evaluate('workbench.html', `(async () => { ${answer} const w = window.__workbench; const c = w.changes.find(x => x.rel === 'src/bad.js'); const p = w.revertChange(c); await answer(); const ok = await p; return { ok, left: w.changes.map(x => x.rel), tabs: [...w.tabs.values()].map(t => t.title) }; })()`);
+            check('변경된 파일: 새 파일은 휴지통으로 보내고 탭을 닫는다', trashed.ok && !fs.existsSync(bad) && !trashed.left.includes('src/bad.js') && !trashed.tabs.includes('bad.js'), trashed);
+        }
+        // 탐색기 파일 작업
+        const srcDir = JSON.stringify(path.join(workspaceRoot, 'src'));
+        const created = await evaluate('workbench.html', `(async () => { ${answer} const p = window.__workbench.createEntry(${srcDir}, 'file'); await answer('new-file.js'); const made = await p; return { made, tabs: [...window.__workbench.tabs.values()].map(t => t.title) }; })()`);
+        check('탐색기: 새 파일을 만들고 연다', created.made && fs.existsSync(path.join(workspaceRoot, 'src', 'new-file.js')) && created.tabs.includes('new-file.js'), created);
+        const badName = await evaluate('workbench.html', `window.desktop.fsOp({ op: 'create-file', path: ${srcDir}, name: '../escape.js' })`);
+        check('탐색기: 경로를 벗어나는 이름은 거부한다', Boolean(badName.error) && !fs.existsSync(path.join(workspaceRoot, 'escape.js')), badName);
+        const renamed = await evaluate('workbench.html', `(async () => { ${answer} const p = window.__workbench.renameEntry({ path: ${JSON.stringify(path.join(workspaceRoot, 'src', 'new-file.js'))}, name: 'new-file.js', dir: false }); await answer('renamed.js'); const to = await p; await new Promise(r => setTimeout(r, 800)); return { to, tabs: [...window.__workbench.tabs.values()].map(t => t.title) }; })()`);
+        check('탐색기: 이름을 바꾸면 열린 탭도 따라간다', renamed.to && fs.existsSync(path.join(workspaceRoot, 'src', 'renamed.js')) && renamed.tabs.includes('renamed.js') && !renamed.tabs.includes('new-file.js'), renamed);
+        const removed = await evaluate('workbench.html', `(async () => { ${answer} const p = window.__workbench.trashEntry({ path: ${JSON.stringify(path.join(workspaceRoot, 'src', 'renamed.js'))}, name: 'renamed.js', dir: false }); await answer(); const ok = await p; return { ok, tabs: [...window.__workbench.tabs.values()].map(t => t.title) }; })()`);
+        check('탐색기: 삭제는 휴지통으로 보내고 탭을 닫는다', removed.ok && !fs.existsSync(path.join(workspaceRoot, 'src', 'renamed.js')) && !removed.tabs.includes('renamed.js'), removed);
+
+        // 에이전트 실행 전체 흐름 (가짜 LLM): 스튜디오에서 요청 → 도구가 파일 수정 → 편집기 · 변경 목록 · 실행 기록에 반영
+        const calc = path.join(workspaceRoot, 'src', 'calc.js');
+        await evaluate('workbench.html', `window.__workbench.openFile(${JSON.stringify(calc)}, {})`);
+        await evaluate('studio.html', `(() => { const api = acquireVsCodeApi(); api.postMessage({ type: 'saveApiKey', apiKey: 'test-key', customEndpoint: ${JSON.stringify(llmUrl)} }); api.postMessage({ type: 'runPrompt', prompt: 'Fix the double function in src/calc.js so that it returns twice its input.' }); })()`);
+        const edited = await waitFor(() => fs.readFileSync(calc, 'utf8').includes('return n * 2;'), 90000, 500);
+        check('에이전트: 가짜 LLM 의 도구 호출로 파일이 수정된다', Boolean(edited), { requests: llmRequests.length, file: fs.readFileSync(calc, 'utf8'), log: readLog().slice(-400) });
+        check('에이전트: LLM 요청에 도구 목록과 시스템 프롬프트가 실린다', llmRequests.length >= 1 && Array.isArray(llmRequests[0].tools) && llmRequests[0].tools.some(t => t.function && t.function.name === 'edit_file') && (llmRequests[0].messages || []).some(m => m.role === 'system'), llmRequests.length);
+        const finished = await waitFor(() => evaluate('studio.html', "document.body.innerText.includes('[가짜 LLM 완료]')"), 60000, 500);
+        check('에이전트: 마무리 답이 스튜디오 화면에 나온다', Boolean(finished), llmRequests.length);
+        const inEditor = await waitFor(() => evaluate('workbench.html', "(() => { const t = [...window.__workbench.tabs.values()].find(x => x.title === 'calc.js'); return t && t.model.getValue().includes('return n * 2;') && t.baseline !== undefined && t.baseline.includes('return n;'); })()"), 15000, 500);
+        check('에이전트: 고친 내용이 편집기에 반영되고 변경 전 내용이 비교 기준으로 남는다', Boolean(inEditor));
+        const agentChanges = await evaluate('workbench.html', "(async () => { await window.__workbench.refreshChanges(); return window.__workbench.changes.map(c => c.status + ' ' + c.rel + (c.session ? ' session' : '')); })()");
+        check('에이전트: 고친 파일이 변경된 파일 목록에 나온다', agentChanges.some(c => c.startsWith('M src/calc.js') && c.endsWith('session')), agentChanges);
+        const runsDir = path.join(workspaceRoot, '.hyperagent', 'runs');
+        const runFile = await waitFor(() => fs.existsSync(runsDir) && fs.readdirSync(runsDir).find(f => f !== 'index.json'), 20000, 500);
+        const run = runFile ? JSON.parse(fs.readFileSync(path.join(runsDir, runFile), 'utf8')) : null;
+        check('에이전트: 실행 기록이 남는다 (도구 호출 포함)', run && JSON.stringify(run).includes('edit_file'), runFile);
+
         const studio = await waitFor(() => evaluate('studio.html', "({ api: typeof acquireVsCodeApi, prompt: Boolean(document.getElementById('promptInput')), mini: Boolean(document.getElementById('engineMiniBar')), text: document.body.innerText.length })"), 30000, 500);
         check('스튜디오: 기존 사이드바 화면이 그대로 뜬다', studio && studio.api === 'function' && studio.prompt && studio.mini && studio.text > 1000, studio);
         const statusText = await waitFor(async () => { const t = await evaluate('workbench.html', "document.getElementById('stItems').innerText"); return t && t.includes('HyperAgent') ? t : null; }, 15000, 500);
@@ -289,6 +355,7 @@ async function appTests() {
         check('앱 로그에 오류 · 미구현 API 가 없다', !/uncaughtException|unhandledRejection|구현하지 않은 API|failed/.test(log), log.split('\n').filter(l => /uncaught|unhandled|구현하지 않은|failed/.test(l)).slice(0, 5));
     } finally {
         try { if (process.platform === 'win32') cp.execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); else child.kill(); } catch (e) { /* 이미 끝남 */ }
+        llm.close();
         await sleep(1500);
         for (const dir of [workspaceRoot, dataDir]) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* 잠긴 파일은 둔다 */ } }
     }
