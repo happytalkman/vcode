@@ -72,5 +72,5 @@
     "update": "$user.id == created_by || $user.role == \"ADMIN\"",
     "delete": "$user.role == \"ADMIN\" || $user.id == created_by"
   },
-  "updatedAt": "2026-12-05T06:19:03.254Z"
+  "updatedAt": "2026-12-05T06:34:06.786Z"
 }
