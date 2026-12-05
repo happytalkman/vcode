@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>HyperAgent Studio</title>
+<style>
+    :root { --bg: #0b1120; --panel: #111a2e; --line: #22304d; --text: #d7e0ee; --dim: #8496b3; --accent: #4f8cff; --studio: 460px; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 "Segoe UI", "Malgun Gothic", sans-serif; overflow: hidden; }
+    #root { position: absolute; top: 0; bottom: 0; right: 0; left: var(--studio); display: flex; flex-direction: column; }
+    #handle { position: absolute; top: 0; bottom: 0; left: var(--studio); width: 5px; cursor: col-resize; z-index: 20; }
+    #handle:hover, #handle.drag { background: var(--accent); }
+    #main { flex: 1; display: flex; min-height: 0; padding-left: 5px; }
+    #side { width: 240px; min-width: 160px; border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; }
+    #sideHead { display: flex; align-items: center; gap: 4px; padding: 7px 8px; border-bottom: 1px solid var(--line); font-weight: 600; }
+    #sideHead span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    button.icon { background: none; border: 0; color: var(--dim); cursor: pointer; padding: 2px 5px; border-radius: 4px; font-size: 13px; }
+    button.icon:hover { background: #1c2945; color: var(--text); }
+    #tree { flex: 1; overflow: auto; padding: 4px 0; user-select: none; }
+    .node { display: flex; align-items: center; gap: 4px; padding: 2px 8px; cursor: pointer; white-space: nowrap; }
+    .node:hover { background: #1a2540; }
+    .node.active { background: #22335a; }
+    .node .tw { width: 12px; color: var(--dim); font-size: 10px; text-align: center; flex: none; }
+    .node .nm { overflow: hidden; text-overflow: ellipsis; }
+    .node.dir .nm { color: #b9c8e2; }
+    #editorCol { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    #tabs { display: flex; background: var(--panel); border-bottom: 1px solid var(--line); overflow-x: auto; min-height: 31px; flex: none; }
+    #tabs::-webkit-scrollbar { height: 4px; }
+    .tab { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; border-right: 1px solid var(--line); cursor: pointer; white-space: nowrap; color: var(--dim); }
+    .tab.active { background: var(--bg); color: var(--text); box-shadow: inset 0 2px 0 var(--accent); }
+    .tab .x { border-radius: 4px; padding: 0 4px; color: var(--dim); }
+    .tab .x:hover { background: #2a3a5e; color: #fff; }
+    .tab.dirty .nm::after { content: " ●"; color: #f0b24a; }
+    #editorWrap { flex: 1; position: relative; min-height: 0; }
+    #editor { position: absolute; inset: 0; }
+    #welcome { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--dim); text-align: center; background: var(--bg); z-index: 2; }
+    #welcome h1 { margin: 0; font-size: 20px; color: var(--text); font-weight: 600; }
+    #output { height: 180px; border-top: 1px solid var(--line); background: #080d19; display: none; flex-direction: column; flex: none; }
+    #output.show { display: flex; }
+    #outputHead { display: flex; align-items: center; padding: 3px 8px; border-bottom: 1px solid var(--line); color: var(--dim); }
+    #outputHead span { flex: 1; }
+    #outputBody { flex: 1; overflow: auto; margin: 0; padding: 6px 10px; font: 12px/1.4 Consolas, "D2Coding", monospace; white-space: pre-wrap; word-break: break-all; }
+    #status { display: flex; align-items: center; gap: 12px; padding: 0 10px 0 15px; height: 24px; background: #0e1730; border-top: 1px solid var(--line); color: var(--dim); font-size: 12px; flex: none; }
+    #status .grow { flex: 1; }
+    #status .item { cursor: default; white-space: nowrap; }
+    #status .item.cmd { cursor: pointer; }
+    #status .item.cmd:hover { color: #fff; }
+    #toasts { position: absolute; left: 13px; bottom: 34px; display: flex; flex-direction: column; gap: 8px; z-index: 50; width: 224px; }   /* 탐색기 위: 패널 뷰에 가리지 않는 자리 */
+    .toast { background: #17223c; border: 1px solid var(--line); border-left: 4px solid var(--accent); padding: 8px 12px; border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.4); white-space: pre-wrap; word-break: break-word; }
+    .toast.warning { border-left-color: #f0b24a; }
+    .toast.error { border-left-color: #ef5d6b; }
+    #overlay { position: absolute; inset: 0; background: rgba(4,8,18,.55); display: none; justify-content: center; align-items: flex-start; padding-top: 12vh; z-index: 60; }
+    #overlay.show { display: flex; }
+    #dialog { width: min(560px, 90%); background: #131d35; border: 1px solid var(--line); border-radius: 8px; padding: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.5); }
+    #dialog .prompt { margin-bottom: 8px; color: var(--dim); }
+    #dialog input { width: 100%; background: #0a1122; color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 7px 9px; font: inherit; outline: none; }
+    #dialog input:focus { border-color: var(--accent); }
+    #pickList { max-height: 46vh; overflow: auto; margin-top: 8px; }
+    .pick { padding: 6px 9px; border-radius: 5px; cursor: pointer; }
+    .pick.sel, .pick:hover { background: #22335a; }
+    .pick small { color: var(--dim); margin-left: 8px; }
+    .pick div { color: var(--dim); font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="handle" title="끌어서 스튜디오 너비 조절"></div>
+<div id="root">
+    <div id="main">
+        <div id="side">
+            <div id="sideHead"><span id="wsName">작업 폴더</span>
+                <button class="icon" id="btnRefresh" title="새로 고침">⟳</button>
+                <button class="icon" id="btnFolder" title="다른 폴더 열기">📂</button>
+            </div>
+            <div id="tree"></div>
+        </div>
+        <div id="editorCol">
+            <div id="tabs"></div>
+            <div id="editorWrap">
+                <div id="editor"></div>
+                <div id="welcome"><h1>HyperAgent Studio</h1><div>왼쪽 스튜디오에서 요청을 입력하세요.<br>에이전트가 고친 파일은 여기에서 열립니다. 탐색기에서 파일을 눌러 직접 열 수도 있습니다.</div></div>
+            </div>
+            <div id="output"><div id="outputHead"><span id="outputName">출력</span><button class="icon" id="btnOutClear" title="지우기">🗑</button><button class="icon" id="btnOutClose" title="닫기">✕</button></div><pre id="outputBody"></pre></div>
+        </div>
+    </div>
+    <div id="status"><span class="item" id="stFile"></span><span class="item" id="stPos"></span><span class="grow"></span><span id="stItems" style="display:flex;gap:12px"></span></div>
+    <div id="toasts"></div>
+    <div id="overlay"><div id="dialog"><div class="prompt" id="dlgPrompt"></div><input id="dlgInput"><div id="pickList"></div></div></div>
+</div>
+<script>
+(async function () {
+    const desktop = window.desktop;
+    const $ = (id) => document.getElementById(id);
+    const info = await desktop.info();
+    const sep = info.workspaceRoot.includes('\\') ? '\\' : '/';
+    const samePath = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
+    const baseName = (p) => String(p).split(/[\\/]/).pop();
+    const relPath = (p) => (String(p).toLowerCase().startsWith(info.workspaceRoot.toLowerCase()) ? String(p).slice(info.workspaceRoot.length).replace(/^[\\/]/, '') : String(p));
+
+    $('wsName').textContent = info.name;
+    $('wsName').title = info.workspaceRoot;
+    const setStudio = (w) => document.documentElement.style.setProperty('--studio', w + 'px');
+    setStudio(info.studioWidth);
+    desktop.on('layout', (p) => setStudio(p.studioWidth));
+
+    // ── 스튜디오 너비 조절 ──
+    const handle = $('handle');
+    handle.addEventListener('pointerdown', (e) => {
+        handle.setPointerCapture(e.pointerId); handle.classList.add('drag');
+        const move = (ev) => desktop.resizeStudio(Math.round(ev.clientX));
+        const up = () => { handle.classList.remove('drag'); handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); };
+        handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up);
+    });
+
+    // ── 알림 ──
+    function toast(type, message) {
+        const el = document.createElement('div');
+        el.className = 'toast ' + (type || 'info'); el.textContent = message;
+        $('toasts').appendChild(el);
+        setTimeout(() => el.remove(), type === 'error' ? 9000 : 5000);
+        while ($('toasts').children.length > 5) $('toasts').firstChild.remove();
+    }
+    desktop.on('toast', (p) => toast(p.type, p.message));
+
+    // ── 입력창 · 선택창 ──
+    const uiQueue = []; let uiCurrent = null;
+    function nextUi() {
+        if (uiCurrent || !uiQueue.length) return;
+        uiCurrent = uiQueue.shift();
+        const req = uiCurrent, input = $('dlgInput'), list = $('pickList');
+        $('dlgPrompt').textContent = req.prompt || (req.kind === 'pick' ? '선택하세요' : '입력하세요');
+        input.type = req.password ? 'password' : 'text';
+        input.value = req.kind === 'input' ? (req.value || '') : '';
+        input.placeholder = req.kind === 'input' ? (req.placeHolder || '') : '걸러 보기…';
+        list.innerHTML = ''; req.sel = 0;
+        if (req.kind === 'pick') renderPick();
+        $('overlay').classList.add('show'); if (editor) syncPanel();
+        input.focus(); input.select();
+    }
+    function visiblePicks() {
+        const q = $('dlgInput').value.trim().toLowerCase();
+        return uiCurrent.items.map((item, index) => ({ item, index })).filter(x => !q || (x.item.label + ' ' + (x.item.description || '') + ' ' + (x.item.detail || '')).toLowerCase().includes(q));
+    }
+    function renderPick() {
+        const list = $('pickList'); list.innerHTML = '';
+        const shown = visiblePicks();
+        if (uiCurrent.sel >= shown.length) uiCurrent.sel = Math.max(0, shown.length - 1);
+        shown.forEach((x, i) => {
+            const el = document.createElement('div'); el.className = 'pick' + (i === uiCurrent.sel ? ' sel' : '');
+            el.appendChild(document.createTextNode(x.item.label));
+            if (x.item.description) { const s = document.createElement('small'); s.textContent = x.item.description; el.appendChild(s); }
+            if (x.item.detail) { const d = document.createElement('div'); d.textContent = x.item.detail; el.appendChild(d); }
+            el.onclick = () => finishUi(x.index);
+            list.appendChild(el);
+        });
+        const sel = list.children[uiCurrent.sel]; if (sel) sel.scrollIntoView({ block: 'nearest' });
+    }
+    function finishUi(value) {
+        if (!uiCurrent) return;
+        desktop.uiResponse(uiCurrent.id, value === undefined ? null : value);
+        uiCurrent = null; $('overlay').classList.remove('show'); if (editor) syncPanel();
+        if (editor) editor.focus();
+        nextUi();
+    }
+    $('dlgInput').addEventListener('input', () => { if (uiCurrent && uiCurrent.kind === 'pick') { uiCurrent.sel = 0; renderPick(); } });
+    $('dlgInput').addEventListener('keydown', (e) => {
+        if (!uiCurrent) return;
+        if (e.key === 'Escape') { e.preventDefault(); finishUi(null); }
+        else if (e.key === 'Enter') {
+            e.preventDefault();
+            if (uiCurrent.kind === 'input') finishUi($('dlgInput').value);
+            else { const shown = visiblePicks(); finishUi(shown.length ? shown[uiCurrent.sel].index : null); }
+        } else if (uiCurrent.kind === 'pick' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            e.preventDefault();
+            const n = visiblePicks().length; if (n) { uiCurrent.sel = (uiCurrent.sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; renderPick(); }
+        }
+    });
+    $('overlay').addEventListener('mousedown', (e) => { if (e.target === $('overlay')) finishUi(null); });
+    desktop.on('ui-request', (req) => { uiQueue.push(req); nextUi(); });
+
+    // ── 출력 창 ──
+    desktop.on('output', (p) => {
+        $('output').classList.add('show'); $('outputName').textContent = '출력 · ' + (p.name || '');
+        const body = $('outputBody'); body.textContent = (body.textContent + p.text).slice(-200000); body.scrollTop = body.scrollHeight;
+        if (editor) editor.layout();
+    });
+    $('btnOutClear').onclick = () => { $('outputBody').textContent = ''; };
+    $('btnOutClose').onclick = () => { $('output').classList.remove('show'); if (editor) editor.layout(); };
+
+    // ── 상태 표시줄 ──
+    const statusItems = new Map();
+    desktop.on('status', (p) => {
+        statusItems.set(p.id, p);
+        const box = $('stItems'); box.innerHTML = '';
+        [...statusItems.values()].filter(i => i.visible && i.text).sort((a, b) => (b.priority || 0) - (a.priority || 0)).forEach(i => {
+            const el = document.createElement('span'); el.className = 'item' + (i.command ? ' cmd' : '');
+            el.textContent = i.text.replace(/\$\([^)]*\)\s*/g, ''); el.title = i.tooltip || '';
+            if (i.command) el.onclick = () => desktop.command(i.command);
+            box.appendChild(el);
+        });
+    });
+
+    // ── 파일 탐색기 ──
+    const expanded = new Set(['']);
+    let activePath = '';
+    async function renderDir(container, dirPath, depth) {
+        const res = await desktop.list(dirPath || '.');
+        container.innerHTML = '';
+        if (res.error) { const er = document.createElement('div'); er.className = 'node'; er.style.paddingLeft = (8 + depth * 12) + 'px'; er.textContent = res.error; container.appendChild(er); return; }
+        for (const entry of res.entries) {
+            const row = document.createElement('div');
+            row.className = 'node' + (entry.dir ? ' dir' : '') + (samePath(entry.path, activePath) ? ' active' : '');
+            row.style.paddingLeft = (8 + depth * 12) + 'px'; row.dataset.path = entry.path; row.title = relPath(entry.path);
+            const tw = document.createElement('span'); tw.className = 'tw'; tw.textContent = entry.dir ? (expanded.has(entry.path) ? '▾' : '▸') : '';
+            const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = entry.name;
+            row.append(tw, nm); container.appendChild(row);
+            if (entry.dir) {
+                const kids = document.createElement('div'); container.appendChild(kids);
+                if (expanded.has(entry.path)) renderDir(kids, entry.path, depth + 1);
+                row.onclick = () => {
+                    if (expanded.has(entry.path)) { expanded.delete(entry.path); kids.innerHTML = ''; tw.textContent = '▸'; }
+                    else { expanded.add(entry.path); tw.textContent = '▾'; renderDir(kids, entry.path, depth + 1); }
+                };
+            } else {
+                row.onclick = () => openFile(entry.path, {});
+                row.oncontextmenu = (e) => { e.preventDefault(); desktop.reveal(entry.path); };
+            }
+        }
+        if (res.truncated) { const more = document.createElement('div'); more.className = 'node'; more.style.paddingLeft = (8 + depth * 12) + 'px'; more.textContent = '… (항목이 많아 일부만 표시)'; container.appendChild(more); }
+    }
+    const refreshTree = () => { const top = $('tree').scrollTop; return renderDir($('tree'), '', 0).then(() => { $('tree').scrollTop = top; }); };
+    $('btnRefresh').onclick = refreshTree;
+    $('btnFolder').onclick = () => desktop.openFolder();
+    refreshTree();
+    let treeDirty = false;
+    setInterval(() => { if (treeDirty && !document.hidden) { treeDirty = false; refreshTree(); } }, 4000);
+    function markActiveInTree() { document.querySelectorAll('#tree .node').forEach(n => n.classList.toggle('active', samePath(n.dataset.path, activePath))); }
+
+    // ── 편집기 (Monaco) ──
+    let editor = null, monaco = null;
+    const tabs = new Map();    // key(소문자 경로) → { path, title, model, viewState, savedId, virtual }
+    const keyOf = (p) => String(p).toLowerCase();
+    const monacoUrl = encodeURI('file:///' + info.monacoBase.replace(/^\/+/, ''));
+    const pendingOpens = [];
+
+    function loadScript(src) { return new Promise((resolve, reject) => { const s = document.createElement('script'); s.src = src; s.onload = resolve; s.onerror = () => reject(new Error('불러오지 못했습니다: ' + src)); document.head.appendChild(s); }); }
+    try {
+        await loadScript(monacoUrl + '/vs/loader.js');
+        window.MonacoEnvironment = { getWorkerUrl: () => monacoUrl + '/vs/base/worker/workerMain.js' };
+        window.require.config({ paths: { vs: monacoUrl + '/vs' }, 'vs/nls': { availableLanguages: { '*': 'ko' } } });
+        monaco = await new Promise((resolve, reject) => window.require(['vs/editor/editor.main'], () => resolve(window.monaco), reject));
+        editor = monaco.editor.create($('editor'), { model: null, theme: 'vs-dark', automaticLayout: true, fontSize: 13, fontFamily: 'Consolas, "D2Coding", monospace', minimap: { enabled: true }, scrollBeyondLastLine: false, renderWhitespace: 'selection' });
+        editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveActive());
+        editor.onDidChangeCursorSelection(() => { updatePos(); pushState(); });
+        editor.onDidChangeModelContent(() => { const t = tabs.get(keyOf(activePath)); if (t) renderTabs(); pushState(); });
+    } catch (err) {
+        $('welcome').querySelector('div').textContent = '편집기를 불러오지 못했습니다: ' + err.message;
+    }
+
+    const isDirty = (t) => Boolean(t.model) && !t.virtual && t.model.getAlternativeVersionId() !== t.savedId;
+    // 패널 탭(진행 다이어그램 등)은 메인 프로세스의 뷰가 편집기 자리에 겹쳐 보인다. 자리와 보임 여부를 알려준다.
+    let shownPanel = 0;
+    function syncPanel() {
+        const t = tabs.get(keyOf(activePath));
+        const want = t && t.panel && !$('overlay').classList.contains('show') ? t.panel : 0;
+        if (shownPanel && shownPanel !== want) desktop.panelBounds(shownPanel, null);
+        shownPanel = want;
+        if (want) { const r = $('editorWrap').getBoundingClientRect(); desktop.panelBounds(want, { x: r.left, y: r.top, width: r.width, height: r.height }); }
+    }
+    new ResizeObserver(syncPanel).observe($('editorWrap'));
+    desktop.on('layout', () => setTimeout(syncPanel, 0));
+    function renderTabs() {
+        const box = $('tabs'); box.innerHTML = '';
+        for (const t of tabs.values()) {
+            const el = document.createElement('div');
+            el.className = 'tab' + (samePath(t.path, activePath) ? ' active' : '') + (isDirty(t) ? ' dirty' : '');
+            el.title = t.virtual || t.panel ? t.title : relPath(t.path);
+            const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = t.title;
+            const x = document.createElement('span'); x.className = 'x'; x.textContent = '✕';
+            x.onclick = (e) => { e.stopPropagation(); closeTab(t.path); };
+            el.onclick = () => activate(t.path);
+            el.onauxclick = (e) => { if (e.button === 1) closeTab(t.path); };
+            el.append(nm, x); box.appendChild(el);
+            if (samePath(t.path, activePath)) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+        $('welcome').style.display = tabs.size ? 'none' : 'flex';
+    }
+    function updatePos() {
+        const t = tabs.get(keyOf(activePath));
+        $('stFile').textContent = t ? (t.virtual || t.panel ? t.title : relPath(t.path)) : '';
+        const pos = t && !t.panel && editor.getPosition();
+        $('stPos').textContent = pos ? `줄 ${pos.lineNumber}, 열 ${pos.column} · ${t.model.getLanguageId()}` : '';
+    }
+    let stateTimer = null;
+    function pushState() {
+        clearTimeout(stateTimer);
+        stateTimer = setTimeout(() => {
+            const t = tabs.get(keyOf(activePath));
+            if (!t || t.virtual || t.panel) { desktop.editorState(null); return; }
+            const s = editor.getSelection();
+            desktop.editorState({ fsPath: t.path, text: t.model.getValue(), languageId: t.model.getLanguageId(), selection: { start: { line: s.startLineNumber - 1, character: s.startColumn - 1 }, end: { line: s.endLineNumber - 1, character: s.endColumn - 1 } } });
+        }, 120);
+    }
+    function activate(p, options = {}) {
+        const t = tabs.get(keyOf(p)); if (!t) return;
+        const prev = tabs.get(keyOf(activePath));
+        if (prev && prev !== t && !prev.panel) prev.viewState = editor.saveViewState();
+        activePath = t.path;
+        if (t.panel) { renderTabs(); markActiveInTree(); updatePos(); pushState(); syncPanel(); return; }
+        if (editor.getModel() !== t.model) { editor.setModel(t.model); if (t.viewState) editor.restoreViewState(t.viewState); }
+        editor.updateOptions({ readOnly: Boolean(t.virtual) });
+        if (Number.isInteger(options.line)) {
+            const pos = { lineNumber: Math.min(options.line + 1, t.model.getLineCount()), column: (options.character || 0) + 1 };
+            editor.setPosition(pos); editor.revealPositionInCenter(pos);
+        }
+        if (options.focus !== false) editor.focus();
+        renderTabs(); markActiveInTree(); updatePos(); pushState(); syncPanel();
+    }
+    async function openFile(p, options) {
+        if (!editor) { pendingOpens.push([p, options]); return; }
+        const existing = tabs.get(keyOf(p));
+        if (existing) { activate(existing.path, options); return; }
+        const res = await desktop.read(p);
+        if (res.error) { toast('warning', `${baseName(p)}: ${res.error}`); return; }
+        if (tabs.has(keyOf(res.path))) { activate(res.path, options); return; }
+        const uri = monaco.Uri.file(res.path);
+        const model = monaco.editor.getModel(uri) || monaco.editor.createModel(res.text, undefined, uri);
+        tabs.set(keyOf(res.path), { path: res.path, title: baseName(res.path), model, savedId: model.getAlternativeVersionId(), viewState: null, virtual: false });
+        activate(res.path, options);
+    }
+    let virtualSeq = 0;
+    function openVirtual(doc) {
+        if (!editor) return;
+        const p = `virtual:${++virtualSeq}`;
+        const model = monaco.editor.createModel(String(doc.content || ''), doc.language || 'plaintext');
+        tabs.set(keyOf(p), { path: p, title: doc.title || '문서', model, savedId: 0, viewState: null, virtual: true });
+        activate(p, {});
+    }
+    function closeTab(p) {
+        const t = tabs.get(keyOf(p)); if (!t) return;
+        if (isDirty(t) && !confirm(`${t.title} 의 변경 내용을 저장하지 않고 닫을까요?`)) return;
+        const keys = [...tabs.keys()], idx = keys.indexOf(keyOf(p));
+        tabs.delete(keyOf(p));
+        if (t.panel) desktop.panelClose(t.panel); else if (!t.virtual) desktop.unwatch(t.path);
+        if (samePath(activePath, t.path)) {
+            const nextKey = keys[idx + 1] || keys[idx - 1];
+            activePath = '';
+            if (nextKey && tabs.has(nextKey)) activate(tabs.get(nextKey).path); else { editor.setModel(null); renderTabs(); markActiveInTree(); updatePos(); pushState(); syncPanel(); }
+        } else renderTabs();
+        if (t.model) t.model.dispose();
+    }
+    async function saveActive() {
+        const t = tabs.get(keyOf(activePath));
+        if (!t || t.virtual || t.panel) return;
+        t.saving = true;
+        const res = await desktop.write(t.path, t.model.getValue());
+        setTimeout(() => { t.saving = false; }, 500);
+        if (res.error) { toast('error', `저장 실패: ${res.error}`); return; }
+        t.savedId = t.model.getAlternativeVersionId();
+        renderTabs();
+    }
+    function replaceText(t, text) {
+        if (t.model.getValue() === text) return false;
+        const view = samePath(activePath, t.path) ? editor.saveViewState() : null;
+        t.model.pushEditOperations([], [{ range: t.model.getFullModelRange(), text }], () => null);
+        if (view) editor.restoreViewState(view);
+        return true;
+    }
+
+    desktop.on('open-file', (p) => { treeDirty = true; openFile(p.path, p); });
+    desktop.on('open-virtual', (doc) => openVirtual(doc));
+    desktop.on('set-text', (p) => { const t = tabs.get(keyOf(p.path)); if (t) { replaceText(t, p.text); renderTabs(); pushState(); } });
+    desktop.on('command', (p) => { if (p.id === 'save') saveActive(); });
+    desktop.on('panel', (p) => {
+        const key = 'panel:' + p.id, t = tabs.get(key);
+        if (p.action === 'open') { tabs.set(key, { path: key, title: '📊 ' + (p.title || '패널'), panel: p.id, model: null, viewState: null, virtual: false }); activate(key, { focus: false }); }
+        else if (p.action === 'reveal' && t) activate(key, { focus: false });
+        else if (p.action === 'title' && t) { t.title = '📊 ' + p.title; renderTabs(); }
+        else if (p.action === 'close' && t) { t.panel = 0; closeTab(key); }
+    });
+    desktop.on('file-changed', async (p) => {
+        treeDirty = true;
+        const t = tabs.get(keyOf(p.path));
+        if (!t || t.saving) return;
+        const res = await desktop.read(t.path);
+        if (res.error || res.text === t.model.getValue()) { if (!res.error) { t.savedId = t.model.getAlternativeVersionId(); renderTabs(); } return; }
+        if (isDirty(t)) { toast('warning', `${t.title}: 디스크의 파일이 바뀌었지만 저장하지 않은 편집이 있어 그대로 둡니다.`); return; }
+        replaceText(t, res.text); t.savedId = t.model.getAlternativeVersionId(); renderTabs(); pushState();
+    });
+    window.addEventListener('keydown', (e) => {
+        if (e.ctrlKey && e.key.toLowerCase() === 'w') { e.preventDefault(); if (activePath) closeTab(activePath); }
+    });
+    window.addEventListener('beforeunload', () => {});
+    for (const [p, options] of pendingOpens.splice(0)) openFile(p, options);
+    renderTabs();
+    window.__workbench = { tabs, openFile, ready: Boolean(editor) };   // 자동 점검용
+})();
+</script>
+</body>
+</html>

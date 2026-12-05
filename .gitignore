@@ -41,3 +41,7 @@ hyperagent-data/extensions/*
 egovframe-common-components/
 *.tmp
 *.tmp.js
+
+# HyperAgent Studio (Electron) app data
+hyperagent-data/desktop-data/
+hyperagent-desktop/node_modules/

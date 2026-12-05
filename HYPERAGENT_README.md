@@ -208,3 +208,47 @@ VS Code 안에서 바로 봅니다. 서버나 외부 브라우저가 필요 없�
 - 엔진 분석은 저장된 실행(최근 60건)만 대상으로 하며, 실행 수가 적으면 비율이 크게 흔들립니다.
 - 서브 에이전트 안쪽의 턴은 따로 그리지 않고, 호출한 도구 한 건으로 보입니다.
 - 그림은 진행이 바뀔 때마다 통째로 다시 그리므로(1회 1~2초) 도구가 매우 빠르게 이어지면 중간 단계는 건너뛰고 최신 상태만 보입니다.
+
+---
+
+## 5. HyperAgent Studio — 독립 실행 데스크톱 앱 (Electron)
+
+VS Code 없이 실행되는 앱입니다. 한 창의 왼쪽은 스튜디오(기존 사이드바 화면), 오른쪽은 작업대(파일 탐색기 + Monaco 편집기)이고, 진행 다이어그램 같은 패널은 편집기 영역의 탭으로 열립니다. 에이전트가 고친 파일도 앱 안의 편집기에서 열립니다.
+
+### 실행
+
+```
+Launch-HyperAgent-Desktop.bat [작업 폴더]        (Windows, 저장소 루트)
+cd hyperagent-desktop && npm install && npm start -- [작업 폴더]
+```
+
+작업 폴더를 주지 않으면 마지막에 연 폴더를, 그것도 없으면 폴더 선택 창을 띄웁니다. Electron 은 저장소 루트에 설치된 것을 씁니다 (`HYPERAGENT_ELECTRON` 으로 실행 파일을 지정할 수 있음).
+
+### 구조 — 확장 코드를 그대로 쓴다
+
+엔진과 화면은 `hyperagent-data/extensions/hyperagent-core` 의 코드를 고치지 않고 그대로 구동합니다. 그래서 VS Code 확장도 계속 동작하고, 기능을 한 번만 구현하면 양쪽에 반영됩니다.
+
+| 파일 (`hyperagent-desktop/`) | 역할 |
+| --- | --- |
+| `vscode-shim.cjs` | `require('vscode')` 를 대신하는 얇은 대역. 확장이 쓰는 API(창 · 작업 폴더 · 명령 · 웹뷰 · 상태 표시줄 등)를 앱의 화면 동작으로 옮긴다. 구현하지 않은 API 는 아무 일도 하지 않고 로그에 한 번 남긴다 |
+| `main.cjs` | Electron 메인 프로세스. 창 구성, 확장 구동, 파일 읽기 · 쓰기(작업 폴더 안으로 제한), 패널 뷰, 메뉴(확장의 명령 · 단축키) |
+| `preload-webview.cjs` | 스튜디오 · 패널 화면에 `acquireVsCodeApi()` 를 제공 (웹뷰 HTML 을 고치지 않고 사용) |
+| `workbench.html`, `preload-shell.cjs` | 작업대: 파일 탐색기, 탭, Monaco 편집기, 상태 표시줄, 알림, 입력 · 선택 창, 출력 창 |
+| `launch.cjs` | 실행기 (`ELECTRON_RUN_AS_NODE` 를 지우고 Electron 을 앱으로 띄운다) |
+| `test-desktop.cjs` | 점검. `npm test` = 대역 + 실제 확장 구동(일반 Node), `npm run test:app` = 실제 앱을 띄워 화면까지 |
+
+### VS Code 확장과 다른 점
+
+- 언어 서버가 없어 LSP 진단은 비어 있습니다 (에이전트의 자체 문법 검사는 동작).
+- 내장 터미널이 없습니다. 확장이 터미널로 보내는 명령은 작업 폴더에서 실행되고 출력 창에 표시됩니다.
+- VS Code 설정(`settings.json`)을 읽지 않으므로 설정 값은 기본값입니다. 확장이 저장하는 상태는 앱 데이터의 `state.json` 에 남고, 비밀 저장소(`context.secrets`)에 넣는 값은 운영체제의 보호 저장소(Electron safeStorage)로 암호화됩니다.
+- 인라인 자동 완성(ghost text)은 없습니다.
+
+### 환경 변수
+
+| 변수 | 뜻 |
+| --- | --- |
+| `HYPERAGENT_WORKSPACE` | 작업 폴더 (인자가 없을 때) |
+| `HYPERAGENT_DESKTOP_DATA` | 앱 데이터 폴더. 기본값은 `hyperagent-data/desktop-data` (로그 `desktop.log`, 상태 `state.json`) |
+| `HYPERAGENT_EXTENSION_DIR` | 구동할 확장 폴더 |
+| `HYPERAGENT_DESKTOP_DEBUG_PORT` | Chromium 원격 디버깅 포트 (자동 점검용) |

@@ -1,0 +1,399 @@
+/**
+ * HyperAgent Studio (Electron) - 메인 프로세스
+ *
+ * 화면 구성: 한 창 안에 왼쪽은 HyperAgent 스튜디오(기존 사이드바 화면), 오른쪽은 작업대(파일 탐색기 + Monaco 편집기).
+ * 엔진과 화면은 VS Code 확장(hyperagent-core)의 코드를 그대로 쓴다: vscode-shim 이 `vscode` 모듈을 대신하고,
+ * 이 파일이 그 대역의 "화면 쪽 일"(대화상자, 파일 열기, 패널 창 등)을 맡는다.
+ *
+ * 실행: electron main.cjs [작업 폴더]
+ *   HYPERAGENT_WORKSPACE            작업 폴더 (인자가 없을 때)
+ *   HYPERAGENT_DESKTOP_DATA         앱 데이터 폴더 (설정 · 캐시)
+ *   HYPERAGENT_DESKTOP_DEBUG_PORT   Chromium 원격 디버깅 포트 (자동 점검용)
+ */
+
+const { app, BrowserWindow, WebContentsView, ipcMain, dialog, shell, Menu, clipboard, safeStorage } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const cp = require('child_process');
+const NodeEvents = require('events');
+const { createVscodeShim, installVscodeModule } = require('./vscode-shim.cjs');
+
+const APP_DIR = __dirname;
+const EXTENSION_DIR = process.env.HYPERAGENT_EXTENSION_DIR || path.join(APP_DIR, '..', 'hyperagent-data', 'extensions', 'hyperagent-core');
+const STUDIO_MIN = 320;
+const STUDIO_DEFAULT = 460;
+const MAX_EDITOR_FILE = 2 * 1024 * 1024;
+
+// 앱 데이터는 저장소 옆(hyperagent-data/desktop-data)에 둔다. 없으면 홈 폴더.
+const repoData = path.join(APP_DIR, '..', 'hyperagent-data');
+const DATA_DIR = process.env.HYPERAGENT_DESKTOP_DATA || (fs.existsSync(repoData) ? path.join(repoData, 'desktop-data') : path.join(os.homedir(), '.hyperagent', 'desktop'));
+fs.mkdirSync(DATA_DIR, { recursive: true });
+app.setPath('userData', DATA_DIR);
+app.setName('HyperAgent Studio');
+if (process.env.HYPERAGENT_DESKTOP_DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', String(process.env.HYPERAGENT_DESKTOP_DEBUG_PORT));
+
+const logFile = path.join(DATA_DIR, 'desktop.log');
+try { fs.writeFileSync(logFile, ''); } catch (e) { /* 무시 */ }
+const log = (msg) => { const line = `${new Date().toISOString()} ${msg}\n`; try { fs.appendFileSync(logFile, line); } catch (e) { /* 무시 */ } if (process.env.HYPERAGENT_DESKTOP_VERBOSE) process.stdout.write(line); };
+
+// ── 설정 저장 (JSON 파일) ──
+const stateFile = path.join(DATA_DIR, 'state.json');
+let stateData = {};
+try { stateData = JSON.parse(fs.readFileSync(stateFile, 'utf8')) || {}; } catch (e) { stateData = {}; }
+let stateTimer = null;
+const state = {
+    // 'secret:' 로 시작하는 값(API 키 등)은 운영체제의 보호 저장소로 암호화해서 남긴다
+    get: (key, fallback) => {
+        if (!Object.prototype.hasOwnProperty.call(stateData, key) || stateData[key] === undefined) return fallback;
+        const value = stateData[key];
+        if (value && typeof value === 'object' && typeof value.__enc === 'string') {
+            try { return JSON.parse(safeStorage.decryptString(Buffer.from(value.__enc, 'base64'))); } catch (e) { log(`secret decrypt failed: ${key}`); return fallback; }
+        }
+        return value;
+    },
+    set: (key, value) => {
+        if (value === undefined) delete stateData[key];
+        else if (String(key).startsWith('secret:') && app.isReady() && safeStorage.isEncryptionAvailable()) stateData[key] = { __enc: safeStorage.encryptString(JSON.stringify(value)).toString('base64') };
+        else stateData[key] = value;
+        if (!stateTimer) stateTimer = setTimeout(() => { stateTimer = null; try { fs.writeFileSync(stateFile, JSON.stringify(stateData, null, 1)); } catch (e) { log(`state save failed: ${e.message}`); } }, 200);
+    },
+    keys: () => Object.keys(stateData),
+    flush: () => { if (stateTimer) { clearTimeout(stateTimer); stateTimer = null; } try { fs.writeFileSync(stateFile, JSON.stringify(stateData, null, 1)); } catch (e) { /* 무시 */ } }
+};
+
+function pickWorkspace() {
+    const arg = process.argv.slice(app.isPackaged ? 1 : 2).find(a => !a.startsWith('-'));
+    for (const candidate of [arg, process.env.HYPERAGENT_WORKSPACE, state.get('lastWorkspace', '')]) {
+        if (candidate && fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) return path.resolve(candidate);
+    }
+    return '';
+}
+
+let win = null;
+let studioView = null;
+let studioWidth = Number(state.get('studioWidth', STUDIO_DEFAULT)) || STUDIO_DEFAULT;
+let workspaceRoot = '';
+let shim = null;
+let editorState = null;                 // 작업대가 알려준 현재 편집기 상태
+const hostEvents = new NodeEvents();
+const webviews = new Map();             // webContents.id → { onMessage(fn 목록), queue, ready }
+const uiRequests = new Map();           // 입력창 · 선택창 요청 id → resolve
+let uiSeq = 0;
+let panelSeq = 0;
+const watchers = new Map();             // 파일 경로 → fs.FSWatcher
+const panels = new Map();               // 패널 id → { view, close }
+
+const toShell = (channel, payload) => { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); };
+
+/** 웹뷰(스튜디오 · 패널)를 등록한다. 페이지가 뜨기 전에 보낸 메시지는 모아 두었다가 보낸다. */
+function registerWebview(contents) {
+    const entry = { contents, listeners: [], queue: [], ready: false };
+    webviews.set(contents.id, entry);
+    contents.on('did-finish-load', () => { entry.ready = true; for (const m of entry.queue.splice(0)) contents.send('webview:message', m); });
+    contents.on('did-start-navigation', (e, url, isInPlace, isMainFrame) => { if (isMainFrame && !isInPlace) entry.ready = false; });
+    contents.on('destroyed', () => webviews.delete(contents.id));
+    contents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+    contents.on('will-navigate', (e, url) => { if (/^https?:/.test(url)) { e.preventDefault(); shell.openExternal(url); } });
+    return {
+        post: (m) => { if (contents.isDestroyed()) return; if (entry.ready) contents.send('webview:message', m); else entry.queue.push(m); },
+        onMessage: (fn) => entry.listeners.push(fn)
+    };
+}
+
+/** 웹뷰 HTML 은 파일로 써서 띄운다 (큰 문서도 되고, file:// 기준이라 상대 경로가 없다). */
+function loadHtml(contents, name, html) {
+    const dir = path.join(DATA_DIR, 'webviews');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `${name}.html`);
+    fs.writeFileSync(file, html, 'utf8');
+    const entry = webviews.get(contents.id);
+    if (entry) entry.ready = false;
+    return contents.loadFile(file);
+}
+
+const insideWorkspace = (p) => {
+    const abs = path.resolve(workspaceRoot, String(p || ''));
+    const rel = path.relative(workspaceRoot, abs);
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)) ? abs : null;
+};
+
+function watchFile(file) {
+    if (watchers.has(file)) return;
+    try {
+        let timer = null;
+        const watcher = fs.watch(file, () => { clearTimeout(timer); timer = setTimeout(() => toShell('workbench:file-changed', { path: file }), 150); });
+        watcher.on('error', () => { watchers.delete(file); });
+        watchers.set(file, watcher);
+    } catch (e) { /* 볼 수 없는 파일 */ }
+}
+
+// ── vscode 대역이 화면에 시키는 일 ──
+function createHost() {
+    return {
+        workspaceRoot,
+        dataDir: DATA_DIR,
+        state,
+        events: hostEvents,
+        log,
+        async dialog({ type, message, items, modal }) {
+            const buttons = items.length ? [...items, '취소'] : ['확인'];
+            const res = await dialog.showMessageBox(win, { type: type === 'error' ? 'error' : type === 'warning' ? 'warning' : 'info', message: String(message).slice(0, 2000), buttons, cancelId: buttons.length - 1, defaultId: 0, noLink: true, title: 'HyperAgent Studio' });
+            return items.length && res.response < items.length ? items[res.response] : undefined;
+        },
+        toast(type, message) { log(`[${type}] ${message}`); toShell('workbench:toast', { type, message: String(message).slice(0, 600) }); },
+        input(options) { return new Promise(resolve => { const id = ++uiSeq; uiRequests.set(id, resolve); toShell('workbench:ui-request', { id, kind: 'input', prompt: options.prompt || options.title || '', value: options.value || '', placeHolder: options.placeHolder || '', password: Boolean(options.password) }); }); },
+        pick(items, options) { return new Promise(resolve => { const id = ++uiSeq; uiRequests.set(id, resolve); toShell('workbench:ui-request', { id, kind: 'pick', prompt: options.placeHolder || options.title || '', items }); }); },
+        async openFile(fsPath, options = {}) { toShell('workbench:open-file', { path: path.resolve(fsPath), line: options.line, character: options.character, focus: options.focus !== false }); },
+        async openVirtual(doc) { toShell('workbench:open-virtual', doc); },
+        getActiveEditor() { return editorState; },
+        async applyEditorText(fsPath, text) { toShell('workbench:set-text', { path: path.resolve(fsPath), text }); if (editorState && editorState.fsPath === path.resolve(fsPath)) editorState.text = text; },
+        createPanel({ title }) {
+            // 패널은 별도 창이 아니라 작업대의 편집기 영역에 탭으로 뜬다 (작업대가 알려주는 자리에 뷰를 겹쳐 놓는다).
+            const view = new WebContentsView({ webPreferences: { preload: path.join(APP_DIR, 'preload-webview.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+            view.setBackgroundColor('#f4f7fa');
+            view.setVisible(false);
+            win.contentView.addChildView(view);
+            const channel = registerWebview(view.webContents);
+            const id = ++panelSeq;
+            const disposeListeners = [];
+            let closed = false;
+            const close = (fromWorkbench) => {
+                if (closed) return;
+                closed = true;
+                panels.delete(id);
+                try { if (win && !win.isDestroyed()) win.contentView.removeChildView(view); } catch (e) { /* 무시 */ }
+                try { view.webContents.close(); } catch (e) { /* 무시 */ }
+                if (!fromWorkbench) toShell('workbench:panel', { id, action: 'close' });
+                disposeListeners.forEach(fn => { try { fn(); } catch (e) { /* 무시 */ } });
+            };
+            panels.set(id, { view, close });
+            toShell('workbench:panel', { id, action: 'open', title: title || 'HyperAgent' });
+            return {
+                setHtml: (html) => { if (!closed) loadHtml(view.webContents, `panel-${id}`, html).catch(err => { if (!closed) log(`panel load failed: ${err.message}`); }); },   // 닫히면서 취소된 로드는 오류가 아니다
+                post: channel.post,
+                onMessage: channel.onMessage,
+                reveal: () => { if (!closed) toShell('workbench:panel', { id, action: 'reveal' }); },
+                dispose: () => close(false),
+                onDispose: (fn) => disposeListeners.push(fn),
+                setTitle: (t) => { if (!closed) toShell('workbench:panel', { id, action: 'title', title: t }); }
+            };
+        },
+        openExternal: (url) => shell.openExternal(url),
+        setStatusItem(id, item) { toShell('workbench:status', { id, ...item }); },
+        runInTerminal(name, command) {
+            // 내장 터미널은 없다. 명령을 작업 폴더에서 실행하고 출력을 작업대의 출력 창에 보여준다.
+            toShell('workbench:output', { name, text: `> ${command}\n` });
+            try {
+                const child = cp.spawn(command, { cwd: workspaceRoot, shell: true, windowsHide: true });
+                child.stdout.on('data', d => toShell('workbench:output', { name, text: d.toString() }));
+                child.stderr.on('data', d => toShell('workbench:output', { name, text: d.toString() }));
+                child.on('close', code => toShell('workbench:output', { name, text: `\n[종료 코드 ${code}]\n` }));
+                child.on('error', err => toShell('workbench:output', { name, text: `\n[실행 실패: ${err.message}]\n` }));
+            } catch (err) { toShell('workbench:output', { name, text: `[실행 실패: ${err.message}]\n` }); }
+        },
+        clipboardWrite: (t) => clipboard.writeText(t),
+        clipboardRead: () => clipboard.readText()
+    };
+}
+
+function layout() {
+    if (!win || win.isDestroyed() || !studioView) return;
+    const [w, h] = win.getContentSize();
+    studioWidth = Math.max(STUDIO_MIN, Math.min(studioWidth, Math.max(STUDIO_MIN, w - 360)));
+    studioView.setBounds({ x: 0, y: 0, width: studioWidth, height: h });
+    toShell('workbench:layout', { studioWidth });
+}
+
+function buildMenu(pkg) {
+    const toAccelerator = (key) => String(key || '').split('+').map(p => ({ ctrl: 'Ctrl', alt: 'Alt', shift: 'Shift', cmd: 'Cmd', meta: 'Super' }[p.toLowerCase()] || p.toUpperCase())).join('+');
+    const keys = new Map(((pkg.contributes && pkg.contributes.keybindings) || []).map(k => [k.command, toAccelerator(k.key)]));
+    const commandItems = ((pkg.contributes && pkg.contributes.commands) || []).map(c => ({
+        label: c.title.replace(/^HyperAgent\s*/, ''),
+        accelerator: keys.get(c.command),
+        click: () => shim.api.commands.executeCommand(c.command).then(() => {}, err => log(`command ${c.command} failed: ${err && err.message}`))
+    }));
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+        {
+            label: '파일', submenu: [
+                { label: '폴더 열기…', accelerator: 'Ctrl+K Ctrl+O', click: openFolder },
+                { label: '저장', accelerator: 'Ctrl+S', click: () => toShell('workbench:command', { id: 'save' }) },
+                { type: 'separator' },
+                { label: '끝내기', role: 'quit' }
+            ]
+        },
+        { label: '편집', submenu: [{ role: 'undo', label: '실행 취소' }, { role: 'redo', label: '다시 실행' }, { type: 'separator' }, { role: 'cut', label: '잘라내기' }, { role: 'copy', label: '복사' }, { role: 'paste', label: '붙여넣기' }, { role: 'selectAll', label: '모두 선택' }] },
+        { label: 'HyperAgent', submenu: commandItems },
+        {
+            label: '보기', submenu: [
+                { label: '스튜디오 넓히기', accelerator: 'Ctrl+Alt+Right', click: () => { studioWidth += 60; state.set('studioWidth', studioWidth); layout(); } },
+                { label: '스튜디오 좁히기', accelerator: 'Ctrl+Alt+Left', click: () => { studioWidth -= 60; state.set('studioWidth', studioWidth); layout(); } },
+                { type: 'separator' },
+                { label: '다시 불러오기', accelerator: 'Ctrl+Shift+R', click: () => { app.relaunch(); app.exit(0); } },
+                { label: '개발자 도구 (작업대)', click: () => win.webContents.openDevTools({ mode: 'detach' }) },
+                { label: '개발자 도구 (스튜디오)', click: () => studioView.webContents.openDevTools({ mode: 'detach' }) },
+                { label: '로그 파일 열기', click: () => shell.openPath(logFile) }
+            ]
+        }
+    ]));
+}
+
+async function openFolder() {
+    const res = await dialog.showOpenDialog(win || undefined, { title: '작업 폴더 열기', properties: ['openDirectory'] });
+    if (res.canceled || !res.filePaths[0]) return false;
+    state.set('lastWorkspace', res.filePaths[0]);
+    state.flush();
+    if (workspaceRoot) { app.relaunch({ args: [APP_DIR, res.filePaths[0]] }); app.exit(0); }
+    return res.filePaths[0];
+}
+
+function registerIpc() {
+    // 웹뷰(스튜디오 · 패널) → 확장
+    ipcMain.on('webview:post', (event, message) => {
+        const entry = webviews.get(event.sender.id);
+        if (!entry) return;
+        for (const fn of entry.listeners) { try { const r = fn(message); if (r && typeof r.catch === 'function') r.catch(err => log(`webview handler failed: ${err && err.message}`)); } catch (err) { log(`webview handler failed: ${err.message}`); } }
+    });
+
+    // 작업대: 파일
+    ipcMain.handle('workbench:info', () => ({ workspaceRoot, name: path.basename(workspaceRoot), studioWidth, monacoBase: path.join(APP_DIR, 'node_modules', 'monaco-editor', 'min').replace(/\\/g, '/') }));
+    ipcMain.handle('workbench:list', (e, rel) => {
+        const dir = insideWorkspace(rel || '.');
+        if (!dir) return { error: '작업 폴더 밖입니다.' };
+        try {
+            const entries = fs.readdirSync(dir, { withFileTypes: true })
+                .filter(d => d.name !== '.git')
+                .map(d => ({ name: d.name, dir: d.isDirectory(), path: path.join(dir, d.name) }))
+                .sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name, 'ko') : a.dir ? -1 : 1));
+            return { entries: entries.slice(0, 2000), truncated: entries.length > 2000 };
+        } catch (err) { return { error: err.message }; }
+    });
+    ipcMain.handle('workbench:read', (e, file) => {
+        const abs = insideWorkspace(file);
+        if (!abs) return { error: '작업 폴더 밖의 파일은 열 수 없습니다.' };
+        try {
+            const st = fs.statSync(abs);
+            if (!st.isFile()) return { error: '파일이 아닙니다.' };
+            if (st.size > MAX_EDITOR_FILE) return { error: `파일이 너무 큽니다 (${Math.round(st.size / 1024)}KB). 편집기는 2MB 까지 엽니다.` };
+            const buf = fs.readFileSync(abs);
+            if (buf.subarray(0, 8000).includes(0)) return { error: '이진 파일이라 편집기에서 열 수 없습니다.' };
+            watchFile(abs);
+            return { path: abs, text: buf.toString('utf8'), mtimeMs: st.mtimeMs };
+        } catch (err) { return { error: err.message }; }
+    });
+    ipcMain.handle('workbench:write', (e, file, text) => {
+        const abs = insideWorkspace(file);
+        if (!abs) return { error: '작업 폴더 밖의 파일은 저장할 수 없습니다.' };
+        try {
+            fs.writeFileSync(abs, String(text), 'utf8');
+            hostEvents.emit('saved', abs);
+            return { ok: true, mtimeMs: fs.statSync(abs).mtimeMs };
+        } catch (err) { return { error: err.message }; }
+    });
+    ipcMain.on('workbench:unwatch', (e, file) => { const w = watchers.get(file); if (w) { w.close(); watchers.delete(file); } });
+
+    // 작업대: 편집기 상태 (확장의 activeTextEditor 가 된다)
+    ipcMain.on('workbench:editor-state', (e, next) => {
+        const prevPath = editorState && editorState.fsPath;
+        editorState = next && next.fsPath ? next : null;
+        if ((editorState && editorState.fsPath) !== prevPath) hostEvents.emit('activeEditor'); else hostEvents.emit('selection');
+    });
+    ipcMain.on('workbench:ui-response', (e, { id, value }) => { const resolve = uiRequests.get(id); if (resolve) { uiRequests.delete(id); resolve(value === null ? undefined : value); } });
+    ipcMain.on('workbench:command', (e, id) => { if (shim && id) shim.api.commands.executeCommand(id).then(() => {}, err => log(`command ${id} failed: ${err && err.message}`)); });
+    ipcMain.on('workbench:resize-studio', (e, width) => { studioWidth = Number(width) || studioWidth; state.set('studioWidth', studioWidth); layout(); });
+    ipcMain.on('workbench:open-folder', () => { openFolder(); });
+    // 패널 탭: 작업대가 자리를 알려주면 그 자리에 보이고, null 이면 숨긴다
+    ipcMain.on('workbench:panel-bounds', (e, { id, rect }) => {
+        const p = panels.get(id);
+        if (!p) return;
+        if (!rect || rect.width < 10 || rect.height < 10) { p.view.setVisible(false); return; }
+        p.view.setBounds({ x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) });
+        p.view.setVisible(true);
+    });
+    ipcMain.on('workbench:panel-close', (e, id) => { const p = panels.get(id); if (p) p.close(true); });
+    ipcMain.on('workbench:reveal', (e, file) => { const abs = insideWorkspace(file); if (abs) shell.showItemInFolder(abs); });
+}
+
+async function start() {
+    workspaceRoot = pickWorkspace();
+    if (!workspaceRoot) {
+        const picked = await openFolder();
+        if (!picked) { app.quit(); return; }
+        workspaceRoot = picked;
+    }
+    state.set('lastWorkspace', workspaceRoot);
+    process.chdir(workspaceRoot);
+    log(`workspace: ${workspaceRoot}`);
+    log(`extension: ${EXTENSION_DIR}`);
+
+    registerIpc();
+
+    win = new BrowserWindow({
+        width: 1500, height: 940, minWidth: 900, minHeight: 600,
+        title: `${path.basename(workspaceRoot)} - HyperAgent Studio`,
+        backgroundColor: '#0b1120',
+        webPreferences: { preload: path.join(APP_DIR, 'preload-shell.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: false }
+    });
+    win.on('page-title-updated', (e) => e.preventDefault());
+    win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+    win.webContents.on('will-navigate', (e) => e.preventDefault());
+
+    studioView = new WebContentsView({ webPreferences: { preload: path.join(APP_DIR, 'preload-webview.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    studioView.setBackgroundColor('#0b1120');
+    win.contentView.addChildView(studioView);
+    const studio = registerWebview(studioView.webContents);
+    win.on('resize', layout);
+    win.on('closed', () => { win = null; });
+    layout();
+
+    // 확장을 구동한다
+    shim = createVscodeShim(createHost());
+    installVscodeModule(shim.api);
+    const pkg = JSON.parse(fs.readFileSync(path.join(EXTENSION_DIR, 'package.json'), 'utf8'));
+    buildMenu(pkg);
+    await win.loadFile(path.join(APP_DIR, 'workbench.html'));
+    layout();
+
+    const extension = require(path.join(EXTENSION_DIR, 'extension.js'));
+    const context = shim.createContext(EXTENSION_DIR);
+    await extension.activate(context);
+    log(`extension activated: ${shim.commands.size} commands`);
+
+    const provider = shim.webviewViewProviders.get('hyperagent.chatView');
+    if (!provider) throw new Error('확장이 hyperagent.chatView 화면을 등록하지 않았습니다.');
+    const viewDispose = new shim.EventEmitter();
+    const viewMessages = new shim.EventEmitter();
+    studio.onMessage((m) => viewMessages.fire(m));
+    let studioHtml = '';
+    const webviewView = {
+        viewType: 'hyperagent.chatView',
+        visible: true,
+        title: 'HyperAgent Studio',
+        webview: {
+            options: {},
+            cspSource: "'self'",
+            get html() { return studioHtml; },
+            set html(value) { studioHtml = String(value); loadHtml(studioView.webContents, 'studio', studioHtml).catch(err => log(`studio load failed: ${err.message}`)); },
+            postMessage: async (m) => { studio.post(m); return true; },
+            onDidReceiveMessage: viewMessages.event,
+            asWebviewUri: (uri) => uri
+        },
+        onDidDispose: viewDispose.event,
+        onDidChangeVisibility: () => ({ dispose() {} }),
+        show: () => {}
+    };
+    await provider.resolveWebviewView(webviewView, {}, { isCancellationRequested: false });
+    log('studio view resolved');
+    app.on('before-quit', () => { state.flush(); try { viewDispose.fire(); if (extension.deactivate) extension.deactivate(); } catch (e) { /* 무시 */ } for (const w of watchers.values()) w.close(); });
+}
+
+const single = app.requestSingleInstanceLock();
+if (!single) {
+    app.quit();
+} else {
+    app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+    app.on('window-all-closed', () => app.quit());
+    process.on('uncaughtException', (err) => log(`uncaughtException: ${err && err.stack}`));
+    process.on('unhandledRejection', (err) => log(`unhandledRejection: ${err && (err.stack || err)}`));
+    app.whenReady().then(start).catch(err => { log(`start failed: ${err && err.stack}`); dialog.showErrorBox('HyperAgent Studio 를 시작하지 못했습니다', String(err && err.message)); app.quit(); });
+}
