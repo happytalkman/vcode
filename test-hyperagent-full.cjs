@@ -1230,6 +1230,25 @@ async function runTests() {
     const guideDdl3 = fs.readFileSync(guideDdlPath, 'utf8');
     assert.ok(dropOut.includes('추가: rm') && (guideDdl3.match(/DROP TABLE IF EXISTS TB_BOARD CASCADE;/g) || []).length === 1 && guideDdl3.indexOf('DROP TABLE IF EXISTS TB_BOARD') < guideDdl3.indexOf('CREATE TABLE TB_BOARD'), `Re-runnable init scripts must drop the generated table before creating it: ${dropOut}`);
 
+    // 초기화 스크립트 읽기가 잠깐 실패해도(백신·파일 감시기가 방금 쓴 파일을 잡는 경우) 빈 파일로 취급하지 않는다
+    const realReadFileSync = fs.readFileSync;
+    let injectedReadFailures = 2;
+    fs.readFileSync = function (p, ...rest) {
+        if (injectedReadFailures > 0 && path.resolve(String(p)) === path.resolve(guideDdlPath)) {
+            injectedReadFailures--;
+            throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+        }
+        return realReadFileSync.call(fs, p, ...rest);
+    };
+    let busyOut;
+    try {
+        busyOut = await agent.executeTool('egov_modify_domain', { project_dir: guideDir, domain_name: 'Board', add_columns: 'etcCn:String:기타:200' });
+    } finally {
+        fs.readFileSync = realReadFileSync;
+    }
+    const guideDdl4 = fs.readFileSync(guideDdlPath, 'utf8');
+    assert.ok(injectedReadFailures === 0 && busyOut.includes('추가: etcCn') && guideDdl4.includes('CREATE TABLE IDS') && guideDdl4.includes('ETC_CN') && (guideDdl4.match(/DROP TABLE IF EXISTS TB_BOARD CASCADE;/g) || []).length === 1, `A briefly locked init script must be retried, not treated as empty: ${busyOut}`);
+
     // 테스트 실패 보고서에서 근본 원인 추리기
     const sfDir = path.join(guideAbs, 'target/surefire-reports');
     fs.mkdirSync(sfDir, { recursive: true });

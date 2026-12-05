@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const cp = require('child_process');
 const { EGOV_STACK, migrateJavaxToJakarta, inspectGuideRules } = require('./egovGuide');
-const { scaffoldBootDomain, modifyBootDomain, listBootDomains } = require('./egovBootScaffold');
+const { scaffoldBootDomain, modifyBootDomain, listBootDomains, readIf } = require('./egovBootScaffold');
 const { EGOV_OFFICIAL_REPOS, searchOfficialRepos, initFromOfficialRepo } = require('./egovRepoRegistry');
 
 /**
@@ -2914,7 +2914,7 @@ public class Egov${domainPascal}MsaServiceImplTest {
 	 * Boot 프로젝트가 아니면 아무것도 바꾸지 않는다.
 	 */
 	_adaptScaffoldToBootProject(projectAbs, projectRelDir, res, basePackage, hadWebapp) {
-		const readIf = (abs) => { try { return fs.readFileSync(abs, 'utf8'); } catch (_) { return ''; } };
+		// readIf: 없는 파일만 '' 로 보고, 잠깐 잠긴 파일은 다시 읽는다 (egovBootScaffold)
 		const buildFile = readIf(path.join(projectAbs, 'pom.xml')) + readIf(path.join(projectAbs, 'build.gradle')) + readIf(path.join(projectAbs, 'build.gradle.kts'));
 		if (!/spring-boot|egovframe-boot/.test(buildFile)) {
 			return { profile: 'egov-4x-xml', todos: [] };

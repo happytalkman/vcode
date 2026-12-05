@@ -16,15 +16,36 @@ const path = require('path');
  * 파일 쓰기. Windows 에서 백신·파일 감시기가 방금 쓴 파일을 잠깐 잡고 있으면
  * EBUSY/EPERM/UNKNOWN 으로 실패하므로 짧게 기다렸다가 다시 시도한다.
  */
+const TRANSIENT_FS_ERRORS = new Set(['EBUSY', 'EPERM', 'EACCES', 'UNKNOWN']);
+const pauseMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
 function writeFileSafe(abs, content) {
-	const transient = new Set(['EBUSY', 'EPERM', 'EACCES', 'UNKNOWN']);
 	for (let attempt = 0; ; attempt++) {
 		try {
 			fs.writeFileSync(abs, content, 'utf8');
 			return;
 		} catch (e) {
-			if (attempt >= 5 || !transient.has(e.code)) throw e;
-			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60 * (attempt + 1));
+			if (attempt >= 5 || !TRANSIENT_FS_ERRORS.has(e.code)) throw e;
+			pauseMs(60 * (attempt + 1));
+		}
+	}
+}
+
+/**
+ * 파일을 읽는다. 파일이 없을 때만 '' 를 돌려준다.
+ * 잠깐 잠긴 파일(위와 같은 이유)은 다시 시도하고, 끝내 읽지 못하면 예외를 던진다.
+ * 읽기 실패를 "빈 파일"로 넘기면 호출부가 그 파일을 새 내용만으로 덮어써 기존 내용을 잃는다.
+ */
+function readIf(abs) {
+	for (let attempt = 0; ; attempt++) {
+		try {
+			return fs.readFileSync(abs, 'utf8');
+		} catch (e) {
+			if (e.code === 'ENOENT' || e.code === 'ENOTDIR' || e.code === 'EISDIR') return '';
+			if (attempt >= 5 || !TRANSIENT_FS_ERRORS.has(e.code)) {
+				throw new Error(`파일을 읽지 못했습니다: ${abs} (${e.code || e.message}). 다른 프로그램이 파일을 잡고 있는지 확인한 뒤 다시 실행하세요.`);
+			}
+			pauseMs(60 * (attempt + 1));
 		}
 	}
 }
@@ -33,7 +54,6 @@ const JAVA_KEYWORDS = new Set(['abstract', 'assert', 'boolean', 'break', 'byte',
 const KNOWN_COLUMN_TYPE = /^(string|varchar|varchar2|char|text|clob|longtext|textarea|int|integer|number|numeric|long|bigint|yn|boolean|bool|flag|date|localdate)$/i;
 const RESERVED_FIELDS = new Set(['searchCondition', 'searchKeyword', 'pageIndex', 'pageUnit', 'pageSize', 'firstIndex', 'lastIndex', 'recordCountPerPage']);
 
-const readIf = (abs) => { try { return fs.readFileSync(abs, 'utf8'); } catch (_) { return ''; } };
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const snake = (s) => s.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase();
 const escHtml = (v) => String(v).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
@@ -1544,4 +1564,4 @@ function modifyBootDomain(workspaceRoot, projectRelDir, options = {}, shadowGit 
 	return { ...res, changed: true, changes, overwrittenEdits: edited };
 }
 
-module.exports = { scaffoldBootDomain, modifyBootDomain, listBootDomains, inspectProject, parseColumns, makeIdKey, META_REL };
+module.exports = { scaffoldBootDomain, modifyBootDomain, listBootDomains, inspectProject, parseColumns, makeIdKey, readIf, META_REL };
