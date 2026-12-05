@@ -80,6 +80,18 @@ class HyperAgentChatViewProvider {
 
 		webviewView.webview.html = this._getHtmlForWebview(webviewView.webview);
 
+		// 코딩 엔진 진행 상황을 사이드바의 "진행" 탭으로 밀어 준다 (서버 · 브라우저 없이 메시지로만)
+		if (this._engineChannel) this._engineChannel.dispose();
+		const { EngineDiagramChannel } = require('./engineDiagramChannel');
+		const { getEngineHistory } = require('./engineHistory');
+		const engineChannel = new EngineDiagramChannel({ post: (m) => webviewView.webview.postMessage(m), getHistory: () => getEngineHistory(rootPath) });
+		this._engineChannel = engineChannel;
+		webviewView.onDidDispose(() => {
+			engineChannel.dispose();
+			if (this._engineChannel === engineChannel) this._engineChannel = null;
+			if (this._view === webviewView) this._view = null;
+		});
+
 		// Send initial state to webview
 		const initialRecipes = recipeEngine.loadRecipes(path.join(rootPath, 'recipes'));
 		const initialMcpServers = mcpHub.getServersList(rootPath);
@@ -579,6 +591,31 @@ class HyperAgentChatViewProvider {
 					break;
 				}
 
+				case 'engineDiagramSubscribe':
+				case 'engineHistoryList':
+				case 'engineHistorySelect':
+				case 'engineToolDetail':
+				case 'engineDiagramRender': {
+					await engineChannel.handle(data);
+					break;
+				}
+
+				case 'engineHistoryClear': {
+					const answer = await vscode.window.showWarningMessage('저장된 실행 기록을 모두 지울까요? 되돌릴 수 없습니다.', { modal: true }, '모두 지우기');
+					if (answer === '모두 지우기') await engineChannel.handle(data);
+					break;
+				}
+
+				case 'engineDiagramOpenPanel': {
+					vscode.commands.executeCommand('hyperagent.openEngineDiagram', data.view, data.key || null);
+					break;
+				}
+
+				case 'engineDiagramOpenBrowser': {
+					vscode.commands.executeCommand('hyperagent.openEngineDiagramInBrowser', data.view);
+					break;
+				}
+
 				case 'startLocalServer': {
 					const runner = getLocalServerRunner(rootPath);
 					const port = Number(data.port) || 8080;
@@ -780,6 +817,12 @@ class HyperAgentChatViewProvider {
 				}
 			}
 		});
+	}
+
+	/** 사이드바를 열고 "진행" 탭을 보여준다. */
+	async showProgressTab() {
+		await vscode.commands.executeCommand('hyperagent.chatView.focus');
+		if (this._view) this._view.webview.postMessage({ type: 'switchTab', tab: 'progress' });
 	}
 
 	_getHtmlForWebview(webview) {
@@ -1234,6 +1277,94 @@ function activate(context) {
 		vscode.window.showInformationMessage(`🚀 [AI 코딩 엔진 & 프리뷰 서버 실행] ${res.url} 에서 실행 중입니다. 브라우저가 열렸습니다!`);
 	});
 	context.subscriptions.push(startLocalServerCmd);
+
+	// 19-1. 코딩 엔진 실시간 진행 다이어그램 (Archify)
+	//  - openEngineDiagram (Ctrl+Alt+D): 에디터 영역에 패널로 연다. 서버 · 브라우저가 필요 없다.
+	//  - showEngineProgress: 사이드바의 "진행" 탭을 연다.
+	//  - openEngineDiagramInBrowser: 미리보기 서버를 띄워 외부 브라우저에서 연다.
+	let engineDiagramPanel = null;
+	let openEngineDiagramCmd = vscode.commands.registerCommand('hyperagent.openEngineDiagram', async (view, historyKey) => {
+		const wanted = view === 'timeline' ? 'timeline' : 'flow';
+		if (engineDiagramPanel) {
+			engineDiagramPanel.reveal(undefined, true);
+			if (view) engineDiagramPanel.webview.postMessage({ type: 'engineDiagramSetView', view: wanted });
+			if (engineDiagramPanel.hyperagentChannel) engineDiagramPanel.hyperagentChannel.handle({ type: 'engineHistorySelect', key: historyKey || null }).catch(() => {});
+			return;
+		}
+		try {
+			const { EngineDiagramChannel } = require('./engineDiagramChannel');
+			const { webviewPanelHtml } = require('./engineDiagram');
+			const panel = vscode.window.createWebviewPanel(
+				'hyperagentEngineDiagram',
+				'코딩 엔진 진행 상황',
+				{ viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
+				{ enableScripts: true, retainContextWhenHidden: true }
+			);
+			engineDiagramPanel = panel;
+			const { getEngineHistory } = require('./engineHistory');
+			const panelRoot = vscode.workspace.workspaceFolders ? vscode.workspace.workspaceFolders[0].uri.fsPath : '';
+			const channel = new EngineDiagramChannel({ post: (m) => panel.webview.postMessage(m), getHistory: () => getEngineHistory(panelRoot) });
+			// 사이드바에서 지난 실행을 보고 있었다면 패널도 그 실행을 연다
+			if (historyKey) channel.handle({ type: 'engineHistorySelect', key: historyKey }).catch(() => {});
+			panel.hyperagentChannel = channel;
+			panel.webview.onDidReceiveMessage((data) => { channel.handle(data).catch(() => {}); });
+			panel.onDidDispose(() => {
+				channel.dispose();
+				if (engineDiagramPanel === panel) engineDiagramPanel = null;
+			});
+			panel.webview.html = webviewPanelHtml({ view: wanted });
+		} catch (err) {
+			vscode.window.showErrorMessage(`진행 다이어그램을 열지 못했습니다: ${err.message}`);
+		}
+	});
+	context.subscriptions.push(openEngineDiagramCmd);
+
+	let showEngineProgressCmd = vscode.commands.registerCommand('hyperagent.showEngineProgress', async () => {
+		try {
+			await provider.showProgressTab();
+		} catch (err) {
+			vscode.window.showErrorMessage(`진행 탭을 열지 못했습니다: ${err.message}`);
+		}
+	});
+	context.subscriptions.push(showEngineProgressCmd);
+
+	const engineStatusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 99);
+	engineStatusItem.command = 'hyperagent.showEngineProgress';
+	const { sharedEngineTrace } = require('./engineTrace');
+	let engineStatusTimer = null;
+	const paintEngineStatus = () => {
+		engineStatusTimer = null;
+		const st = sharedEngineTrace.summary();
+		if (!st.hasRun) { engineStatusItem.hide(); return; }
+		const turn = `턴 ${st.turn}${st.maxTurns ? '/' + st.maxTurns : ''}`;
+		const icon = st.status === 'running' ? '$(sync~spin)' : st.status === 'done' ? '$(pass)' : '$(error)';
+		engineStatusItem.text = `${icon} ${turn}${st.failedToolCalls ? ` · 실패 ${st.failedToolCalls}` : ''}`;
+		engineStatusItem.tooltip = `코딩 엔진 진행 상황 — ${st.prompt || ''}
+도구 ${st.toolCalls}회, 변경한 파일 ${st.filesChanged}개 (누르면 사이드바에서 자세히 봅니다)`;
+		engineStatusItem.show();
+	};
+	const stopEngineStatus = sharedEngineTrace.onChange(() => {
+		if (!engineStatusTimer) engineStatusTimer = setTimeout(paintEngineStatus, 250);
+	});
+	context.subscriptions.push(engineStatusItem, { dispose: () => { stopEngineStatus(); if (engineStatusTimer) clearTimeout(engineStatusTimer); } });
+
+	let openEngineDiagramInBrowserCmd = vscode.commands.registerCommand('hyperagent.openEngineDiagramInBrowser', async (view) => {
+		const workspaceFolders = vscode.workspace.workspaceFolders;
+		const rootPath = workspaceFolders ? workspaceFolders[0].uri.fsPath : process.cwd();
+		try {
+			const { getLocalServerRunner } = require('./localServerRunner');
+			const runner = getLocalServerRunner(rootPath);
+			let port = Array.from(runner.activeServers.keys())[0];
+			if (!port) {
+				const res = await runner.startServer({ port: 8080, openBrowser: false });
+				port = Number(res.port) || 8080;
+			}
+			await vscode.env.openExternal(vscode.Uri.parse(`http://localhost:${port}/engine-diagram${view === 'timeline' ? '?view=timeline' : ''}`));
+		} catch (err) {
+			vscode.window.showErrorMessage(`진행 다이어그램을 열지 못했습니다: ${err.message}`);
+		}
+	});
+	context.subscriptions.push(openEngineDiagramInBrowserCmd);
 
 	// 20. Self-Contained VSIX Packager Command
 	let packageVsixCmd = vscode.commands.registerCommand('hyperagent.packageVsix', async () => {

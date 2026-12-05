@@ -353,6 +353,19 @@ const TOOLS_SCHEMA = [
     {
         type: 'function',
         function: {
+            name: 'engine_diagram',
+            description: 'Draw the progress of the current (or last) agent run as a diagram: the request, each LLM turn, the tools it ran and whether they succeeded, the todo list and the changed files. Writes an HTML file under .hyperagent/engine-diagram/ and returns its path, plus the live URL when the local server is running. Use it when the user asks to see what the coding engine is doing or did.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    view: { type: 'string', enum: ['flow', 'timeline'], description: 'flow (default): recent turns and tool calls as a flow chart. timeline: how long each LLM response and tool call took.' }
+                }
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
             name: 'repo_map',
             description: 'Show a ranked map of the codebase: the source files other code depends on most, each with its key class/function definitions and line numbers. Use it to orient in an unfamiliar project or to find where a feature lives before reading files.',
             parameters: {

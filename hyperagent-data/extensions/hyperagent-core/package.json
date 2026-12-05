@@ -122,6 +122,21 @@
         "icon": "$(globe)"
       },
       {
+        "command": "hyperagent.openEngineDiagram",
+        "title": "HyperAgent [진행 다이어그램]: 코딩 엔진 진행 상황을 에디터 패널로 열기 (Archify)",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "hyperagent.showEngineProgress",
+        "title": "HyperAgent [진행 다이어그램]: 사이드바에서 실시간 진행 상황 보기",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "hyperagent.openEngineDiagramInBrowser",
+        "title": "HyperAgent [진행 다이어그램]: 외부 브라우저에서 열기 (미리보기 서버)",
+        "icon": "$(link-external)"
+      },
+      {
         "command": "hyperagent.packageVsix",
         "title": "HyperAgent [VSIX 빌드]: Package Standalone Extension (.vsix)",
         "icon": "$(package)"
@@ -135,6 +150,18 @@
         },
         {
           "command": "hyperagent.startLocalServer",
+          "group": "navigation@2"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "hyperagent.showEngineProgress",
+          "when": "view == hyperagent.chatView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "hyperagent.openEngineDiagram",
+          "when": "view == hyperagent.chatView",
           "group": "navigation@2"
         }
       ]
@@ -169,6 +196,10 @@
       {
         "command": "hyperagent.startLocalServer",
         "key": "ctrl+alt+s"
+      },
+      {
+        "command": "hyperagent.openEngineDiagram",
+        "key": "ctrl+alt+d"
       }
     ]
   }

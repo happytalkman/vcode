@@ -8,6 +8,10 @@ const shadowGit = require('./hyperagent-data/extensions/hyperagent-core/shadowGi
 const recipeEngine = require('./hyperagent-data/extensions/hyperagent-core/recipeEngine');
 const multiBufferEngine = require('./hyperagent-data/extensions/hyperagent-core/multiBufferEngine');
 const mcpHub = require('./hyperagent-data/extensions/hyperagent-core/mcpHub');
+// 테스트는 외부에서 아무것도 내려받지 않는다 (Archify 는 Suite 27 에서 대역으로 확인한다)
+process.env.HYPERAGENT_ARCHIFY_OFFLINE = '1';
+// 테스트 실행이 저장소의 .hyperagent/runs 에 기록을 남기지 않게 한다 (Suite 28 은 임시 폴더의 보관소를 직접 쓴다)
+process.env.HYPERAGENT_RUN_HISTORY = '0';
 const HyperAgentInlineCompletionProvider = require('./hyperagent-data/extensions/hyperagent-core/inlineCompletionProvider');
 const { HyperAgentCore, OPENROUTER_MODELS, SUBAGENT_ROLES } = require('./hyperagent-data/extensions/hyperagent-core/agentCore');
 
@@ -542,7 +546,7 @@ async function runTests() {
     console.log('[SUITE 17] Instant Local Dev Server & Live Web Preview Runner ("실행시켜줘" Engine)...');
     const { getLocalServerRunner } = require('./hyperagent-data/extensions/hyperagent-core/localServerRunner');
     const suite17Tools = agent.getAllTools();
-    assert.strictEqual(suite17Tools.length, 63, 'Total autonomous tools must be exactly 63 (58 core + 5 MCP)');
+    assert.strictEqual(suite17Tools.length, 64, 'Total autonomous tools must be exactly 64 (59 core + 5 MCP)');
 
     const serverRunner = getLocalServerRunner(workspaceRoot);
     const testPort = 8999;
@@ -1489,6 +1493,12 @@ async function runTests() {
     const repoMap = new RepoMap();
     const map1 = repoMap.build(s26Abs, { maxChars: 4000 });
     assert.strictEqual(map1.totalFiles, 5, `Repo map must scan the 5 source files: ${JSON.stringify(map1)}`);
+    // 파일 목록을 얻는 데 시간 예산을 다 써도(느린 디스크의 git ls-files) 파일 분석은 해야 한다
+    const slowList = new RepoMap();
+    const realList = slowList._listSourceFiles.bind(slowList);
+    slowList._listSourceFiles = (root, deadline) => { const res = realList(root, deadline); const until = Date.now() + 120; while (Date.now() < until) { /* 느린 목록 흉내 */ } return res; };
+    const slowMap = slowList.build(s26Abs, { maxChars: 4000, timeBudgetMs: 100 });
+    assert.ok(slowMap.totalFiles === 5 && !slowMap.truncated, `A slow file listing must not eat the analysis time: ${JSON.stringify({ files: slowMap.totalFiles, truncated: slowMap.truncated })}`);
     assert.ok(map1.text.startsWith('src/util/MoneyFormatter.java'), `The most depended-on file must rank first:\n${map1.text}`);
     assert.ok(map1.text.includes('2| public class MoneyFormatter {') && map1.text.includes('3| public static String formatAmount(long amount) {'), 'Repo map must list definitions with line numbers');
     assert.ok(map1.text.includes('1| function lonelyHelperFunction(a) {') && !map1.text.includes('not a definition'), 'JS definitions must be detected without false positives');
@@ -1591,8 +1601,12 @@ async function runTests() {
     const started = await agent.executeTool('run_terminal_command', { command: longCmd, run_in_background: true });
     const bgId = (/Started background command (bg_\d+)/.exec(started) || [])[1];
     assert.ok(bgId && started.includes('tick-start'), `Background start failed: ${started}`);
-    await new Promise(r => setTimeout(r, 700));
-    const read1 = await agent.executeTool('read_command_output', { command_id: bgId });
+    // 고정 시간만 기다리면 PC 가 바쁠 때 자식 프로세스가 아직 다음 줄을 못 찍었을 수 있다 → 새 출력이 올 때까지 기다린다
+    let read1 = '';
+    for (const until = Date.now() + 15000; Date.now() < until && !read1.includes('tick');) {
+        await new Promise(r => setTimeout(r, 300));
+        read1 += await agent.executeTool('read_command_output', { command_id: bgId });
+    }
     assert.ok(read1.includes('still running') && read1.includes('tick') && !read1.includes('tick-start'), `Read must return only new output: ${read1}`);
     const listed = await agent.executeTool('stop_command', {});
     assert.ok(listed.includes(`${bgId} [running]`), `stop_command without id must list commands: ${listed}`);
@@ -1628,9 +1642,417 @@ async function runTests() {
     fs.rmSync(s26Abs, { recursive: true, force: true });
     console.log('  ✔ Verified background commands (start, incremental output, wait-for-exit, stop, listing, guardrails).\n');
 
+    // Suite 27: Coding engine progress diagram (run trace → Archify specs → live page)
+    console.log('[SUITE 27] Coding Engine Live Progress Diagram (Archify)...');
+    const os27 = require('os');
+    const { EngineTrace, sharedEngineTrace, toWorkflowSpec, toWaterfallSpec, FLOW_MAX_COL } = require('./hyperagent-data/extensions/hyperagent-core/engineTrace');
+    const { ArchifyBridge, getArchifyBridge, ARCHIFY_COMMIT } = require('./hyperagent-data/extensions/hyperagent-core/archifyBridge');
+    const { renderEngineDiagram, livePageHtml } = require('./hyperagent-data/extensions/hyperagent-core/engineDiagram');
+    const s27Tmp = fs.mkdtempSync(path.join(os27.tmpdir(), 'hyperagent-suite27-'));
+
+    // Archify 가 받아들이는 명세의 규칙 (workflow: 열 0~5, 식별자 형식, 주 경로의 이웃끼리는 연결선이 있어야 한다)
+    const ID_RE = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
+    const checkFlow = (spec, label) => {
+        assert.strictEqual(spec.schema_version, 2, `${label}: workflow schema_version`);
+        assert.ok(spec.meta && spec.meta.title && spec.meta.output, `${label}: meta.title/output required`);
+        const ids = new Set();
+        const laneIds = new Set(spec.lanes.map(l => l.id));
+        for (const n of spec.nodes) {
+            assert.ok(ID_RE.test(n.id) && !ids.has(n.id), `${label}: bad or duplicate node id ${n.id}`);
+            ids.add(n.id);
+            assert.ok(Number.isInteger(n.col) && n.col >= 0 && n.col <= FLOW_MAX_COL, `${label}: node ${n.id} col ${n.col} out of range`);
+            assert.ok(laneIds.has(n.lane), `${label}: node ${n.id} uses unknown lane ${n.lane}`);
+            assert.ok(['frontend', 'backend', 'database', 'cloud', 'security', 'messagebus', 'external'].includes(n.type), `${label}: node type ${n.type}`);
+        }
+        const cells = new Set(spec.nodes.map(n => `${n.lane}:${n.col}`));
+        assert.strictEqual(cells.size, spec.nodes.length, `${label}: two nodes share a lane cell`);
+        const linked = new Set();
+        for (const e of spec.edges) {
+            assert.ok(ids.has(e.from) && ids.has(e.to), `${label}: edge ${e.id} points to a missing node`);
+            linked.add(`${e.from}>${e.to}`);
+        }
+        if (spec.mainPath) {
+            assert.ok(spec.mainPath.length >= 2, `${label}: mainPath needs at least 2 nodes`);
+            for (let i = 1; i < spec.mainPath.length; i++) assert.ok(linked.has(`${spec.mainPath[i - 1]}>${spec.mainPath[i]}`), `${label}: mainPath step ${spec.mainPath[i - 1]}→${spec.mainPath[i]} has no edge`);
+        }
+        for (const c of spec.cards || []) assert.ok(['cyan', 'emerald', 'violet', 'amber', 'rose', 'orange', 'slate'].includes(c.dot), `${label}: card dot ${c.dot}`);
+    };
+    const checkTimeline = (spec, label) => {
+        assert.strictEqual(spec.schema_version, 1, `${label}: waterfall schema_version`);
+        assert.ok(spec.meta.title && ['measured', 'illustrative'].includes(spec.meta.evidence), `${label}: meta.title/evidence required`);
+        const ids = new Set();
+        for (const s of spec.spans) {
+            assert.ok(s.id && s.name && Number.isFinite(s.start) && !ids.has(s.id), `${label}: span needs unique id, name, start`);
+            ids.add(s.id);
+            assert.ok(s.end === undefined || s.end >= s.start, `${label}: span ${s.id} ends before it starts`);
+            assert.ok(s.status === undefined || ['ok', 'error', 'cancelled', 'incomplete'].includes(s.status), `${label}: span status ${s.status}`);
+        }
+        for (const s of spec.spans) assert.ok(!s.parent || ids.has(s.parent), `${label}: span ${s.id} has a missing parent`);
+    };
+
+    // (1) 기록 → 명세: 실행의 어느 시점에서 그려도 규칙을 지켜야 한다
+    const tr = new EngineTrace();
+    assert.strictEqual(tr.summary().hasRun, false, 'A fresh trace has no run');
+    assert.strictEqual(toWorkflowSpec(tr.run), null);
+    let changes = 0;
+    tr.onChange(() => { changes++; });
+    tr.startRun({ prompt: '게시판 <b>수정</b> & "점검"', mode: 'Act Mode', maxTurns: 40 });
+    checkFlow(toWorkflowSpec(tr.run), 'just started'); checkTimeline(toWaterfallSpec(tr.run), 'just started');
+    for (let n = 1; n <= 9; n++) {
+        tr.turnStart(n);
+        checkFlow(toWorkflowSpec(tr.run), `turn ${n} waiting`);
+        tr.llmEnd(n);
+        tr.toolStart(n, { id: `a${n}`, name: 'read_file', args: { file_path: `src/f${n}.js` } });
+        tr.toolStart(n, { id: `b${n}`, name: 'edit_file', args: { file_path: `src/f${n}.js` } });
+        checkFlow(toWorkflowSpec(tr.run), `turn ${n} tools running`); checkTimeline(toWaterfallSpec(tr.run), `turn ${n} tools running`);
+        tr.toolEnd(n, `a${n}`, 'const a = 1;');
+        tr.toolEnd(n, `b${n}`, n === 3 ? 'Error: search text not found' : 'Edited src/f.js');
+        tr.fileEdited(`src/f${n}.js`);
+    }
+    tr.setTodos([{ content: '확인', status: 'completed' }, { content: '수정', status: 'in_progress' }]);
+    const midFlow = toWorkflowSpec(tr.run);
+    checkFlow(midFlow, 'nine turns');
+    assert.ok(midFlow.nodes.some(n => n.id === 'earlier') && midFlow.nodes.some(n => n.id === 'turn9') && !midFlow.nodes.some(n => n.id === 'turn2'), 'Older turns must be folded into one node so the chart stays within the columns');
+    assert.ok(!midFlow.nodes.some(n => n.id === 'result'), 'A running run has no result node yet');
+    const midSum = tr.summary();
+    assert.ok(midSum.status === 'running' && midSum.turn === 9 && midSum.toolCalls === 18 && midSum.failedToolCalls === 1 && midSum.filesChanged === 9, `Unexpected summary: ${JSON.stringify(midSum)}`);
+    const versionBefore = tr.version;
+    tr.turnStart(10); tr.llmEnd(10, { note: '최종 답변' });
+    tr.finish('done', { reply: '수정을 마쳤습니다.' });
+    assert.ok(tr.version > versionBefore && changes > 20, 'Every recorded step must bump the version and notify listeners');
+    const doneFlow = toWorkflowSpec(tr.run);
+    checkFlow(doneFlow, 'finished'); checkTimeline(toWaterfallSpec(tr.run), 'finished');
+    assert.strictEqual(doneFlow.mainPath[doneFlow.mainPath.length - 1], 'result', 'A finished run ends at the result node');
+    assert.ok(toWaterfallSpec(tr.run).spans.some(s => s.status === 'error'), 'The failed tool call must be marked in the timeline');
+    for (const status of ['stopped', 'error']) {
+        const t2 = new EngineTrace();
+        t2.startRun({ prompt: 'x' });
+        t2.turnStart(1); t2.toolStart(1, { id: 'k', name: 'run_terminal_command', args: { command: 'npm test' } });
+        t2.finish(status, { note: '중단 사유' });
+        checkFlow(toWorkflowSpec(t2.run), status); checkTimeline(toWaterfallSpec(t2.run), status);
+        assert.ok(!toWaterfallSpec(t2.run).spans.some(s => s.status === 'incomplete'), 'Nothing may stay "in progress" after the run ended');
+    }
+    console.log('  ✔ Verified run trace → Archify workflow/waterfall specs at every stage (columns, ids, main path, statuses).');
+
+    // (2) Archify 연결: 네트워크 없이 확인하기 위해, 같은 명령줄 규칙을 따르는 대역을 설치된 것처럼 둔다
+    const stubHome = path.join(s27Tmp, 'archify-home');
+    fs.mkdirSync(path.join(stubHome, 'repo', 'archify', 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(stubHome, 'repo', 'archify', 'bin', 'archify.mjs'), [
+        "import fs from 'node:fs';",
+        'const [cmd, type, input, output] = process.argv.slice(2);',
+        "const spec = JSON.parse(fs.readFileSync(input, 'utf8'));",
+        "if (cmd !== 'render' || !spec.meta || !spec.meta.title) { console.error('Validation failed: meta.title is required'); process.exit(1); }",
+        "const names = (spec.nodes || spec.spans || []).map(n => n.label || n.name).join('|');",
+        "fs.writeFileSync(output, '<!DOCTYPE html><html><body data-renderer=\"stub\" data-type=\"' + type + '\">' + names + '</body></html>');"
+    ].join('\n'));
+    fs.writeFileSync(path.join(stubHome, 'installed.json'), JSON.stringify({ commit: ARCHIFY_COMMIT }));
+    const bridge27 = new ArchifyBridge({ home: stubHome, allowInstall: false });
+    assert.strictEqual(bridge27.isInstalled(), true, 'A checkout stamped with the pinned commit counts as installed');
+    const viaBridge = await renderEngineDiagram('flow', { trace: tr, bridge: bridge27 });
+    assert.ok(viaBridge.engine === 'archify' && viaBridge.html.includes('data-type="workflow"') && viaBridge.html.includes('최종 답변'), `Flow view must be rendered by Archify: ${viaBridge.error}`);
+    const viaBridgeT = await renderEngineDiagram('timeline', { trace: tr, bridge: bridge27 });
+    assert.ok(viaBridgeT.engine === 'archify' && viaBridgeT.html.includes('data-type="waterfall"') && viaBridgeT.html.includes('edit_file'), `Timeline view must be rendered by Archify: ${viaBridgeT.error}`);
+    assert.strictEqual((await bridge27.render('workflow', midFlow)).cached, false, 'A spec seen for the first time is rendered');
+    assert.strictEqual((await bridge27.render('workflow', midFlow)).cached, true, 'The same spec must not be rendered twice');
+    assert.strictEqual((await bridge27.render('workflow', toWorkflowSpec(tr.run))).cached, true, 'A finished run yields the same spec every time, so it is rendered once');
+    const rejected = await bridge27.render('workflow', { nodes: [] });
+    assert.ok(!rejected.ok && rejected.error.includes('meta.title'), `A rejected spec must report why: ${JSON.stringify(rejected)}`);
+    assert.ok(!(await bridge27.render('sequence', {})).ok, 'Unknown diagram types are refused');
+    // 커밋이 다른 설치본은 쓰지 않는다
+    fs.writeFileSync(path.join(stubHome, 'installed.json'), JSON.stringify({ commit: 'deadbeef' }));
+    assert.strictEqual(new ArchifyBridge({ home: stubHome, allowInstall: false }).isInstalled(), false, 'A checkout of another commit must not be used');
+    fs.writeFileSync(path.join(stubHome, 'installed.json'), JSON.stringify({ commit: ARCHIFY_COMMIT }));
+    // Archify 가 없고 내려받을 수도 없으면 같은 내용을 내장 화면으로 보여준다
+    const offline = new ArchifyBridge({ home: path.join(s27Tmp, 'nowhere'), allowInstall: false });
+    const builtin = await renderEngineDiagram('flow', { trace: tr, bridge: offline });
+    assert.ok(builtin.engine === 'builtin' && builtin.error && builtin.html.includes('턴 10') && builtin.html.includes('edit_file'), 'Without Archify the built-in view must show the same run');
+    assert.ok(builtin.html.includes('게시판 &lt;b&gt;수정&lt;/b&gt; &amp; &quot;점검&quot;') && !builtin.html.includes('<b>수정</b>'), 'The built-in view must escape the request text');
+    assert.strictEqual((await renderEngineDiagram('flow', { trace: new EngineTrace(), bridge: offline })).engine, 'empty');
+    console.log('  ✔ Verified Archify bridge (render, cache, rejected spec, commit pin) and the built-in fallback view.');
+
+    // (3) 실제 실행 + 미리보기 서버: 에이전트가 일하는 동안 상태가 따라 바뀌고, 화면과 도구가 같은 기록을 그린다
+    const shared27 = getArchifyBridge();
+    const savedBridge = { home: shared27.home, allowInstall: shared27.allowInstall };
+    shared27.home = stubHome; shared27.allowInstall = false; shared27.cache.clear();
+    const ws27 = path.join(s27Tmp, 'ws');
+    fs.mkdirSync(ws27);
+    fs.writeFileSync(path.join(ws27, 'app.js'), 'const a = 1;\nconst b = 2;\n');
+    const agent27 = new HyperAgentCore();
+    agent27.setWorkspace(ws27);
+    agent27.createRunCheckpoint = false;
+    agent27.enableRepoMap = false;
+    agent27.requireVerification = false;
+    agent27.resolveLlmEndpointConfig = () => ({ provider: 'custom', model: 'scripted', endpoint: 'http://scripted.invalid', headers: {} });
+    const tc27 = (id, name, args) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } });
+    const script27 = [
+        { role: 'assistant', content: '', tool_calls: [tc27('c1', 'update_todo_list', { todos: [{ content: '파일 확인', status: 'in_progress' }, { content: 'b 변경', status: 'pending' }] }), tc27('c2', 'read_file', { file_path: 'app.js' })] },
+        { role: 'assistant', content: '', tool_calls: [tc27('c3', 'edit_file', { file_path: 'app.js', search: 'const z = 9;', replace: 'x' })] },
+        { role: 'assistant', content: '', tool_calls: [tc27('c4', 'edit_file', { file_path: 'app.js', search: 'const b = 2;', replace: 'const b = 20;' }), tc27('c5', 'update_todo_list', { todos: [{ content: '파일 확인', status: 'completed' }, { content: 'b 변경', status: 'completed' }] })] },
+        { role: 'assistant', content: 'b 값을 20으로 바꿨습니다.' }
+    ];
+    const started27 = String(await agent27.executeTool('run_local_server', { port: 8994, open_browser: false }));
+    assert.ok(started27.includes('/engine-diagram'), 'The server start message must list the diagram page');
+    const get27 = async (p) => { const r = await fetch(`http://localhost:8994${p}`); return { status: r.status, engine: r.headers.get('x-diagram-engine'), text: await r.text() }; };
+    const midRun = [];
+    agent27._fetchCompletionWithStreaming = async () => {
+        midRun.push(JSON.parse((await get27('/api/v1/engine-diagram/state')).text));
+        return script27.shift();
+    };
+    const reply27 = await agent27.runUserMessage('app.js 의 b 값을 20으로 바꿔줘', {});
+    assert.strictEqual(reply27, 'b 값을 20으로 바꿨습니다.');
+    assert.deepStrictEqual(midRun.map(s => `${s.status}/${s.turn}/${s.toolCalls}/${s.failedToolCalls}`), ['running/1/0/0', 'running/2/2/0', 'running/3/3/1', 'running/4/5/1'], 'The state endpoint must follow the run turn by turn');
+    const end27 = JSON.parse((await get27('/api/v1/engine-diagram/state')).text);
+    assert.ok(end27.status === 'done' && end27.turn === 4 && end27.toolCalls === 5 && end27.failedToolCalls === 1 && end27.filesChanged === 1 && end27.version > midRun[3].version, `Unexpected final state: ${JSON.stringify(end27)}`);
+    assert.ok(/^Archify /.test(end27.renderer) && end27.archify.installed === true, `State must report the renderer: ${end27.renderer}`);
+    const page27 = await get27('/engine-diagram');
+    assert.ok(page27.status === 200 && page27.text === livePageHtml() && page27.text.includes('/engine-diagram/frame') && page27.text.includes('/api/v1/engine-diagram/state'), 'The live page must poll the state and load the diagram frame');
+    const frame27 = await get27('/engine-diagram/frame?view=flow');
+    assert.ok(frame27.status === 200 && frame27.engine === 'archify' && frame27.text.includes('턴 4') && frame27.text.includes('최종 답변'), 'The flow frame must show the finished run');
+    const frame27t = await get27('/engine-diagram/frame?view=timeline');
+    assert.ok(frame27t.engine === 'archify' && frame27t.text.includes('data-type="waterfall"') && frame27t.text.includes('edit_file'), 'The timeline frame must show the tool calls');
+    const toolOut27 = String(await agent27.executeTool('engine_diagram', { view: 'timeline' }));
+    assert.ok(toolOut27.includes('.hyperagent/engine-diagram/timeline.html') && toolOut27.includes('http://localhost:8994/engine-diagram?view=timeline') && toolOut27.includes('실패 1'), `engine_diagram tool output: ${toolOut27}`);
+    assert.ok(fs.readFileSync(path.join(ws27, '.hyperagent', 'engine-diagram', 'timeline.html'), 'utf8').includes('data-type="waterfall"'), 'engine_diagram must write the diagram file');
+    // 서브 에이전트의 실행은 주 실행의 기록을 덮어쓰지 않는다
+    const runIdBefore = sharedEngineTrace.summary().runId;
+    agent27.subAgentDepth = 1;
+    agent27._fetchCompletionWithStreaming = async () => ({ role: 'assistant', content: '하위 작업 끝' });
+    await agent27.runUserMessage('하위 작업', {});
+    agent27.subAgentDepth = 0;
+    assert.strictEqual(sharedEngineTrace.summary().runId, runIdBefore, 'A sub-agent run must not replace the main run trace');
+    // LLM 호출이 실패한 실행은 오류로 끝난 것으로 남는다
+    agent27._fetchCompletionWithStreaming = async () => { throw new Error('boom-27'); };
+    await agent27.runUserMessage('실패하는 요청', {}).catch(() => {});
+    const failed27 = sharedEngineTrace.summary();
+    assert.ok(failed27.runId !== runIdBefore && failed27.status !== 'running', `A failed run must not stay "running": ${JSON.stringify(failed27)}`);
+    checkFlow(toWorkflowSpec(sharedEngineTrace.run), 'failed run');
+    // (4) VS Code 사이드바 · 에디터 패널: 서버 없이 메시지로만 같은 기록을 받는다
+    const { EngineDiagramChannel } = require('./hyperagent-data/extensions/hyperagent-core/engineDiagramChannel');
+    const { webviewPanelHtml } = require('./hyperagent-data/extensions/hyperagent-core/engineDiagram');
+    const chTrace = new EngineTrace();
+    const sent27 = [];
+    const channel27 = new EngineDiagramChannel({ post: (m) => { sent27.push(m); }, trace: chTrace, bridge: bridge27, throttleMs: 40 });
+    assert.strictEqual(await channel27.handle({ type: 'saveApiKey' }), false, 'Messages of other features must be left alone');
+    assert.strictEqual(await channel27.handle({ type: 'engineDiagramSubscribe' }), true);
+    assert.ok(sent27.length === 1 && sent27[0].type === 'engineTraceUpdate' && sent27[0].state.hasRun === false && /^Archify /.test(sent27[0].renderer), `Subscribing must answer with the current state: ${JSON.stringify(sent27[0])}`);
+    chTrace.startRun({ prompt: '사이드바 확인', mode: 'Act Mode', maxTurns: 40 });
+    chTrace.turnStart(1); chTrace.llmEnd(1);
+    for (let i = 0; i < 30; i++) { chTrace.toolStart(1, { id: `t${i}`, name: 'read_file', args: { file_path: `f${i}.js` } }); chTrace.toolEnd(1, `t${i}`, i === 7 ? 'Error: nope' : 'ok'); }
+    chTrace.setTodos([{ content: '하나', status: 'completed' }, { content: '둘', status: 'in_progress' }]);
+    chTrace.fileEdited('src\\a.js');
+    await new Promise(r => setTimeout(r, 200));
+    const pushed = sent27.filter(m => m.type === 'engineTraceUpdate');
+    assert.ok(pushed.length >= 2 && pushed.length <= 8, `A burst of ${chTrace.version} changes must be sent as a few updates, got ${pushed.length - 1}`);
+    const lastState = pushed[pushed.length - 1].state;
+    assert.ok(lastState.version === chTrace.version && lastState.status === 'running' && lastState.toolCalls === 30 && lastState.failedToolCalls === 1, 'The last update must carry the latest state');
+    assert.ok(lastState.turns.length === 1 && lastState.turns[0].tools.length === 30 && lastState.turns[0].tools[7].ok === false && lastState.turns[0].tools[0].hint === 'f0.js', 'The state must list each tool call with its outcome');
+    assert.deepStrictEqual([lastState.todos.map(t => t.status), lastState.files, lastState.mode], [['completed', 'in_progress'], ['src/a.js'], 'Act Mode']);
+    assert.ok(Number.isFinite(lastState.now) && lastState.startedAt <= lastState.now, 'The state carries the sender clock so the view can tick elapsed time');
+    JSON.stringify(lastState); // 메시지로 보낼 수 있어야 한다
+    sent27.length = 0;
+    assert.strictEqual(await channel27.handle({ type: 'engineDiagramRender', view: 'timeline', requestId: 7 }), true);
+    const html27 = sent27.find(m => m.type === 'engineDiagramHtml');
+    assert.ok(html27 && html27.requestId === 7 && html27.view === 'timeline' && html27.engine === 'archify' && html27.html.includes('data-type="waterfall"') && html27.version === chTrace.version, 'A render request must be answered with the diagram and its request id');
+    sent27.length = 0;
+    await channel27.handle({ type: 'engineDiagramRender', view: 'bogus', requestId: 8 });
+    assert.strictEqual(sent27.find(m => m.type === 'engineDiagramHtml').view, 'flow', 'An unknown view falls back to the flow chart');
+    // 긴 실행도 메시지 크기가 제한된다
+    const longTrace = new EngineTrace();
+    longTrace.startRun({ prompt: 'long' });
+    for (let n = 1; n <= 70; n++) { longTrace.turnStart(n); longTrace.llmEnd(n); longTrace.fileEdited(`f${n}.js`); }
+    const longSnap = longTrace.snapshot();
+    assert.ok(longSnap.turns.length === 30 && longSnap.turns[29].n === 70 && longSnap.hiddenTurns === 40 && longSnap.files.length === 30 && longSnap.hiddenFiles === 40 && longSnap.filesChanged === 70, `Snapshot must keep only the recent part: ${JSON.stringify({ t: longSnap.turns.length, h: longSnap.hiddenTurns, f: longSnap.files.length })}`);
+    // 닫힌 웹뷰로는 더 보내지 않는다
+    channel27.dispose();
+    sent27.length = 0;
+    chTrace.finish('done', { reply: '끝' });
+    await new Promise(r => setTimeout(r, 120));
+    assert.strictEqual(sent27.length, 0, 'A disposed channel must stop sending');
+    assert.strictEqual(chTrace.listeners.size, 0, 'A disposed channel must unsubscribe from the trace');
+    // 화면 쪽: 패널 페이지와 사이드바가 이 통로의 메시지를 쓰고, 확장이 그것을 연결한다
+    const panel27 = webviewPanelHtml({ view: 'timeline' });
+    assert.ok(panel27.includes('acquireVsCodeApi') && panel27.includes('engineDiagramSubscribe') && panel27.includes('engineDiagramRender') && panel27.includes('data-view="timeline"') && !panel27.includes('fetch('), 'The editor panel page must talk to the extension by messages, not HTTP');
+    new Function(/<script>([\s\S]*)<\/script>/.exec(panel27)[1]); // 문법 확인
+    const sidebar27 = fs.readFileSync(path.join(__dirname, 'hyperagent-data/extensions/hyperagent-core/webview/index.html'), 'utf8');
+    for (const needle of ['id="tab-progress"', 'data-tab="progress"', "case 'engineTraceUpdate'", "case 'engineDiagramHtml'", "type: 'engineDiagramSubscribe'", "type: 'engineDiagramRender'", "type: 'engineDiagramOpenPanel'", 'id="engineMiniBar"']) {
+        assert.ok(sidebar27.includes(needle), `Sidebar webview must contain ${needle}`);
+    }
+    for (const m of sidebar27.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Function(m[1]);
+    const ext27 = fs.readFileSync(path.join(__dirname, 'hyperagent-data/extensions/hyperagent-core/extension.js'), 'utf8');
+    const pkg27 = JSON.parse(fs.readFileSync(path.join(__dirname, 'hyperagent-data/extensions/hyperagent-core/package.json'), 'utf8'));
+    for (const cmd of ['hyperagent.openEngineDiagram', 'hyperagent.showEngineProgress', 'hyperagent.openEngineDiagramInBrowser']) {
+        assert.ok(ext27.includes(`registerCommand('${cmd}'`) && pkg27.contributes.commands.some(c => c.command === cmd), `Command ${cmd} must be registered and contributed`);
+    }
+    assert.ok(ext27.includes("case 'engineDiagramRender'") && ext27.includes("case 'engineDiagramOpenPanel'") && ext27.includes("'hyperagentEngineDiagram'") && ext27.includes('new EngineDiagramChannel('), 'The extension must route the sidebar messages and open the editor panel');
+    assert.ok(pkg27.contributes.menus['view/title'].some(m => m.command === 'hyperagent.showEngineProgress' && m.when === 'view == hyperagent.chatView'), 'The sidebar title bar must offer the progress view');
+    console.log('  ✔ Verified VS Code sidebar/panel channel (pushed state, throttling, render replies, size limits, dispose) and its wiring.');
+
+    await agent27.executeTool('stop_local_server', { port: 8994 });
+    await agent27.whenIdle();
+    shared27.home = savedBridge.home; shared27.allowInstall = savedBridge.allowInstall; shared27.cache.clear();
+    console.log('  ✔ Verified live diagram end to end (state follows the run, page + frames, engine_diagram tool, sub-agent and failed runs).\n');
+
+    // Suite 28: Run observability (history on disk, replay, insights, tokens, tool detail)
+    console.log('[SUITE 28] Engine Run Observability (History, Replay, Insights, Tokens, Tool Detail)...');
+    const { EngineHistory, getEngineHistory, computeInsights, redact } = require('./hyperagent-data/extensions/hyperagent-core/engineHistory');
+    const { snapshotOf } = require('./hyperagent-data/extensions/hyperagent-core/engineTrace');
+    const { EngineDiagramChannel: Channel28, VIEW_VERSION_BASE } = require('./hyperagent-data/extensions/hyperagent-core/engineDiagramChannel');
+    const s28Tmp = fs.mkdtempSync(path.join(os27.tmpdir(), 'hyperagent-suite28-'));
+    assert.strictEqual(getEngineHistory(s28Tmp), null, 'HYPERAGENT_RUN_HISTORY=0 must turn saving off');
+    assert.strictEqual(getEngineHistory(''), null);
+
+    // (1) 기록: 토큰과 도구 상세
+    const tr28 = new EngineTrace();
+    tr28.startRun({ prompt: '결제 모듈 수정 api_key=sk-live-1234567890abcdef', mode: 'Act Mode', maxTurns: 40 });
+    tr28.turnStart(1); tr28.llmEnd(1, { usage: { promptTokens: 1200, completionTokens: 80 } });
+    tr28.toolStart(1, { id: 'a', name: 'read_file', args: { file_path: 'src/pay.js' } });
+    assert.ok(tr28.toolDetail(1, 0).running && tr28.toolDetail(1, 0).args.includes('src/pay.js'), 'A running call shows its arguments');
+    tr28.toolEnd(1, 'a', 'const secret = 1;\nmodule.exports = secret;');
+    tr28.turnStart(2); tr28.llmEnd(2, { usage: { promptTokens: 1500, completionTokens: 120 } });
+    tr28.llmEnd(2, { note: '최종 답변' }); // 설명만 붙이는 호출이 토큰 수를 지우면 안 된다
+    tr28.toolStart(2, { id: 'b', name: 'edit_file', args: { file_path: 'src/pay.js', search: 'x', replace: 'y' } });
+    tr28.toolEnd(2, 'b', 'Error: search block not found, token=abcd1234efgh');
+    tr28.fileEdited('src/pay.js');
+    const sum28 = tr28.summary();
+    assert.ok(sum28.tokensIn === 2700 && sum28.tokensOut === 200, `Token totals must add up per turn: ${JSON.stringify(sum28)}`);
+    assert.deepStrictEqual(tr28.snapshot().turns.map(t => [t.tokensIn, t.tokensOut]), [[1200, 80], [1500, 120]]);
+    const det28 = tr28.toolDetail(1, 0);
+    assert.ok(det28.ok === true && !det28.running && det28.preview.includes('module.exports = secret;') && det28.preview.includes('\n'), `Tool detail must keep the result preview with line breaks: ${JSON.stringify(det28)}`);
+    assert.ok(tr28.toolDetail(2, 0).ok === false && tr28.toolDetail(2, 0).error.startsWith('Error: search block not found'));
+    assert.strictEqual(tr28.toolDetail(9, 0), null); assert.strictEqual(tr28.toolDetail(1, 5), null);
+    assert.ok(!JSON.stringify(tr28.snapshot()).includes('module.exports'), 'Pushed state must not carry tool results (they are fetched on demand)');
+    tr28.finish('done', { reply: '고쳤습니다.' });
+
+    // (2) 보관소: 저장 → 목록 → 다시 읽기, 남기지 않는 것, 개수 제한, 깨진 목록 복구
+    const hist = new EngineHistory({ dir: path.join(s28Tmp, 'runs'), maxRuns: 4 });
+    assert.deepStrictEqual(hist.list(), []);
+    assert.strictEqual(hist.save(null), null);
+    const runningTrace = new EngineTrace(); runningTrace.startRun({ prompt: '진행 중' });
+    assert.strictEqual(hist.save(runningTrace.run), null, 'A run that is still going is not saved');
+    const key1 = hist.save(tr28.run);
+    assert.ok(/^\d+-[0-9a-f]{6}$/.test(key1) && hist.list().length === 1, 'The first save must appear exactly once in the list');
+    const onDisk = fs.readFileSync(path.join(s28Tmp, 'runs', `${key1}.json`), 'utf8');
+    assert.ok(!onDisk.includes('module.exports') && !onDisk.includes('"search"') && !onDisk.includes('sk-live-1234567890abcdef') && !onDisk.includes('abcd1234efgh'), 'Tool results, full arguments and secret-looking values must not be written to disk');
+    assert.ok(onDisk.includes('search block not found') && onDisk.includes('[가림]') && onDisk.includes('src/pay.js'), 'The error message, the target path and a redaction mark stay');
+    assert.strictEqual(redact('Authorization: Bearer abcdefghijklmnop1234'), 'Authorization: Bearer [가림]');
+    assert.strictEqual(redact('평범한 문장 password 없음'), '평범한 문장 password 없음');
+    const loaded = hist.load(key1);
+    checkFlow(toWorkflowSpec(loaded), 'stored run'); checkTimeline(toWaterfallSpec(loaded), 'stored run');
+    const snapLoaded = snapshotOf(loaded, 5);
+    assert.ok(snapLoaded.status === 'done' && snapLoaded.tokensIn === 2700 && snapLoaded.toolCalls === 2 && snapLoaded.failedToolCalls === 1 && snapLoaded.files[0] === 'src/pay.js', 'A stored run must replay with the same numbers');
+    assert.strictEqual(hist.load('../../etc/passwd'), null, 'Keys that are not plain ids are refused');
+    assert.strictEqual(hist.load('0-nothere'), null);
+    const mk = (status, tool, ok, ms) => {
+        const t = new EngineTrace();
+        t.startRun({ prompt: `실행 ${status}` });
+        t.turnStart(1); t.llmEnd(1, { usage: { promptTokens: 100, completionTokens: 10 } });
+        t.toolStart(1, { id: 'x', name: tool, args: { command: 'npm test' } });
+        t.run.turns[0].tools[0].startedAt -= ms;
+        t.toolEnd(1, 'x', ok ? 'ok' : 'Error: failed');
+        t.fileEdited('src/pay.js');
+        t.finish(status, { note: status === 'done' ? '' : '사유' });
+        t.run.startedAt += hist.list().length + 1; // 저장 순서가 곧 시간 순서가 되게
+        return t.run;
+    };
+    hist.save(mk('error', 'run_terminal_command', false, 900));
+    hist.save(mk('done', 'run_terminal_command', true, 500));
+    hist.save(mk('stopped', 'edit_file', false, 20));
+    assert.deepStrictEqual(hist.list().map(e => e.status), ['stopped', 'done', 'error', 'done'], 'The list is newest first');
+    hist.save(mk('done', 'read_file', true, 5));
+    assert.ok(hist.list().length === 4 && !hist.list().some(e => e.key === key1) && !fs.existsSync(path.join(s28Tmp, 'runs', `${key1}.json`)), 'Beyond maxRuns the oldest run is dropped from the list and from disk');
+    fs.writeFileSync(path.join(s28Tmp, 'runs', 'index.json'), '{ broken');
+    const reopened = new EngineHistory({ dir: path.join(s28Tmp, 'runs'), maxRuns: 4 });
+    assert.deepStrictEqual(reopened.list().map(e => e.status), ['done', 'stopped', 'done', 'error'], 'A broken index is rebuilt from the run files');
+
+    // (3) 통계
+    const ins = reopened.insights();
+    assert.ok(ins.runs === 4 && ins.done === 2 && ins.stopped === 1 && ins.error === 1 && ins.successRate === 0.5, `Insight counts: ${JSON.stringify(ins)}`);
+    assert.ok(ins.toolCalls === 4 && ins.failedToolCalls === 2 && ins.tokensIn === 400 && ins.tokensOut === 40);
+    assert.deepStrictEqual(ins.failingTools.map(t => [t.name, t.failed, t.calls]), [['edit_file', 1, 1], ['run_terminal_command', 1, 2]]);
+    assert.ok(ins.slowTools.length === 1 && ins.slowTools[0].name === 'run_terminal_command' && ins.slowTools[0].avgMs >= 600 && ins.slowTools[0].avgMs <= 900, `Slow tools need at least two calls and report the average: ${JSON.stringify(ins.slowTools)}`);
+    assert.deepStrictEqual(ins.hotFiles, [{ file: 'src/pay.js', runs: 4 }]);
+    assert.deepStrictEqual(ins.recent, ['done', 'stopped', 'done', 'error']);
+    assert.strictEqual(computeInsights([]).runs, 0);
+    console.log('  ✔ Verified token accounting, tool detail, run history (redaction, pruning, index rebuild) and cross-run insights.');
+
+    // (4) 에이전트 실행이 끝나면 저장되고, 통로로 지난 실행을 골라 다시 본다
+    const ws28 = path.join(s28Tmp, 'ws');
+    fs.mkdirSync(ws28);
+    fs.writeFileSync(path.join(ws28, 'app.js'), 'const a = 1;\n');
+    const hist28 = new EngineHistory({ dir: path.join(s28Tmp, 'agent-runs') });
+    const agent28 = new HyperAgentCore();
+    agent28.setWorkspace(ws28);
+    agent28.createRunCheckpoint = false;
+    agent28.enableRepoMap = false;
+    agent28.requireVerification = false;
+    agent28.engineHistory = hist28;
+    agent28.resolveLlmEndpointConfig = () => ({ provider: 'custom', model: 'scripted', endpoint: 'http://scripted.invalid', headers: {} });
+    const script28 = [
+        { role: 'assistant', content: '', tool_calls: [tc27('p1', 'read_file', { file_path: 'app.js' })] },
+        { role: 'assistant', content: '', tool_calls: [tc27('p2', 'edit_file', { file_path: 'app.js', search: 'const a = 1;', replace: 'const a = 2;' })] },
+        { role: 'assistant', content: 'a 를 2 로 바꿨습니다.' }
+    ];
+    agent28._fetchCompletionWithStreaming = async () => { agent28._recordUsage({ prompt_tokens: 1000, completion_tokens: 50 }); return script28.shift(); };
+    assert.strictEqual(await agent28.runUserMessage('a 를 2 로 바꿔줘', {}), 'a 를 2 로 바꿨습니다.');
+    const saved28 = hist28.list();
+    assert.ok(saved28.length === 1 && saved28[0].status === 'done' && saved28[0].turns === 3 && saved28[0].toolCalls === 2 && saved28[0].files === 1 && saved28[0].tokensIn === 3000 && saved28[0].tokensOut === 150, `A finished agent run must be saved with its numbers: ${JSON.stringify(saved28)}`);
+    agent28._fetchCompletionWithStreaming = async () => { throw new Error('boom-28'); };
+    await agent28.runUserMessage('실패하는 요청', {}).catch(() => {});
+    assert.deepStrictEqual(hist28.list().map(e => e.status), ['error', 'done'], 'Failed runs are saved too');
+    agent28.recordEngineHistory = false;
+    agent28._fetchCompletionWithStreaming = async () => ({ role: 'assistant', content: '기록 안 함' });
+    await agent28.runUserMessage('기록하지 않는 요청', {});
+    assert.strictEqual(hist28.list().length, 2, 'recordEngineHistory = false must skip saving');
+    await agent28.whenIdle();
+
+    const sent28 = [];
+    const live28 = new EngineTrace();
+    live28.startRun({ prompt: '지금 실행' }); live28.turnStart(1);
+    live28.toolStart(1, { id: 'L', name: 'grep_search', args: { query: 'TODO' } }); live28.toolEnd(1, 'L', 'src/a.js:3: TODO');
+    const ch28 = new Channel28({ post: (m) => { sent28.push(m); }, trace: live28, bridge: bridge27, getHistory: () => hist28, throttleMs: 20 });
+    const last28 = (type) => sent28.filter(m => m.type === type).pop();
+    await ch28.handle({ type: 'engineDiagramSubscribe' });
+    assert.ok(last28('engineTraceUpdate').viewing === null && last28('engineTraceUpdate').historyOn === true && last28('engineTraceUpdate').state.prompt === '지금 실행');
+    await ch28.handle({ type: 'engineHistoryList' });
+    const listed28 = last28('engineHistory');
+    assert.ok(listed28.enabled && listed28.total === 2 && listed28.runs.length === 2 && listed28.runs[1].prompt === 'a 를 2 로 바꿔줘' && listed28.insights.runs === 2 && listed28.runs[0].tools === undefined, 'The history list carries the runs and the insights, without per-tool tables');
+    const doneKey = listed28.runs[1].key;
+    await ch28.handle({ type: 'engineHistorySelect', key: doneKey });
+    const viewed = last28('engineTraceUpdate');
+    assert.ok(viewed.viewing === doneKey && viewed.state.status === 'done' && viewed.state.prompt === 'a 를 2 로 바꿔줘' && viewed.state.version > VIEW_VERSION_BASE && viewed.live.prompt === '지금 실행' && viewed.live.status === 'running', 'Selecting a past run shows it and still reports the live run');
+    await ch28.handle({ type: 'engineDiagramRender', view: 'flow', requestId: 3 });
+    const html28 = last28('engineDiagramHtml');
+    assert.ok(html28.engine === 'archify' && html28.version === viewed.state.version && html28.html.includes('최종 답변') && html28.requestId === 3, 'The diagram must be drawn for the selected past run');
+    live28.turnStart(2);
+    await new Promise(r => setTimeout(r, 80));
+    assert.strictEqual(last28('engineTraceUpdate').viewing, doneKey, 'Live progress must not kick the viewer out of the past run');
+    await ch28.handle({ type: 'engineToolDetail', turn: 2, index: 0, requestId: 11 });
+    const storedDetail = last28('engineToolDetail');
+    assert.ok(storedDetail.requestId === 11 && storedDetail.stored === true && storedDetail.detail.name === 'edit_file' && storedDetail.detail.args === '' && storedDetail.detail.preview === '', 'Past runs have no stored arguments or results');
+    await ch28.handle({ type: 'engineHistorySelect', key: 'no-such-run' });
+    assert.strictEqual(last28('engineTraceUpdate').viewing, null, 'An unknown key falls back to the live run');
+    await ch28.handle({ type: 'engineToolDetail', turn: 1, index: 0, requestId: 12 });
+    assert.ok(last28('engineToolDetail').stored === false && last28('engineToolDetail').detail.preview.includes('TODO'), 'The live run answers with the result preview');
+    await ch28.handle({ type: 'engineHistorySelect', key: doneKey });
+    await ch28.handle({ type: 'engineHistoryClear' });
+    assert.ok(hist28.list().length === 0 && last28('engineHistory').total === 0 && last28('engineTraceUpdate').viewing === null && fs.readdirSync(path.join(s28Tmp, 'agent-runs')).length === 0, 'Clearing removes every stored run and returns to the live run');
+    const noHist = [];
+    const chNo = new Channel28({ post: (m) => { noHist.push(m); }, trace: live28, bridge: bridge27 });
+    await chNo.handle({ type: 'engineHistoryList' });
+    assert.ok(noHist[0].enabled === false && noHist[0].runs.length === 0, 'Without a history store the list says so');
+    ch28.dispose(); chNo.dispose();
+    for (const needle of ["case 'engineHistory'", "case 'engineToolDetail'", "type: 'engineHistorySelect'", "type: 'engineHistoryClear'", 'id="epStopBtn"', 'id="epInsightCard"', 'id="epRuns"']) {
+        assert.ok(fs.readFileSync(path.join(__dirname, 'hyperagent-data/extensions/hyperagent-core/webview/index.html'), 'utf8').includes(needle), `Sidebar webview must contain ${needle}`);
+    }
+    const ext28 = fs.readFileSync(path.join(__dirname, 'hyperagent-data/extensions/hyperagent-core/extension.js'), 'utf8');
+    assert.ok(ext28.includes("case 'engineHistoryClear'") && ext28.includes('showWarningMessage') && ext28.includes("case 'engineHistorySelect'") && ext28.includes('getHistory: () => getEngineHistory('), 'The extension must route history messages and confirm before clearing');
+    fs.rmSync(s28Tmp, { recursive: true, force: true });
+    fs.rmSync(s27Tmp, { recursive: true, force: true }); // Suite 27 의 Archify 대역을 여기까지 함께 쓴다
+    console.log('  ✔ Verified agent runs are saved, past runs replay through the channel (state, diagram, detail) and clearing.\n');
+
     const totalMs = Date.now() - startTime;
     console.log('╔══════════════════════════════════════════════════════════════════════╗');
-    console.log(`║  🎉 ALL 26 NEXT-GEN SUITES PASSED IN ${String(totalMs + 'ms').padEnd(8)} (100% INTEGRITY)      ║`);
+    console.log(`║  🎉 ALL 28 NEXT-GEN SUITES PASSED IN ${String(totalMs + 'ms').padEnd(8)} (100% INTEGRITY)      ║`);
     console.log('╚══════════════════════════════════════════════════════════════════════╝');
 }
 

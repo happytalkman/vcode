@@ -104,6 +104,7 @@ class LocalServerRunner {
                         `${liveUrl}/api/v1/coding-engine/execute (자연어 요구사항 즉시 코딩·파일생성 API)`,
                         `${liveUrl}/api/v1/coding-engine/workspace (워크스페이스 컨트롤러/스키마 실시간 탐색 API)`,
                         `${liveUrl}/ontology (Palantir 3계층 온톨로지 지식그래프)`,
+                        `${liveUrl}/engine-diagram (코딩 엔진 실시간 진행 다이어그램 · Archify)`,
                         `${liveUrl}/swagger-ui.html (워크스페이스 동적 OpenAPI 3.0 명세서)`,
                         `${liveUrl}/actuator/health (런타임 상태 점검)`
                     ],
@@ -498,6 +499,27 @@ class LocalServerRunner {
                 framework: 'HyperAgent Coding Engine / eGovFrame 4.x / Spring Boot 3 Dynamic Runtime',
                 timestamp: new Date().toISOString()
             }, null, 2));
+        }
+
+        // 코딩 엔진 실시간 진행 다이어그램 (Archify 로 그린다. 쓸 수 없으면 내장 화면)
+        if (req.method === 'GET' && url === '/engine-diagram') {
+            const { livePageHtml } = require('./engineDiagram');
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+            return res.end(livePageHtml());
+        }
+        if (req.method === 'GET' && url === '/engine-diagram/frame') {
+            const { renderEngineDiagram } = require('./engineDiagram');
+            const out = await renderEngineDiagram(parsedUrl.searchParams.get('view') === 'timeline' ? 'timeline' : 'flow');
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Diagram-Engine': out.engine });
+            return res.end(out.html);
+        }
+        if (req.method === 'GET' && url === '/api/v1/engine-diagram/state') {
+            const { sharedEngineTrace } = require('./engineTrace');
+            const { getArchifyBridge } = require('./archifyBridge');
+            const bridge = getArchifyBridge().status();
+            const renderer = bridge.installed ? `Archify ${bridge.version}` : (bridge.installing ? 'Archify 내려받는 중…' : (bridge.lastError ? '내장 화면 (Archify 사용 불가)' : 'Archify 준비 중'));
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+            return res.end(JSON.stringify({ ...sharedEngineTrace.summary(), renderer, archify: bridge }));
         }
 
         // 2. Palantir Foundry 3-Layer Ontology D3 Viewer & REST APIs

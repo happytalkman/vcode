@@ -21,6 +21,8 @@ const {
 const runtime = require('./agentRuntime');
 const { RepoMap } = require('./repoMap');
 const { BackgroundShell } = require('./backgroundShell');
+const { sharedEngineTrace } = require('./engineTrace');
+const { getEngineHistory } = require('./engineHistory');
 
 /** 서브 에이전트와 함께 쓰는 공유 인스턴스 (분석 캐시 / 백그라운드 명령 id 를 공유한다) */
 const sharedRepoMap = new RepoMap();
@@ -104,6 +106,7 @@ class HyperAgentCore {
         this.repoMapChars = 0;           // 0 = 제공자에 맞춰 자동
         this.repoMap = sharedRepoMap;
         this.backgroundShell = sharedBackgroundShell;
+        this.engineTrace = sharedEngineTrace; // 실행 진행 기록 (다이어그램용)
         this.subAgentDepth = 0;
         this.sessionUsage = { promptTokens: 0, completionTokens: 0, cachedTokens: 0, requests: 0 };
         this.retryBaseDelayMs = 1000;
@@ -670,6 +673,7 @@ class HyperAgentCore {
         fs.writeFileSync(check.resolvedPath, newContent, 'utf8');
         this.fileState.mark(check.resolvedPath);
         if (this.verification) this.verification.edited(check.relativePath);
+        if (this.subAgentDepth === 0) this.engineTrace.fileEdited(check.relativePath);
 
         await this._waitForDiagnosticsUpdate(check.resolvedPath);
         const diags = await this._collectFileDiagnostics(check.resolvedPath, check.relativePath, { baseline });
@@ -1014,6 +1018,7 @@ class HyperAgentCore {
                 if (typeof this.onTodoUpdate === 'function') {
                     try { this.onTodoUpdate(res.items); } catch (e) { /* UI 콜백 오류는 무시 */ }
                 }
+                if (this.subAgentDepth === 0) this.engineTrace.setTodos(res.items);
                 return `Todo list updated:\n${this.todoList.render()}`;
             }
 
@@ -1103,6 +1108,27 @@ class HyperAgentCore {
                 if (res.alreadyEnded) return `Background command ${args.command_id} had already ended.`;
                 const last = await this.backgroundShell.read(args.command_id, { waitMs: 3000, maxChars: 2000 });
                 return `Stopped background command ${args.command_id}.${last.ok && last.output.trim() ? `\nLast output:\n${last.output.trim()}` : ''}`;
+            }
+
+            case 'engine_diagram': {
+                const { renderEngineDiagram } = require('./engineDiagram');
+                const view = args.view === 'timeline' ? 'timeline' : 'flow';
+                const out = await renderEngineDiagram(view, { trace: this.engineTrace });
+                if (out.engine === 'empty') return '아직 실행 기록이 없습니다. 작업을 한 번 실행한 뒤 다시 호출하세요.';
+                const rel = `.hyperagent/engine-diagram/${view}.html`;
+                const abs = path.join(this.workspaceRoot, rel);
+                fs.mkdirSync(path.dirname(abs), { recursive: true });
+                fs.writeFileSync(abs, out.html, 'utf8');
+                const ports = Array.from(getLocalServerRunner(this.workspaceRoot).activeServers.keys());
+                const live = ports.length > 0
+                    ? `\n- 실시간 화면: http://localhost:${ports[0]}/engine-diagram${view === 'timeline' ? '?view=timeline' : ''} (진행에 맞춰 자동으로 다시 그립니다)`
+                    : '\n- 실시간 화면: run_local_server 로 서버를 띄운 뒤 /engine-diagram 에 접속하면 진행에 맞춰 자동으로 다시 그립니다.';
+                const s = this.engineTrace.summary();
+                return `[코딩 엔진 진행 다이어그램] ${view === 'timeline' ? '소요 시간' : '흐름도'} (${out.engine === 'archify' ? 'Archify' : '내장 화면'})\n` +
+                    `- 파일: ${rel}\n` +
+                    `- 상태: ${s.status} · 턴 ${s.turn}${s.maxTurns ? '/' + s.maxTurns : ''} · 도구 ${s.toolCalls}회${s.failedToolCalls ? ` (실패 ${s.failedToolCalls})` : ''}` +
+                    live +
+                    (out.error ? `\n- 참고: Archify 로 그리지 못해 내장 화면을 썼습니다 (${out.error})` : '');
             }
 
             case 'repo_map': {
@@ -2531,6 +2557,11 @@ ${EGOV_GUIDE_PROMPT}
         const executedToolSummaries = [];
         const doom = new runtime.DoomLoopDetector();
         const todoWasOpenAtStart = this.todoList.hasOpenItems();
+        // 진행 상황 기록 (다이어그램용). 서브 에이전트의 실행은 따로 기록하지 않는다.
+        const trace = this.subAgentDepth === 0 && this.recordEngineTrace !== false ? this.engineTrace : null;
+        let traceStatus = 'done';
+        let traceNote = '';
+        if (trace) trace.startRun({ prompt: userPrompt, mode: this.mode, maxTurns: this.maxTurns });
 
         try {
             if (this.mode === 'Act Mode' && this.createRunCheckpoint !== false) {
@@ -2547,6 +2578,8 @@ ${EGOV_GUIDE_PROMPT}
                 if (callbacks.onProgress) callbacks.onProgress({ turn, maxTurns: this.maxTurns, status: 'LLM 추론 및 코딩 중...' });
 
                 const llmCfg = this.resolveLlmEndpointConfig();
+                if (trace) { trace.setModel(llmCfg.model); trace.turnStart(turn); }
+                const usageAtTurnStart = { prompt: this.sessionUsage.promptTokens, completion: this.sessionUsage.completionTokens };
 
                 // 컨텍스트가 예산을 넘으면 앞부분을 요약으로 바꾼다 (tool_call ↔ 결과 짝 유지)
                 messages = await this._compactForRequest(messages, llmCfg, callbacks);
@@ -2576,6 +2609,8 @@ ${EGOV_GUIDE_PROMPT}
                     throwIfCancelled();
                     const isUpstreamBusy = /API error \((402|413|429|500|502|503|504)\)|fetch failed/i.test(fetchErr.message);
                     if (isUpstreamBusy && executedToolSummaries.length > 0) {
+                        traceStatus = 'stopped';
+                        traceNote = 'LLM 연결이 끊겨 중간에 멈췄습니다.';
                         finalResponse = `⚠️ **LLM 연결이 끊겨 작업이 중간에 멈췄습니다** (${String(fetchErr.message).slice(0, 160)})\n\n지금까지 실행된 도구:\n${executedToolSummaries.join('\n')}\n\n남은 작업이 있을 수 있습니다. 같은 요청을 다시 보내면 이어서 진행합니다.`;
                         break;
                     }
@@ -2586,6 +2621,7 @@ ${EGOV_GUIDE_PROMPT}
                     throw fetchErr;
                 }
                 if (callbacks.onUsage) callbacks.onUsage({ ...this.sessionUsage });
+                if (trace) trace.llmEnd(turn, { usage: { promptTokens: this.sessionUsage.promptTokens - usageAtTurnStart.prompt, completionTokens: this.sessionUsage.completionTokens - usageAtTurnStart.completion } });
 
                 let content = typeof assistantMsg.content === 'string' ? assistantMsg.content : '';
                 let extractedThought = assistantMsg.reasoning_content || assistantMsg.reasoning || '';
@@ -2659,6 +2695,7 @@ ${EGOV_GUIDE_PROMPT}
                         continue;
                     }
                     finalResponse += cleanContent || content;
+                    if (trace) trace.llmEnd(turn, { note: '최종 답변' });
                     finished = true;
                     break;
                 }
@@ -2685,6 +2722,7 @@ ${EGOV_GUIDE_PROMPT}
                 }
 
                 const record = (call, result) => {
+                    if (trace) trace.toolEnd(turn, call.id, result);
                     executedToolSummaries.push(`• **${call.name}**: ${String(result).slice(0, 300)}`);
                     if (callbacks.onToolResult) callbacks.onToolResult({ id: call.id, name: call.name, result });
                     messages.push({ role: 'tool', tool_call_id: call.id, name: call.name, content: String(result) });
@@ -2692,17 +2730,21 @@ ${EGOV_GUIDE_PROMPT}
 
                 const allReadOnly = prepared.length > 1 && prepared.every(c => READ_ONLY_TOOLS.has(c.resolvedName));
                 if (allReadOnly) {
+                    if (trace) prepared.forEach(c => trace.toolStart(turn, c));
                     const results = await Promise.all(prepared.map(c => this._executePreparedCall(c)));
                     prepared.forEach((call, idx) => record(call, results[idx]));
                 } else {
                     for (const call of prepared) {
                         throwIfCancelled();
+                        if (trace) trace.toolStart(turn, call);
                         record(call, await this._executePreparedCall(call));
                     }
                 }
                 throwIfCancelled();
 
                 if (abortLoop) {
+                    traceStatus = 'stopped';
+                    traceNote = '같은 도구 호출이 반복되어 중단했습니다.';
                     finalResponse = `⚠️ **같은 도구 호출이 반복되어 작업을 중단했습니다.**\n\n지금까지 실행된 도구:\n${executedToolSummaries.slice(-8).join('\n')}\n\n요청을 더 구체적으로 다시 보내주세요.`;
                     finished = true;
                 }
@@ -2710,12 +2752,29 @@ ${EGOV_GUIDE_PROMPT}
 
             // 턴 한도 도달: 빈 응답 대신 진행 상황을 정리하게 한다
             if (!finished && !finalResponse && turn >= this.maxTurns) {
+                traceStatus = 'stopped';
+                traceNote = `턴 한도(${this.maxTurns})에 도달했습니다.`;
                 finalResponse = await this._summarizeAtTurnLimit(messages, callbacks, executedToolSummaries);
             }
 
             return finalResponse;
 
+        } catch (runErr) {
+            const message = runErr && runErr.message ? runErr.message : String(runErr);
+            traceStatus = /cancelled/i.test(message) ? 'stopped' : 'error';
+            traceNote = traceStatus === 'stopped' ? '사용자가 중단했습니다.' : message;
+            throw runErr;
         } finally {
+            if (trace) {
+                trace.finish(traceStatus, { note: traceNote, reply: finalResponse });
+                // 끝난 실행을 작업 폴더에 남긴다 (지난 실행 다시 보기 · 통계). 실패해도 실행에는 영향이 없다.
+                if (this.recordEngineHistory !== false) {
+                    try {
+                        const history = this.engineHistory || getEngineHistory(this.workspaceRoot);
+                        if (history && history.save(trace.run)) trace._touch();
+                    } catch (e) { /* 무시 */ }
+                }
+            }
             // 중단·오류 시에도 대화를 남긴다. 결과 없는 tool_call 은 자리 표시로 채워 짝을 맞춘다.
             const transcript = messages.slice(1);
             if (finalResponse && !(transcript.length > 0 && transcript[transcript.length - 1].role === 'assistant' && !transcript[transcript.length - 1].tool_calls)) {
