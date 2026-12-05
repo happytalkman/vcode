@@ -1,13 +1,13 @@
 {
   "name": "hyperagent-desktop",
   "productName": "HyperAgent Studio",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "HyperAgent coding engine as a standalone Electron app (studio UI + built-in editor)",
   "private": true,
   "main": "main.cjs",
   "license": "Apache-2.0",
   "author": "HyperAgent Studio contributors",
-  "homepage": "https://github.com/happytalkman/vcode",
+  "homepage": "https://egov.weaid.ai",
   "repository": {
     "type": "git",
     "url": "https://github.com/happytalkman/vcode.git"
@@ -18,7 +18,8 @@
   "hyperagent": {
     "publisher": "HyperAgent",
     "copyright": "Copyright © 2026 HyperAgent Studio contributors",
-    "releasesUrl": "https://github.com/happytalkman/vcode/releases"
+    "releasesUrl": "https://github.com/happytalkman/vcode/releases",
+    "updateUrl": "https://egov.weaid.ai/version.json"
   },
   "scripts": {
     "start": "node launch.cjs",

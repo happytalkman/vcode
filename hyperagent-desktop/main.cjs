@@ -273,7 +273,8 @@ const APP_META = {
     license: APP_PKG.license || '',
     homepage: APP_PKG.homepage || '',
     issues: (APP_PKG.bugs && APP_PKG.bugs.url) || '',
-    releases: (APP_PKG.hyperagent && APP_PKG.hyperagent.releasesUrl) || ''
+    releases: (APP_PKG.hyperagent && APP_PKG.hyperagent.releasesUrl) || '',
+    updateUrl: process.env.HYPERAGENT_UPDATE_URL || (APP_PKG.hyperagent && APP_PKG.hyperagent.updateUrl) || ''
 };
 const readFirst = (...candidates) => { for (const p of candidates) { try { return fs.readFileSync(p, 'utf8'); } catch (e) { /* 다음 후보 */ } } return ''; };
 const extensionVersion = () => { try { return JSON.parse(fs.readFileSync(path.join(EXTENSION_DIR, 'package.json'), 'utf8')).version; } catch (e) { return '?'; } };
@@ -400,8 +401,8 @@ function buildMenu(pkg) {
                 { label: '사용 설명서', accelerator: 'F1', click: showManual },
                 { label: '오픈 소스 라이선스', click: showLicenses },
                 { type: 'separator' },
-                { label: '업데이트 확인', enabled: Boolean(APP_META.releases), click: () => { checkForUpdates().catch(err => log(`update check failed: ${err && err.message}`)); } },
-                { label: '릴리스 쪽 열기', enabled: Boolean(APP_META.releases), click: () => shell.openExternal(APP_META.releases) },
+                { label: '업데이트 확인', enabled: Boolean(APP_META.updateUrl || APP_META.releases), click: () => { checkForUpdates().catch(err => log(`update check failed: ${err && err.message}`)); } },
+                { label: '홈페이지 · 내려받기', enabled: Boolean(APP_META.homepage), click: () => shell.openExternal(APP_META.homepage) },
                 { label: '문제 신고', enabled: Boolean(APP_META.issues), click: () => shell.openExternal(APP_META.issues) },
                 { type: 'separator' },
                 { label: '로그 파일 열기', click: () => shell.openPath(logFile) },
@@ -487,25 +488,34 @@ async function checkForUpdates() {
     updateCheckBusy = true;
     const updates = require('./update-check.cjs');
     const api = updates.releasesApiUrl(APP_META.releases);
+    const headersOf = (accept) => ({ Accept: accept, 'User-Agent': 'HyperAgent-Studio' });
     let result = { status: 'unknown', reason: 'no-url' };
+    // 1) 배포 사이트의 version.json
     try {
-        if (api) {
-            const res = await net.fetch(api, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'HyperAgent-Studio' }, signal: AbortSignal.timeout(15000) });
-            result = updates.evaluate(APP_META.version, res.status, res.status === 200 ? await res.json() : null);
+        if (updates.isAllowedUpdateUrl(APP_META.updateUrl)) {
+            const res = await net.fetch(APP_META.updateUrl, { headers: headersOf('application/json'), cache: 'no-store', signal: AbortSignal.timeout(15000) });
+            result = updates.evaluateSite(APP_META.version, res.status, res.status === 200 ? await res.json() : null, APP_META.updateUrl);
         }
     } catch (err) { result = { status: 'unknown', reason: String(err && err.message) }; }
+    // 2) 거기서 알 수 없으면 GitHub 릴리스 목록
+    if (result.status === 'unknown') try {
+        if (api) {
+            const res = await net.fetch(api, { headers: headersOf('application/vnd.github+json'), signal: AbortSignal.timeout(15000) });
+            result = updates.evaluate(APP_META.version, res.status, res.status === 200 ? await res.json() : null);
+        }
+    } catch (err) { if (result.status === 'unknown') result = { status: 'unknown', reason: String(err && err.message) }; }
     log(`update check: ${result.status}${result.latest ? ' ' + result.latest.version : ''}${result.reason ? ' (' + result.reason + ')' : ''}`);
     try {
         const parent = win && !win.isDestroyed() ? win : undefined;
         if (result.status === 'newer') {
             const r = await dialog.showMessageBox(parent, { type: 'info', title: '업데이트 확인', message: `새 버전 ${result.latest.version} 이 있습니다.`, detail: `지금 버전: ${APP_META.version}\n\n내려받기 쪽에서 설치 파일을 받아 실행하면 같은 위치에 덮어씁니다. 설정과 작업 폴더는 그대로 남습니다.`, buttons: ['내려받기 쪽 열기', '나중에'], defaultId: 0, cancelId: 1, noLink: true });
-            if (r.response === 0) shell.openExternal(result.latest.url || APP_META.releases);
+            if (r.response === 0) shell.openExternal(result.latest.url || APP_META.homepage || APP_META.releases);
         } else if (result.status === 'current') {
             await dialog.showMessageBox(parent, { type: 'info', title: '업데이트 확인', message: '최신 버전을 쓰고 있습니다.', detail: `지금 버전: ${APP_META.version}`, buttons: ['확인'], noLink: true });
         } else {
-            const why = result.reason === 'not-found' ? '릴리스 목록을 볼 수 없습니다 (비공개 저장소는 로그인해야 보입니다).' : result.reason === 'no-release' ? '등록된 릴리스가 없습니다.' : '네트워크에 연결할 수 없거나 응답이 올바르지 않습니다.';
-            const r = await dialog.showMessageBox(parent, { type: 'warning', title: '업데이트 확인', message: '새 버전이 있는지 확인하지 못했습니다.', detail: `${why}\n지금 버전: ${APP_META.version}`, buttons: APP_META.releases ? ['릴리스 쪽 열기', '닫기'] : ['닫기'], defaultId: 0, cancelId: APP_META.releases ? 1 : 0, noLink: true });
-            if (APP_META.releases && r.response === 0) shell.openExternal(APP_META.releases);
+            const why = result.reason === 'not-found' ? '버전 정보를 찾을 수 없습니다.' : result.reason === 'no-release' ? '등록된 릴리스가 없습니다.' : '네트워크에 연결할 수 없거나 응답이 올바르지 않습니다.';
+            const r = await dialog.showMessageBox(parent, { type: 'warning', title: '업데이트 확인', message: '새 버전이 있는지 확인하지 못했습니다.', detail: `${why}\n지금 버전: ${APP_META.version}`, buttons: APP_META.homepage ? ['내려받기 쪽 열기', '닫기'] : ['닫기'], defaultId: 0, cancelId: APP_META.homepage ? 1 : 0, noLink: true });
+            if (APP_META.homepage && r.response === 0) shell.openExternal(APP_META.homepage);
         }
     } finally { updateCheckBusy = false; }
 }
@@ -594,7 +604,7 @@ function registerIpc() {
         if ((editorState && editorState.fsPath) !== prevPath) hostEvents.emit('activeEditor'); else hostEvents.emit('selection');
     });
     ipcMain.on('workbench:ui-response', (e, { id, value }) => { const resolve = uiRequests.get(id); if (resolve) { uiRequests.delete(id); resolve(value === null ? undefined : value); } });
-    const APP_COMMANDS = { 'app.manual': showManual, 'app.licenses': showLicenses, 'app.about': showAbout };
+    const APP_COMMANDS = { 'app.manual': showManual, 'app.licenses': showLicenses, 'app.about': showAbout, 'app.checkUpdates': () => { checkForUpdates().catch(err => log(`update check failed: ${err && err.message}`)); } };
     ipcMain.on('workbench:command', (e, id) => { if (APP_COMMANDS[id]) { APP_COMMANDS[id](); return; } if (shim && id) shim.api.commands.executeCommand(id).then(() => {}, err => log(`command ${id} failed: ${err && err.message}`)); });
     ipcMain.on('workbench:resize-studio', (e, width) => { studioWidth = Number(width) || studioWidth; state.set('studioWidth', studioWidth); layout(); });
     ipcMain.on('workbench:open-folder', () => { openFolder(); });
