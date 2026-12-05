@@ -18,6 +18,20 @@
 
 ---
 
+## ⬇️ 다운로드 — HyperAgent Studio (Windows 설치 프로그램)
+
+VS Code 없이 실행되는 데스크톱 앱입니다. 설치 파일 하나로 설치하며 Node · 저장소가 필요 없습니다.
+
+| 파일 | 대상 | 받기 |
+| --- | --- | --- |
+| `HyperAgent-Studio-Setup-1.0.0-x64.exe` | Windows 10 · 11 (64비트) | [**설치 프로그램 내려받기**](https://github.com/happytalkman/vcode/releases/download/hyperagent-studio-v1.0.0/HyperAgent-Studio-Setup-1.0.0-x64.exe) |
+| `SHA256SUMS.txt` | 내려받은 파일 확인용 | [체크섬](https://github.com/happytalkman/vcode/releases/download/hyperagent-studio-v1.0.0/SHA256SUMS.txt) |
+
+- 모든 버전: [Releases](https://github.com/happytalkman/vcode/releases) · 설치와 사용법: [사용 설명서](./hyperagent-desktop/help/manual.ko.md) (앱에서는 **F1**)
+- 설치 파일에 코드 서명이 없어 Windows SmartScreen 이 "알 수 없는 게시자" 경고를 띄울 수 있습니다. **추가 정보 → 실행** 을 누르면 설치가 진행됩니다.
+- 이 저장소가 비공개인 동안에는 저장소 접근 권한이 있는 GitHub 계정으로 로그인해야 내려받을 수 있습니다.
+
+---
 ## 🌟 1. 프로젝트 개요
 
 **HyperAgent IDE 2.0 (`vcode`)** 은 오픈소스 VSCodium 엔진 위에 구축된 **올인원 자율형 AI 코딩 통합개발환경(IDE) 및 터미널 에이전트(CLI/TUI)** 입니다.

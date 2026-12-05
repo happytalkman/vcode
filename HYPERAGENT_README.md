@@ -222,6 +222,8 @@ VS Code 안에서 바로 봅니다. 서버나 외부 브라우저가 필요 없�
 
 VS Code 없이 실행되는 앱입니다. 한 창의 왼쪽은 스튜디오(기존 사이드바 화면), 오른쪽은 작업대(파일 탐색기 + Monaco 편집기)이고, 진행 다이어그램 같은 패널은 편집기 영역의 탭으로 열립니다. 에이전트가 고친 파일도 앱 안의 편집기에서 열립니다.
 
+> **내려받기**: [HyperAgent-Studio-Setup-1.0.0-x64.exe](https://github.com/happytalkman/vcode/releases/download/hyperagent-studio-v1.0.0/HyperAgent-Studio-Setup-1.0.0-x64.exe) (Windows 10 · 11, 64비트) · [모든 릴리스](https://github.com/happytalkman/vcode/releases) · [사용 설명서](./hyperagent-desktop/help/manual.ko.md)
+> 저장소가 비공개인 동안에는 접근 권한이 있는 GitHub 계정으로 로그인해야 받을 수 있습니다.
 ### 실행
 
 ```
@@ -254,16 +256,40 @@ cd hyperagent-desktop && npm run dist:installer      (-- --fast 를 붙이면 �
 
 | 항목 | 동작 |
 | --- | --- |
+| 마법사 | 환영 → 사용권 동의(한국어 요약 + Apache 2.0 원문) → 시작하기 전에(요구 사항 · AI 사용 고지) → 설치 위치 → 추가 작업 → 설치 → 완료 |
 | 설치 위치 | 기본은 관리자 권한 없이 현재 사용자용(`%LOCALAPPDATA%\Programs\HyperAgent Studio`). 설치할 때 "모든 사용자용"을 고르면 관리자 권한으로 Program Files 에 설치 |
-| 바로 가기 | 시작 메뉴(항상), 바탕 화면(선택) |
+| 바로 가기 | 시작 메뉴 폴더(프로그램 · 사용 설명서 · 제거), 바탕 화면(선택) |
 | 폴더 우클릭 메뉴 | (선택) 폴더나 폴더 빈 곳에서 "HyperAgent Studio 로 열기" → 그 폴더를 작업 폴더로 엽니다 |
 | 언어 | 한국어 · 영어 (Windows 표시 언어를 따름) |
-| 제거 | 설정 → 앱(프로그램 제거)에 등록됩니다. 제거해도 앱 데이터(`~/.hyperagent/desktop`)와 작업 폴더의 `.hyperagent` 는 남습니다 |
-| 업데이트 | 새 버전 설치 파일을 실행하면 같은 위치에 덮어씁니다. 자동 업데이트는 없습니다 |
+| 등록 정보 | 설정 → 앱 에 게시자 · 버전 · 지원 주소와 함께 등록. 설치 파일과 실행 파일에 제품 이름 · 버전 · 저작권 정보가 들어 있습니다 |
+| 제거 | 설정 → 앱 또는 시작 메뉴의 제거. 설정 · 로그(`~/.hyperagent/desktop`)를 지울지 묻습니다(기본은 남김, 자동 제거에서는 남김). 작업 폴더의 `.hyperagent` 는 건드리지 않습니다 |
+| 업데이트 | 새 버전 설치 파일을 실행하면 같은 위치에 덮어씁니다. 자동 업데이트는 없습니다 (도움말 → 릴리스 · 업데이트 확인) |
 | 자동 설치 | `Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER [/DIR="경로"] [/TASKS="desktopicon,foldermenu"]` |
 
 코드 서명은 하지 않습니다. 그래서 인터넷에서 내려받은 설치 파일은 Windows SmartScreen 이 "알 수 없는 게시자" 경고를 띄울 수 있습니다.
 
+게시자 · 저작권 표시 · 주소는 `hyperagent-desktop/package.json` 의 `hyperagent` · `homepage` · `bugs` 항목에서 가져옵니다. 마법사의 그림과 아이콘은 `app-icon.cjs` 가 코드로 그리고, 사용권 · 안내 글은 `hyperagent-desktop/legal/` 에 있습니다.
+
+### 도움말 · 정보 · 사용권
+
+| 메뉴 (도움말) | 동작 |
+| --- | --- |
+| 사용 설명서 (F1) | `help/manual.ko.md` 를 편집기 영역의 탭으로 엽니다. 설치본의 시작 메뉴 "사용 설명서"는 같은 내용을 한 장짜리 HTML(`Manual.html`)로 만든 것입니다 |
+| 오픈 소스 라이선스 | 사용권 전문(Apache 2.0)과 포함된 오픈 소스 고지를 읽기 전용 문서로 엽니다 |
+| 릴리스 · 업데이트 확인 / 문제 신고 | GitHub 의 릴리스 · 이슈 쪽을 브라우저로 엽니다 |
+| 로그 파일 열기 / 앱 데이터 폴더 열기 | `~/.hyperagent/desktop/desktop.log` 와 그 폴더 |
+| HyperAgent Studio 정보 | 로고 · 버전 · 엔진 / Electron / Chromium / Node 버전 · 저작권. "버전 정보 복사"로 문제 신고에 붙일 수 있습니다 |
+
+### 릴리스 올리기
+
+```
+cd hyperagent-desktop
+npm test && npm run test:app            (점검)
+npm run dist:installer                  (dist/HyperAgent-Studio-Setup-<버전>-x64.exe)
+gh release create hyperagent-studio-v<버전> "dist/HyperAgent-Studio-Setup-<버전>-x64.exe" dist/SHA256SUMS.txt --title "HyperAgent Studio <버전>" --notes-file <릴리스 노트>
+```
+
+버전은 `hyperagent-desktop/package.json` 의 `version` 입니다. 올린 뒤 이 문서와 `README.md` 의 내려받기 주소를 새 버전으로 바꿉니다.
 ### 구조 — 확장 코드를 그대로 쓴다
 
 엔진과 화면은 `hyperagent-data/extensions/hyperagent-core` 의 코드를 고치지 않고 그대로 구동합니다. 그래서 VS Code 확장도 계속 동작하고, 기능을 한 번만 구현하면 양쪽에 반영됩니다.
@@ -276,7 +302,9 @@ cd hyperagent-desktop && npm run dist:installer      (-- --fast 를 붙이면 �
 | `workbench.html`, `preload-shell.cjs` | 작업대: 파일 탐색기, 탭, Monaco 편집기, 상태 표시줄, 알림, 입력 · 선택 창, 출력 창 |
 | `workspace-files.cjs` | 파일 나열 · 글롭 · 내용 검색 (빠른 열기, 파일에서 찾기, `workspace.findFiles`) |
 | `run-checkpoint.cjs` | 확장이 남긴 에이전트 실행 체크포인트(`.hyperagent/checkpoints`)를 읽어 "이번 실행 전" 내용과 바뀐 파일을 구한다 (읽기 전용, 형식을 바꾸지 않음) |
-| `app-icon.cjs` | 창 · 작업 표시줄 아이콘(PNG)을 코드로 그린다 |
+| `app-icon.cjs` | 창 · 작업 표시줄 아이콘(PNG), 실행 파일 아이콘(.ico), 설치 마법사 그림(BMP)을 코드로 그린다 |
+| `markdown.js` · `manual-html.cjs` | Markdown 변환기(미리보기 · 도움말 탭 공용)와, 사용 설명서를 한 장짜리 HTML 로 만드는 빌드 도구 |
+| `help/` · `legal/` | 사용 설명서(`manual.ko.md`), 포함된 오픈 소스 고지, 설치 마법사의 사용권 · 안내 글 |
 | `build.cjs` | 배포용 패키지 만들기 (`npm run dist`) |
 | `build-installer.cjs` | Windows 설치 프로그램 만들기 (`npm run dist:installer`, Inno Setup 스크립트 생성 · 컴파일) |
 | `launch.cjs` | 실행기 (`ELECTRON_RUN_AS_NODE` 를 지우고 Electron 을 앱으로 띄운다) |
