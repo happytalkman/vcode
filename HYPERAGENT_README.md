@@ -274,6 +274,7 @@ cd hyperagent-desktop && npm run dist:installer      (-- --fast 를 붙이면 �
 
 | 메뉴 (도움말) | 동작 |
 | --- | --- |
+| 시작하기 · 환경 점검 | JDK 17 · Maven(또는 프로젝트의 `mvnw`, `HYPERAGENT_MVN`) · Git 이 있는지 살펴보고, 없는 것의 설치 방법과 바로 써 볼 요청 문장을 탭으로 보여 줍니다. 이 컴퓨터에서 처음 켰을 때 한 번 자동으로 열립니다. 요청 문장 · 명령의 코드 블록에는 복사 단추가 있습니다 |
 | 사용 설명서 (F1) | `help/manual.ko.md` 를 편집기 영역의 탭으로 엽니다. 설치본의 시작 메뉴 "사용 설명서"는 같은 내용을 한 장짜리 HTML(`Manual.html`)로 만든 것입니다 |
 | 오픈 소스 라이선스 | 사용권 전문(Apache 2.0)과 포함된 오픈 소스 고지를 읽기 전용 문서로 엽니다 |
 | 업데이트 확인 | 배포 사이트의 버전 정보(`https://egov.weaid.ai/version.json`)를 읽어 새 버전이 있는지 알려 주고, 있으면 내려받기 쪽을 엽니다. 메뉴를 고를 때만 접속하며 보내는 정보는 없습니다. 사이트에서 알 수 없으면 GitHub 릴리스 목록을 봅니다. 주소는 `package.json` 의 `hyperagent.updateUrl` (시험할 때는 `HYPERAGENT_UPDATE_URL`) |
@@ -318,6 +319,7 @@ gh release create hyperagent-studio-v<버전> "dist/HyperAgent-Studio-Setup-<버
 | `run-checkpoint.cjs` | 확장이 남긴 에이전트 실행 체크포인트(`.hyperagent/checkpoints`)를 읽어 "이번 실행 전" 내용과 바뀐 파일을 구한다 (읽기 전용, 형식을 바꾸지 않음) |
 | `app-icon.cjs` | 창 · 작업 표시줄 아이콘(PNG), 실행 파일 아이콘(.ico), 설치 마법사 그림(BMP)을 코드로 그린다 |
 | `markdown.js` · `manual-html.cjs` | Markdown 변환기(미리보기 · 도움말 탭 공용)와, 사용 설명서를 한 장짜리 HTML 로 만드는 빌드 도구 |
+| `env-check.cjs` | 시작하기 화면: 도구 버전 읽기(`java -version` · `mvn -v` · `git --version`)와 안내문 만들기 |
 | `update-check.cjs` | 업데이트 확인의 버전 비교 · 릴리스 고르기 (네트워크 호출은 `main.cjs`) |
 | `help/` · `legal/` | 사용 설명서(`manual.ko.md`), 포함된 오픈 소스 고지, 설치 마법사의 사용권 · 안내 글 |
 | `build.cjs` | 배포용 패키지 만들기 (`npm run dist`) |
