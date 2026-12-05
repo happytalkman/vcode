@@ -18,4 +18,4 @@ binding = "RELEASES"
 bucket_name = "hyperagent-studio-releases"
 
 [vars]
-LATEST_VERSION = "1.0.2"
+LATEST_VERSION = "1.0.3"
