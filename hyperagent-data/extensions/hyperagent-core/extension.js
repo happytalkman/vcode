@@ -84,7 +84,12 @@ class HyperAgentChatViewProvider {
 		if (this._engineChannel) this._engineChannel.dispose();
 		const { EngineDiagramChannel } = require('./engineDiagramChannel');
 		const { getEngineHistory } = require('./engineHistory');
-		const engineChannel = new EngineDiagramChannel({ post: (m) => webviewView.webview.postMessage(m), getHistory: () => getEngineHistory(rootPath) });
+		const engineChannel = new EngineDiagramChannel({
+			post: (m) => webviewView.webview.postMessage(m),
+			getHistory: () => getEngineHistory(rootPath),
+			getReportDir: () => path.join(rootPath, '.hyperagent', 'reports'),
+			onReportSaved: (file) => { vscode.window.showTextDocument(vscode.Uri.file(file), { preview: false }).then(() => {}, () => {}); }
+		});
 		this._engineChannel = engineChannel;
 		webviewView.onDidDispose(() => {
 			engineChannel.dispose();
@@ -594,6 +599,8 @@ class HyperAgentChatViewProvider {
 				case 'engineDiagramSubscribe':
 				case 'engineHistoryList':
 				case 'engineHistorySelect':
+				case 'engineHistoryPrompt':
+				case 'engineReportExport':
 				case 'engineToolDetail':
 				case 'engineDiagramRender': {
 					await engineChannel.handle(data);

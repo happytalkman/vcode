@@ -1409,6 +1409,7 @@
       <div class="ep-stack">
         <div class="ep-viewing" id="epViewing" role="status">
           <span id="epViewingText">🕘 지난 실행을 보는 중</span>
+          <button class="btn btn-secondary" style="font-size: 11px; padding: 3px 9px;" onclick="epRerun()" title="이 실행의 요청문을 입력창에 채웁니다 (바로 실행하지는 않습니다)">↻ 이 요청 다시</button>
           <button class="btn" style="font-size: 11px; padding: 3px 9px;" onclick="epSelectRun(null)">실시간으로 돌아가기</button>
         </div>
         <div class="section-card">
@@ -1427,7 +1428,11 @@
             <div class="ep-stat" id="epStatFailBox"><b id="epStatFail">0</b><span>실패</span></div>
             <div class="ep-stat"><b id="epStatFiles">0</b><span>변경 파일</span></div>
           </div>
-          <div style="font-size: 11px; color: var(--text-muted);" id="epMeta"></div>
+          <div style="display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap;">
+            <div style="font-size: 11px; color: var(--text-muted); min-width: 0;" id="epMeta"></div>
+            <button class="btn btn-secondary" id="epReportBtn" style="display:none; font-size: 11px; padding: 3px 9px;" onclick="epExportReport()" title="이 실행을 마크다운 보고서로 저장하고 에디터에서 엽니다">📄 보고서 저장</button>
+          </div>
+          <div style="font-size: 11px; color: var(--text-muted); display:none;" id="epReportNote" role="status"></div>
         </div>
 
         <div class="section-card" id="epTodoCard" style="display:none;">
@@ -1500,6 +1505,10 @@
             <div class="ep-stat" id="epInsFailBox"><b id="epInsFail">-</b><span>도구 실패율</span></div>
           </div>
           <div class="ep-trend" id="epInsTrend"></div>
+          <div id="epLessons" style="display:none;">
+            <div style="font-size: 11px; color: var(--text-sub); font-weight: 700; margin-bottom: 3px;">🧭 다음 실행에 반영하는 점</div>
+            <ul class="ep-list" id="epLessonList"></ul>
+          </div>
           <div class="ep-rank" id="epInsRank"></div>
         </div>
       </div>
@@ -2102,6 +2111,25 @@
           epOnToolDetail(msg);
           break;
 
+        case 'enginePrefillPrompt': {
+          const input = document.getElementById('promptInput');
+          if (msg.text && input) {
+            input.value = msg.text;
+            switchTab('chat');
+            input.focus();
+            const lbl = document.getElementById('turnStatusLabel');
+            if (lbl && (msg.truncated || msg.redacted)) lbl.innerText = '지난 요청을 채웠습니다. 저장된 요청문은 일부가 잘렸거나 가려져 있을 수 있으니 확인 후 실행하세요.';
+          }
+          break;
+        }
+
+        case 'engineReportSaved': {
+          const note = document.getElementById('epReportNote');
+          note.style.display = '';
+          note.textContent = msg.ok ? '보고서를 저장했습니다: .hyperagent/reports/' + msg.name : '보고서를 저장하지 못했습니다: ' + (msg.error || '');
+          break;
+        }
+
         case 'switchTab':
           if (msg.tab) switchTab(msg.tab);
           break;
@@ -2267,6 +2295,7 @@
       note.style.display = s.statusNote ? '' : 'none';
       note.textContent = s.statusNote || '';
       document.getElementById('epStats').style.display = '';
+      document.getElementById('epReportBtn').style.display = '';
       document.getElementById('epStatTurn').textContent = s.turn + (s.maxTurns ? '/' + s.maxTurns : '');
       document.getElementById('epStatTools').textContent = s.toolCalls;
       document.getElementById('epStatFail').textContent = s.failedToolCalls;
@@ -2420,6 +2449,8 @@
     }
     function epSelectRun(key) { vscode.postMessage({ type: 'engineHistorySelect', key: key || null }); }
     function epClearHistory() { vscode.postMessage({ type: 'engineHistoryClear' }); }
+    function epRerun() { vscode.postMessage({ type: 'engineHistoryPrompt' }); }
+    function epExportReport() { vscode.postMessage({ type: 'engineReportExport' }); }
     function epOnHistory(msg) {
       ep.runs = msg.runs || [];
       ep.historyShown = msg.version || 0;
@@ -2443,6 +2474,9 @@
           (msg.total > ep.runs.length ? '<div class="ep-empty">최근 ' + ep.runs.length + '건만 보여줍니다 (전체 ' + msg.total + '건).</div>' : '');
       }
       epRenderInsights(msg.insights);
+      const lessons = msg.lessons || [];
+      document.getElementById('epLessons').style.display = lessons.length ? '' : 'none';
+      document.getElementById('epLessonList').innerHTML = lessons.map(t => '<li><span class="ep-mark">•</span><span>' + escapeHtml(t) + '</span></li>').join('');
     }
     function epRenderInsights(ins) {
       const card = document.getElementById('epInsightCard');

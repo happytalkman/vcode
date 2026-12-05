@@ -150,6 +150,22 @@ class HyperAgentCore {
         this.mode = mode;
     }
 
+    /**
+     * 이 작업 폴더의 최근 실행에서 되풀이된 문제를 시스템 지침에 덧붙인다 (없으면 빈 문자열).
+     * 도구 이름과 횟수로만 만든 문장이며, 도구가 돌려준 글은 들어가지 않는다. useRunLessons = false 로 끈다.
+     */
+    _runLessonsBlock() {
+        if (this.useRunLessons === false || this.subAgentDepth > 0) return '';
+        try {
+            const history = this.engineHistory || getEngineHistory(this.workspaceRoot);
+            const lessons = history ? history.lessons() : [];
+            if (!lessons.length) return '';
+            return '\n\n## Lessons from recent runs in this workspace\nThese come from this engine\'s own run history. Follow them unless the user says otherwise.\n' + lessons.map(l => l.prompt).join('\n') + '\n';
+        } catch (e) {
+            return '';
+        }
+    }
+
     stop() {
         // abortController 는 지우지 않는다: 실행 중인 루프와 도구가 signal.aborted 를 보고 멈춘다.
         if (this.abortController) {
@@ -1108,6 +1124,28 @@ class HyperAgentCore {
                 if (res.alreadyEnded) return `Background command ${args.command_id} had already ended.`;
                 const last = await this.backgroundShell.read(args.command_id, { waitMs: 3000, maxChars: 2000 });
                 return `Stopped background command ${args.command_id}.${last.ok && last.output.trim() ? `\nLast output:\n${last.output.trim()}` : ''}`;
+            }
+
+            case 'engine_insights': {
+                const history = this.engineHistory || getEngineHistory(this.workspaceRoot);
+                if (!history) return '실행 기록 저장이 꺼져 있어 통계가 없습니다 (HYPERAGENT_RUN_HISTORY=0).';
+                const ins = history.insights();
+                if (!ins.runs) return '아직 저장된 실행 기록이 없습니다. 작업이 한 번 끝나면 통계가 쌓입니다.';
+                const secs = (ms) => (ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}초`);
+                const pct = (v) => `${Math.round(v * 100)}%`;
+                const out = [
+                    `[코딩 엔진 실행 통계] 최근 ${ins.runs}건`,
+                    `- 결과: 완료 ${ins.done} · 중단 ${ins.stopped} · 오류 ${ins.error} (성공률 ${pct(ins.successRate)})`,
+                    `- 평균: ${secs(ins.avgDurationMs)}, 턴 ${ins.avgTurns}, 도구 호출 ${ins.avgToolCalls}회`,
+                    `- 도구 호출 ${ins.toolCalls}회 중 실패 ${ins.failedToolCalls}회 (${pct(ins.toolCalls ? ins.failedToolCalls / ins.toolCalls : 0)})`,
+                    `- 토큰: 입력 ${ins.tokensIn} · 출력 ${ins.tokensOut}`
+                ];
+                if (ins.failingTools.length) out.push('- 자주 실패하는 도구: ' + ins.failingTools.map(t => `${t.name} ${t.failed}/${t.calls}회`).join(', '));
+                if (ins.slowTools.length) out.push('- 느린 도구(평균): ' + ins.slowTools.map(t => `${t.name} ${secs(t.avgMs)}`).join(', '));
+                if (ins.hotFiles.length) out.push('- 여러 실행에서 고친 파일: ' + ins.hotFiles.map(f => `${f.file} (${f.runs}건)`).join(', '));
+                const lessons = history.lessons();
+                if (lessons.length) out.push('- 다음 실행에 반영하는 점:', ...lessons.map(l => `  · ${l.ko}`));
+                return out.join('\n');
             }
 
             case 'engine_diagram': {
@@ -2542,7 +2580,7 @@ ${EGOV_GUIDE_PROMPT}
         const enrichedPrompt = await this.resolvePromptMentions(userPrompt);
 
         let messages = [
-            { role: 'system', content: this.getSystemPrompt() + this._repoMapBlock(userPrompt) },
+            { role: 'system', content: this.getSystemPrompt() + this._repoMapBlock(userPrompt) + this._runLessonsBlock() },
             ...runtime.sanitizeToolPairs(this.history),
             { role: 'user', content: enrichedPrompt }
         ];

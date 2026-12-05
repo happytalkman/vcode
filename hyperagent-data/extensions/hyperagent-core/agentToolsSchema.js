@@ -353,6 +353,14 @@ const TOOLS_SCHEMA = [
     {
         type: 'function',
         function: {
+            name: 'engine_insights',
+            description: 'Report statistics over the saved agent runs of this workspace: success rate, average duration and turns, tool failure rate, the tools that fail most, the slowest tools, files edited in several runs, and the lessons applied to the next run. Use it when the user asks how the coding engine has been doing.',
+            parameters: { type: 'object', properties: {} }
+        }
+    },
+    {
+        type: 'function',
+        function: {
             name: 'engine_diagram',
             description: 'Draw the progress of the current (or last) agent run as a diagram: the request, each LLM turn, the tools it ran and whether they succeeded, the todo list and the changed files. Writes an HTML file under .hyperagent/engine-diagram/ and returns its path, plus the live URL when the local server is running. Use it when the user asks to see what the coding engine is doing or did.',
             parameters: {

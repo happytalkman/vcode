@@ -14,6 +14,8 @@
  *                 { type: 'engineHistorySelect', key }                   지난 실행을 본다 (key 가 없으면 실시간으로)
  *                 { type: 'engineHistoryClear' }                         기록을 모두 지운다
  *                 { type: 'engineToolDetail', turn, index, requestId }   도구 호출 하나의 상세
+ *                 { type: 'engineHistoryPrompt' }                        보고 있는 실행의 요청문을 달라 (다시 실행용) → enginePrefillPrompt
+ *                 { type: 'engineReportExport' }                         보고 있는 실행을 마크다운 보고서로 저장 → engineReportSaved
  *
  * post 는 메시지를 웹뷰로 보내는 함수(webview.postMessage), getHistory 는 작업 폴더의 EngineHistory 를 돌려주는 함수.
  */
@@ -21,8 +23,11 @@
 const { sharedEngineTrace, snapshotOf, toolDetailOf } = require('./engineTrace');
 const { getArchifyBridge } = require('./archifyBridge');
 const { renderEngineDiagram } = require('./engineDiagram');
+const { runReportMarkdown } = require('./engineHistory');
+const fs = require('fs');
+const path = require('path');
 
-const MESSAGE_TYPES = new Set(['engineDiagramSubscribe', 'engineDiagramRender', 'engineHistoryList', 'engineHistorySelect', 'engineHistoryClear', 'engineToolDetail']);
+const MESSAGE_TYPES = new Set(['engineDiagramSubscribe', 'engineDiagramRender', 'engineHistoryList', 'engineHistorySelect', 'engineHistoryClear', 'engineToolDetail', 'engineHistoryPrompt', 'engineReportExport']);
 /** 지난 실행을 볼 때 쓰는 version. 실시간 기록의 version(0부터 올라감)과 겹치지 않게 한다. */
 const VIEW_VERSION_BASE = 1e9;
 const HISTORY_LIST_LIMIT = 30;
@@ -40,6 +45,9 @@ class EngineDiagramChannel {
         this.trace = options.trace || sharedEngineTrace;
         this.bridge = options.bridge || getArchifyBridge();
         this.getHistory = typeof options.getHistory === 'function' ? options.getHistory : () => null;
+        // getReportDir: 보고서를 둘 폴더를 돌려주는 함수, onReportSaved: 저장한 뒤 부르는 함수(에디터에서 열기 등)
+        this.getReportDir = typeof options.getReportDir === 'function' ? options.getReportDir : () => '';
+        this.onReportSaved = typeof options.onReportSaved === 'function' ? options.onReportSaved : null;
         this.throttleMs = options.throttleMs === undefined ? 120 : options.throttleMs;
         this.timer = null;
         this.lastSentAt = 0;
@@ -99,7 +107,7 @@ class EngineDiagramChannel {
             key: e.key, prompt: e.prompt, status: e.status, startedAt: e.startedAt, endedAt: e.endedAt,
             turns: e.turns, toolCalls: e.toolCalls, failed: e.failed, files: e.files, tokensIn: e.tokensIn, tokensOut: e.tokensOut
         }));
-        this._send({ type: 'engineHistory', runs, total: all.length, insights: history.insights(), version: history.version, enabled: true });
+        this._send({ type: 'engineHistory', runs, total: all.length, insights: history.insights(), lessons: history.lessons().map(l => l.ko), version: history.version, enabled: true });
     }
 
     /** 웹뷰가 보낸 메시지를 처리한다. 이 통로의 메시지가 아니면 false. */
@@ -131,6 +139,37 @@ class EngineDiagramChannel {
                 this.viewKey = null;
                 this.sendState();
                 this.sendHistory();
+                return true;
+            }
+
+            case 'engineHistoryPrompt': {
+                // 저장된 요청문은 400자까지이고 키처럼 보이는 부분은 가려져 있다
+                const run = this.viewRun || this.trace.run;
+                const text = run ? String(run.prompt || '') : '';
+                this._send({ type: 'enginePrefillPrompt', text, truncated: text.endsWith('…'), redacted: text.includes('[가림]') });
+                return true;
+            }
+
+            case 'engineReportExport': {
+                const run = this.viewRun || this.trace.run;
+                let reportDir = '';
+                try { reportDir = this.getReportDir() || ''; } catch (e) { reportDir = ''; }
+                if (!run || !reportDir) {
+                    this._send({ type: 'engineReportSaved', ok: false, error: !run ? '내보낼 실행 기록이 없습니다.' : '작업 폴더가 없어 보고서를 저장할 수 없습니다.' });
+                    return true;
+                }
+                try {
+                    fs.mkdirSync(reportDir, { recursive: true });
+                    const d = new Date(run.startedAt);
+                    const p = (n) => String(n).padStart(2, '0');
+                    const name = `run-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.md`;
+                    const file = path.join(reportDir, name);
+                    fs.writeFileSync(file, runReportMarkdown(run), 'utf8');
+                    this._send({ type: 'engineReportSaved', ok: true, file, name });
+                    if (this.onReportSaved) { try { this.onReportSaved(file); } catch (e) { /* 열기 실패는 무시 */ } }
+                } catch (e) {
+                    this._send({ type: 'engineReportSaved', ok: false, error: e.message });
+                }
                 return true;
             }
 

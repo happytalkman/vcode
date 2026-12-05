@@ -141,6 +141,106 @@ function computeInsights(entries) {
     return out;
 }
 
+const TOOL_NAME_RE = /^[A-Za-z][A-Za-z0-9_.-]{0,47}$/;
+const TOOL_ADVICE = {
+    edit_file: ['Re-read the file with read_file right before editing and copy the exact current text into search.', '수정 직전에 read_file 로 다시 읽고 현재 내용을 그대로 search 에 넣도록 안내합니다.'],
+    apply_patch: ['Re-read the target files first and make sure the context lines match the current content exactly.', '대상 파일을 먼저 다시 읽고 문맥 줄을 현재 내용과 똑같이 맞추도록 안내합니다.'],
+    write_file: ['Check that the target path is inside the workspace and that the parent folder exists.', '대상 경로가 작업 폴더 안인지, 상위 폴더가 있는지 확인하도록 안내합니다.'],
+    run_terminal_command: ['Check the command and the working directory, and read the error output before running the same command again.', '명령과 작업 폴더를 확인하고, 같은 명령을 다시 돌리기 전에 오류 출력을 읽도록 안내합니다.'],
+    read_file: ['Confirm the path with list_directory or glob_files before reading.', '읽기 전에 list_directory 나 glob_files 로 경로를 확인하도록 안내합니다.']
+};
+const DEFAULT_ADVICE = ['Check the arguments and the target path before calling it.', '호출 전에 인자와 대상 경로를 확인하도록 안내합니다.'];
+
+/**
+ * 최근 실행에서 되풀이된 문제를 다음 실행의 지침으로 바꾼다.
+ * 반환: [{ kind, tool, calls, failed, runs, prompt(모델에게 줄 영어 문장), ko(화면에 보일 설명) }] (최대 max 개)
+ *
+ * 지침에는 도구 이름과 횟수만 넣는다. 도구가 돌려준 오류 문장은 넣지 않는다
+ * (파일 · 명령 출력에서 온 글이 시스템 지침에 섞여 들어가는 것을 막는다).
+ */
+function computeLessons(entries, options = {}) {
+    const recent = entries.slice(0, options.window || 20);
+    const max = options.max || 3;
+    const minFailed = options.minFailed || 3;
+    const tools = {};
+    let loops = 0;
+    let turnLimit = 0;
+    for (const e of recent) {
+        for (const [name, t] of Object.entries(e.tools || {})) {
+            if (!TOOL_NAME_RE.test(name)) continue;
+            const a = tools[name] || (tools[name] = { tool: name, calls: 0, failed: 0 });
+            a.calls += t.n; a.failed += t.fail;
+        }
+        if (e.status === 'stopped' && /반복/.test(e.statusNote || '')) loops++;
+        if (e.status === 'stopped' && /턴 한도/.test(e.statusNote || '')) turnLimit++;
+    }
+    const lessons = [];
+    const failing = Object.values(tools).filter(t => t.failed >= minFailed && t.failed / t.calls >= 0.3).sort((a, b) => b.failed - a.failed);
+    for (const t of failing.slice(0, 2)) {
+        const advice = TOOL_ADVICE[t.tool] || DEFAULT_ADVICE;
+        lessons.push({
+            kind: 'tool', tool: t.tool, calls: t.calls, failed: t.failed,
+            prompt: `- ${t.tool} failed ${t.failed} of ${t.calls} calls in recent runs. ${advice[0]}`,
+            ko: `${t.tool} 이(가) 최근 ${t.calls}회 중 ${t.failed}회 실패했습니다. ${advice[1]}`
+        });
+    }
+    if (loops >= 2) lessons.push({
+        kind: 'loop', runs: loops,
+        prompt: `- ${loops} recent runs were stopped for repeating the same tool call. When a call fails twice, change the approach instead of retrying it.`,
+        ko: `최근 ${loops}개 실행이 같은 도구 호출을 반복하다 중단됐습니다. 두 번 실패하면 방법을 바꾸도록 안내합니다.`
+    });
+    if (turnLimit >= 2) lessons.push({
+        kind: 'turn-limit', runs: turnLimit,
+        prompt: `- ${turnLimit} recent runs hit the turn limit. Plan the steps with update_todo_list first and do not re-read files you have already read.`,
+        ko: `최근 ${turnLimit}개 실행이 턴 한도에 걸렸습니다. 먼저 작업 목록을 세우고 이미 읽은 파일을 다시 읽지 않도록 안내합니다.`
+    });
+    return lessons.slice(0, max);
+}
+
+const mdCell = (v) => String(v === undefined || v === null ? '' : v).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+const mdSecs = (ms) => { ms = Math.max(0, ms || 0); return ms < 1000 ? `${Math.round(ms)}ms` : ms < 60000 ? `${(ms / 1000).toFixed(1)}초` : `${Math.floor(ms / 60000)}분 ${Math.round(ms % 60000 / 1000)}초`; };
+const mdTime = (ts) => { const d = new Date(ts); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+
+/** 실행 하나를 마크다운 보고서로 만든다. 도구 결과(파일 내용 · 명령 출력)는 넣지 않는다. */
+function runReportMarkdown(run) {
+    if (!run) return '';
+    const label = { running: '실행 중', done: '완료', stopped: '중단됨', error: '오류' };
+    const end = run.endedAt || Date.now();
+    let calls = 0;
+    let failed = 0;
+    for (const t of run.turns) for (const x of t.tools) { calls++; if (x.ok === false) failed++; }
+    const lines = [];
+    lines.push('# 코딩 엔진 실행 보고서', '');
+    lines.push(`- **요청**: ${redact(run.prompt) || '(내용 없음)'}`);
+    lines.push(`- **결과**: ${label[run.status] || run.status}${run.statusNote ? ` — ${redact(run.statusNote)}` : ''}`);
+    lines.push(`- **시작**: ${mdTime(run.startedAt)} · **소요**: ${mdSecs(end - run.startedAt)}`);
+    lines.push(`- **모드 / 모델**: ${[run.mode, run.model].filter(Boolean).join(' / ') || '-'}`);
+    lines.push('', '## 요약', '', '| 턴 | 도구 호출 | 실패 | 변경한 파일 | 토큰 (입력 / 출력) |', '|---|---|---|---|---|');
+    lines.push(`| ${run.turns.length ? run.turns[run.turns.length - 1].n : 0}${run.maxTurns ? ` / ${run.maxTurns}` : ''} | ${calls} | ${failed} | ${run.files.length} | ${run.tokensIn || 0} / ${run.tokensOut || 0} |`);
+    if (run.reply) lines.push('', '## 최종 답변', '', redact(run.reply));
+    if (run.todos && run.todos.length) {
+        lines.push('', '## 작업 목록', '');
+        for (const t of run.todos) lines.push(`- [${t.status === 'completed' ? 'x' : ' '}] ${redact(t.content)}${t.status === 'in_progress' ? ' (진행 중)' : ''}`);
+    }
+    lines.push('', '## 턴별 진행', '', '| 턴 | 단계 | 대상 | 결과 | 소요 |', '|---|---|---|---|---|');
+    if (run.droppedTurns) lines.push(`| … | 앞선 ${run.droppedTurns}개 턴 생략 | | | |`);
+    for (const t of run.turns) {
+        lines.push(`| ${t.n} | LLM 응답${t.note ? ` (${mdCell(t.note)})` : ''} | ${(t.tokensIn || t.tokensOut) ? `토큰 ${t.tokensIn || 0} / ${t.tokensOut || 0}` : ''} | ${t.llmEndedAt ? '완료' : '응답 없음'} | ${mdSecs((t.llmEndedAt || t.endedAt || end) - t.startedAt)} |`);
+        for (const x of t.tools) {
+            lines.push(`| | \`${mdCell(x.name)}\` | ${mdCell(redact(x.hint))} | ${x.ok === true ? '성공' : x.ok === false ? '**실패**' : '미완료'} | ${mdSecs((x.endedAt || end) - x.startedAt)} |`);
+        }
+    }
+    const errors = [];
+    for (const t of run.turns) for (const x of t.tools) if (x.ok === false && x.error) errors.push(`- 턴 ${t.n} \`${x.name}\`: ${mdCell(redact(x.error))}`);
+    if (errors.length) lines.push('', '## 실패한 호출', '', ...errors);
+    if (run.files.length) {
+        lines.push('', `## 변경한 파일 (${run.files.length})`, '');
+        for (const f of run.files) lines.push(`- \`${f}\``);
+    }
+    lines.push('', '---', `HyperAgent 코딩 엔진이 ${mdTime(Date.now())} 에 만든 보고서입니다. 도구가 읽은 파일 내용과 명령 출력은 포함하지 않습니다.`, '');
+    return lines.join('\n');
+}
+
 class EngineHistory {
     constructor(options = {}) {
         this.dir = options.dir;
@@ -227,6 +327,11 @@ class EngineHistory {
         return computeInsights(this.list());
     }
 
+    /** 최근 실행에서 되풀이된 문제 → 다음 실행의 지침. */
+    lessons(options) {
+        return computeLessons(this.list(), options);
+    }
+
     /** 기록을 모두 지운다. 반환: 지운 개수. */
     clear() {
         if (!this.dir) return 0;
@@ -251,4 +356,4 @@ function getEngineHistory(workspaceRoot) {
     return byRoot.get(root);
 }
 
-module.exports = { EngineHistory, getEngineHistory, computeInsights, redact, toStored, toEntry };
+module.exports = { EngineHistory, getEngineHistory, computeInsights, computeLessons, runReportMarkdown, redact, toStored, toEntry };
