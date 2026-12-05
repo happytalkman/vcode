@@ -133,6 +133,16 @@ class HyperAgentCore {
         this.selectedModel = modelId || 'zero-key/openai';
     }
 
+    /**
+     * 뒤에서 도는 작업(체크포인트, 저장소 지도 예열)이 끝날 때까지 기다린다.
+     * 작업 폴더를 지우거나 옮기기 전에 호출한다. 백그라운드 명령(run_in_background)은 멈추지 않는다.
+     */
+    async whenIdle() {
+        this.repoMap.cancelWarmUp();
+        await Promise.allSettled(Array.from(this.repoMap.warming.values()));
+        await shadowGit.whenIdle();
+    }
+
     setMode(mode) {
         this.mode = mode;
     }

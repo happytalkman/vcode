@@ -7,6 +7,8 @@ const { EgovEngine } = require('./hyperagent-data/extensions/hyperagent-core/ego
 
 async function run() {
 	const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'hyperagent-jakarta-'));
+	const agent = new HyperAgentCore();
+	agent.setWorkspace(workspace);
 	try {
 		const engine = new EgovEngine(workspace);
 		assert.throws(() => engine.scaffoldCrud({}), /domainName and koreanTitle are required/);
@@ -29,8 +31,6 @@ async function run() {
 		assert.ok(generatedJava.includes('import jakarta.annotation.Resource;'));
 		assert.ok(!generatedJava.includes('import javax.'));
 
-		const agent = new HyperAgentCore();
-		agent.setWorkspace(workspace);
 		await agent.executeTool('egov_scaffold_msa', {
 			domain_name: 'CitizenProfile',
 			korean_title: '국민정보',
@@ -91,6 +91,8 @@ async function run() {
 			'egov-generated/fallbackdomain/src/main/java/egovframework/let/fallbackdomain/service/impl/EgovFallbackDomainServiceImpl.java'), 'utf8');
 		assert.ok(fallbackService.includes('import jakarta.annotation.Resource;'));
 	} finally {
+		// 체크포인트가 작업 폴더에서 git 을 돌리는 동안에는 폴더를 지울 수 없다 (Windows EPERM)
+		await agent.whenIdle();
 		fs.rmSync(workspace, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 	}
 }

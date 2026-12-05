@@ -16,6 +16,25 @@ class ShadowGitService {
     constructor() {
         this.checkpoints = [];
         this.trackedFilesPerWorkspace = new Map();
+        this.pending = new Set(); // 진행 중인 체크포인트 (기다리지 않고 호출되는 경우가 많다)
+    }
+
+    /**
+     * 진행 중인 체크포인트가 모두 끝날 때까지 기다린다.
+     * 체크포인트는 작업 폴더에서 git 을 실행하므로, 끝나기 전에는 그 폴더를 지우거나 옮길 수 없다 (Windows).
+     */
+    async whenIdle() {
+        while (this.pending.size > 0) {
+            await Promise.allSettled(Array.from(this.pending));
+        }
+    }
+
+    createCheckpoint(workspaceRoot, description = 'Agent edit snapshot') {
+        const run = this._createCheckpoint(workspaceRoot, description);
+        this.pending.add(run);
+        const forget = () => { this.pending.delete(run); };
+        run.then(forget, forget);
+        return run;
     }
 
     execGit(workspaceRoot, args, timeout = 3000) {
@@ -107,7 +126,7 @@ class ShadowGitService {
         }
     }
 
-    async createCheckpoint(workspaceRoot, description = 'Agent edit snapshot') {
+    async _createCheckpoint(workspaceRoot, description = 'Agent edit snapshot') {
         const timestamp = new Date().toISOString();
         const id = 'chk_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
         const backupDir = path.join(this.getCheckpointsRoot(workspaceRoot), id);
