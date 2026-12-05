@@ -231,6 +231,19 @@ cd hyperagent-desktop && npm install && npm start -- [작업 폴더]
 
 작업 폴더를 주지 않으면 마지막에 연 폴더를, 그것도 없으면 폴더 선택 창을 띄웁니다. Electron 은 저장소 루트에 설치된 것을 씁니다 (`HYPERAGENT_ELECTRON` 으로 실행 파일을 지정할 수 있음).
 
+### 배포용 패키지
+
+```
+cd hyperagent-desktop && npm run dist            (-- --zip 을 붙이면 압축 파일도 만듦, -- --out <폴더> 로 위치 지정)
+```
+
+`hyperagent-desktop/dist/HyperAgent Studio-<platform>-<arch>/` 에 저장소와 Node 없이 실행되는 폴더(약 290MB)를 만듭니다. 안의 `HyperAgent Studio.exe [작업 폴더]` 를 실행하면 됩니다. 추가 도구를 내려받지 않고, 저장소에 설치된 Electron 실행 환경에 앱 · Monaco · 확장(`resources/app/extension`)을 넣는 방식입니다.
+
+- 실행 파일의 아이콘과 버전 정보는 Electron 기본값 그대로이고, 코드 서명과 설치 프로그램은 없습니다. macOS(.app)는 지원하지 않습니다.
+- 패키지의 앱 데이터는 사용자 홈의 `.hyperagent/desktop` 에 저장됩니다.
+- 진행 다이어그램(Archify)은 패키지에 넣지 않으며, 처음 쓸 때 4.2절의 방식대로 내려받습니다(Git 과 네트워크 필요).
+- 패키지 점검: `HYPERAGENT_DESKTOP_EXE` 에 실행 파일 경로를 주고 `npm run test:app` 을 돌리면 같은 시험을 패키지에 대해 실행합니다.
+
 ### 구조 — 확장 코드를 그대로 쓴다
 
 엔진과 화면은 `hyperagent-data/extensions/hyperagent-core` 의 코드를 고치지 않고 그대로 구동합니다. 그래서 VS Code 확장도 계속 동작하고, 기능을 한 번만 구현하면 양쪽에 반영됩니다.
@@ -242,6 +255,7 @@ cd hyperagent-desktop && npm install && npm start -- [작업 폴더]
 | `preload-webview.cjs` | 스튜디오 · 패널 화면에 `acquireVsCodeApi()` 를 제공 (웹뷰 HTML 을 고치지 않고 사용) |
 | `workbench.html`, `preload-shell.cjs` | 작업대: 파일 탐색기, 탭, Monaco 편집기, 상태 표시줄, 알림, 입력 · 선택 창, 출력 창 |
 | `workspace-files.cjs` | 파일 나열 · 글롭 · 내용 검색 (빠른 열기, 파일에서 찾기, `workspace.findFiles`) |
+| `build.cjs` | 배포용 패키지 만들기 (`npm run dist`) |
 | `launch.cjs` | 실행기 (`ELECTRON_RUN_AS_NODE` 를 지우고 Electron 을 앱으로 띄운다) |
 | `test-desktop.cjs` | 점검. `npm test` = 대역 + 실제 확장 구동(일반 Node), `npm run test:app` = 실제 앱을 띄워 화면까지. 가짜 LLM 서버(OpenAI 호환)로 에이전트 실행 전체(요청 → 도구가 파일 수정 → 편집기 · 변경 목록 · 실행 기록 반영)도 확인한다 |
 
@@ -253,6 +267,8 @@ cd hyperagent-desktop && npm install && npm start -- [작업 폴더]
 | 파일에서 찾기 | `Ctrl+Shift+F` 또는 탐색기 위 검색 칸 — 결과를 누르면 그 줄로 이동 |
 | 변경 비교 | `Ctrl+Alt+C` 또는 탭 줄의 "⇄ 변경 비교" — 이번 세션에서 에이전트 등이 바꾸기 전 내용과 현재를 나란히 봅니다. 세션 중 바뀐 적이 없으면 Git HEAD 와 비교합니다. 바깥에서 바뀐 탭에는 Δ 표시가 붙습니다 |
 | 변경된 파일 | 탐색기 아래 목록 — Git 상태(M 수정 · U 새 파일 · A 추가 · D 삭제)와, 열어 둔 파일 중 이번 세션에서 바깥(에이전트)이 바꾼 것을 함께 보여줍니다. 누르면 변경 비교가 열리고, ↩ 로 파일 하나를 되돌립니다(세션에서 바뀌기 전으로 / Git HEAD 로 / 새 파일은 휴지통으로). Git 저장소가 아니면 열어 둔 파일의 변경만 나옵니다 |
+| 실시간 갱신 · 따라가기 | 작업 폴더를 감시해 탐색기와 변경 목록을 바로 갱신합니다. 에이전트 실행 중에는 상태 표시줄에 "● 에이전트 실행 중"이 뜨고, 에이전트가 바꾼 파일을 편집기가 자동으로 엽니다(상태 표시줄 "따라가기: 켬/끔"). 한 번에 4개 이상 바뀌면(빌드 · 생성기) 따라가지 않습니다. 실행이 끝나면 바뀐 파일 수를 알려줍니다 |
+| 최근 폴더 | 파일 → 최근 폴더 에서 이전 작업 폴더로 전환 |
 | 탐색기 파일 작업 | 오른쪽 클릭 — 새 파일, 새 폴더, 이름 바꾸기, 삭제(휴지통), 파일 탐색기에서 보기, 경로 복사 |
 | 세션 복원 | 작업 폴더별로 열어 둔 탭과 펼친 폴더를 기억해 다음 실행 때 되살립니다 |
 | 미저장 보호 | 저장하지 않은 파일이 있으면 창을 닫을 때 묻습니다(모두 저장 후 닫기 / 저장하지 않고 닫기 / 취소). 모두 저장은 `Ctrl+K S` |
