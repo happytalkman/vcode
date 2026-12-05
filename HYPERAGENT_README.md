@@ -263,7 +263,7 @@ cd hyperagent-desktop && npm run dist:installer      (-- --fast 를 붙이면 �
 | 언어 | 한국어 · 영어 (Windows 표시 언어를 따름) |
 | 등록 정보 | 설정 → 앱 에 게시자 · 버전 · 지원 주소와 함께 등록. 설치 파일과 실행 파일에 제품 이름 · 버전 · 저작권 정보가 들어 있습니다 |
 | 제거 | 설정 → 앱 또는 시작 메뉴의 제거. 설정 · 로그(`~/.hyperagent/desktop`)를 지울지 묻습니다(기본은 남김, 자동 제거에서는 남김). 작업 폴더의 `.hyperagent` 는 건드리지 않습니다 |
-| 업데이트 | 새 버전 설치 파일을 실행하면 같은 위치에 덮어씁니다. 자동 업데이트는 없습니다 (도움말 → 릴리스 · 업데이트 확인) |
+| 업데이트 | 새 버전 설치 파일을 실행하면 같은 위치에 덮어씁니다. 자동 업데이트는 없습니다 (도움말 → 업데이트 확인 이 새 버전이 있는지 알려 줍니다) |
 | 자동 설치 | `Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER [/DIR="경로"] [/TASKS="desktopicon,foldermenu"]` |
 
 코드 서명은 하지 않습니다. 그래서 인터넷에서 내려받은 설치 파일은 Windows SmartScreen 이 "알 수 없는 게시자" 경고를 띄울 수 있습니다.
@@ -276,9 +276,16 @@ cd hyperagent-desktop && npm run dist:installer      (-- --fast 를 붙이면 �
 | --- | --- |
 | 사용 설명서 (F1) | `help/manual.ko.md` 를 편집기 영역의 탭으로 엽니다. 설치본의 시작 메뉴 "사용 설명서"는 같은 내용을 한 장짜리 HTML(`Manual.html`)로 만든 것입니다 |
 | 오픈 소스 라이선스 | 사용권 전문(Apache 2.0)과 포함된 오픈 소스 고지를 읽기 전용 문서로 엽니다 |
-| 릴리스 · 업데이트 확인 / 문제 신고 | GitHub 의 릴리스 · 이슈 쪽을 브라우저로 엽니다 |
-| 로그 파일 열기 / 앱 데이터 폴더 열기 | `~/.hyperagent/desktop/desktop.log` 와 그 폴더 |
+| 업데이트 확인 | GitHub 의 릴리스 목록을 읽어 새 버전이 있는지 알려 줍니다. 메뉴를 고를 때만 접속하며 보내는 정보는 없습니다. 저장소가 비공개인 동안에는 목록을 읽지 못해 "확인하지 못했습니다"로 나옵니다 |
+| 릴리스 쪽 열기 / 문제 신고 | GitHub 의 릴리스 · 이슈 쪽을 브라우저로 엽니다 |
+| 로그 파일 열기 / 앱 데이터 폴더 열기 | `~/.hyperagent/desktop/desktop.log` 와 그 폴더. 직전 실행의 로그는 `desktop.log.1` 로 남습니다 |
 | HyperAgent Studio 정보 | 로고 · 버전 · 엔진 / Electron / Chromium / Node 버전 · 저작권. "버전 정보 복사"로 문제 신고에 붙일 수 있습니다 |
+
+### 실행 중일 때 다시 실행 · 창 상태
+
+- 앱은 한 번에 하나만 실행됩니다. 이미 켜져 있을 때 다시 실행하면(바로 가기, 폴더 우클릭 메뉴) 켜져 있는 창이 앞으로 나오고, 다른 폴더를 넘겼으면 그 폴더로 바꿀지 묻습니다.
+- 폴더를 바꿀 때(폴더 열기 · 최근 폴더 · 위의 경우) 저장하지 않은 편집이 있으면 저장할지 먼저 묻습니다.
+- 창의 크기 · 위치 · 최대화 여부를 기억합니다. 저장한 자리가 지금 연결된 화면 밖이면 기본 크기로 뜹니다.
 
 ### 릴리스 올리기
 
@@ -304,6 +311,7 @@ gh release create hyperagent-studio-v<버전> "dist/HyperAgent-Studio-Setup-<버
 | `run-checkpoint.cjs` | 확장이 남긴 에이전트 실행 체크포인트(`.hyperagent/checkpoints`)를 읽어 "이번 실행 전" 내용과 바뀐 파일을 구한다 (읽기 전용, 형식을 바꾸지 않음) |
 | `app-icon.cjs` | 창 · 작업 표시줄 아이콘(PNG), 실행 파일 아이콘(.ico), 설치 마법사 그림(BMP)을 코드로 그린다 |
 | `markdown.js` · `manual-html.cjs` | Markdown 변환기(미리보기 · 도움말 탭 공용)와, 사용 설명서를 한 장짜리 HTML 로 만드는 빌드 도구 |
+| `update-check.cjs` | 업데이트 확인의 버전 비교 · 릴리스 고르기 (네트워크 호출은 `main.cjs`) |
 | `help/` · `legal/` | 사용 설명서(`manual.ko.md`), 포함된 오픈 소스 고지, 설치 마법사의 사용권 · 안내 글 |
 | `build.cjs` | 배포용 패키지 만들기 (`npm run dist`) |
 | `build-installer.cjs` | Windows 설치 프로그램 만들기 (`npm run dist:installer`, Inno Setup 스크립트 생성 · 컴파일) |
