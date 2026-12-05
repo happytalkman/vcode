@@ -1,13 +1,16 @@
 /**
- * HyperAgent Studio 배포용 패키지 만들기.  node build.cjs [--out <폴더>] [--zip]
+ * HyperAgent Studio 배포용 패키지 만들기.  node build.cjs [--out <폴더>] [--zip] [--installer] [--fast]
  *
  * 저장소 · Node 없이 실행되는 폴더를 만든다 (추가 도구를 내려받지 않는다):
  *   <out>/HyperAgent Studio-<platform>-<arch>/
- *     HyperAgent Studio(.exe)          ← 저장소에 설치된 Electron 실행 파일을 복사해 이름만 바꾼 것
+ *     HyperAgent Studio(.exe)          ← 저장소에 설치된 Electron 실행 파일을 복사한 것
  *     resources/app/                   ← 앱 (main.cjs 등) + Monaco(min) + extension(hyperagent-core)
  *
- * 한계: 실행 파일의 아이콘 · 버전 정보는 Electron 기본값 그대로다 (바꾸려면 rcedit 같은 도구가 필요).
- *       코드 서명 · 설치 프로그램은 만들지 않는다. macOS(.app) 는 지원하지 않는다.
+ *   --installer   Windows 설치 프로그램도 만든다: <out>/HyperAgent-Studio-Setup-<버전>-x64.exe (build-installer.cjs)
+ *   --fast        설치 프로그램을 빠르게 압축한다 (파일이 조금 커진다)
+ *
+ * Windows 에서는 저장소의 rcedit 로 실행 파일의 아이콘 · 버전 정보를 앱 것으로 바꾼다 (없으면 Electron 기본값 그대로).
+ * 한계: 코드 서명은 하지 않는다. macOS(.app) 는 지원하지 않는다.
  */
 const fs = require('fs');
 const path = require('path');
@@ -18,7 +21,7 @@ const argOf = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i +
 const APP_DIR = __dirname;
 const EXTENSION_DIR = process.env.HYPERAGENT_EXTENSION_DIR || path.join(APP_DIR, '..', 'hyperagent-data', 'extensions', 'hyperagent-core');
 const PRODUCT = 'HyperAgent Studio';
-const APP_FILES = ['main.cjs', 'vscode-shim.cjs', 'workspace-files.cjs', 'preload-shell.cjs', 'preload-webview.cjs', 'workbench.html', 'package.json'];
+const APP_FILES = ['main.cjs', 'vscode-shim.cjs', 'workspace-files.cjs', 'run-checkpoint.cjs', 'app-icon.cjs', 'preload-shell.cjs', 'preload-webview.cjs', 'workbench.html', 'package.json'];
 
 function fail(message) { console.error(message); process.exit(1); }
 
@@ -44,6 +47,19 @@ fs.cpSync(electronDist, target, { recursive: true });
 const exeName = process.platform === 'win32' ? `${PRODUCT}.exe` : 'hyperagent-studio';
 fs.renameSync(path.join(target, path.basename(electronExe)), path.join(target, exeName));
 fs.rmSync(path.join(target, 'resources', 'default_app.asar'), { force: true });
+
+// 1-1) Windows: 실행 파일의 아이콘 · 버전 정보를 앱 것으로 바꾼다 (저장소에 rcedit 가 있을 때)
+const appVersionEarly = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'package.json'), 'utf8')).version;
+if (process.platform === 'win32') {
+    let rcedit = '';
+    for (const base of [APP_DIR, path.join(APP_DIR, '..')]) { try { rcedit = path.join(path.dirname(require.resolve('rcedit/package.json', { paths: [base] })), 'bin', 'rcedit.exe'); if (fs.existsSync(rcedit)) break; rcedit = ''; } catch (e) { rcedit = ''; } }
+    if (rcedit) {
+        const iconFile = path.join(target, 'resources', 'hyperagent-studio.ico');
+        fs.writeFileSync(iconFile, require('./app-icon.cjs').makeIconIco());
+        const res = cp.spawnSync(rcedit, [path.join(target, exeName), '--set-icon', iconFile, '--set-version-string', 'ProductName', PRODUCT, '--set-version-string', 'FileDescription', PRODUCT, '--set-version-string', 'CompanyName', 'HyperAgent', '--set-version-string', 'OriginalFilename', exeName, '--set-file-version', appVersionEarly, '--set-product-version', appVersionEarly], { stdio: 'inherit' });
+        console.log(res.status === 0 ? '실행 파일 아이콘 · 버전 정보 적용' : `rcedit 실패 (종료 코드 ${res.status}) — Electron 기본 아이콘 그대로 둡니다.`);
+    } else console.log('rcedit 가 없어 실행 파일 아이콘은 Electron 기본값 그대로입니다.');
+}
 
 // 2) 앱
 const appOut = path.join(target, 'resources', 'app');
@@ -83,4 +99,12 @@ if (args.includes('--zip')) {
     const res = cp.spawnSync('tar', ['-a', '-c', '-f', zip, '-C', outRoot, path.basename(target)], { stdio: 'inherit' });
     if (res.status === 0 && fs.existsSync(zip)) console.log(`압축 파일: ${zip} (${Math.round(fs.statSync(zip).size / 1024 / 1024)}MB)`);
     else console.error('zip 을 만들지 못했습니다 (tar 를 쓸 수 없음). 폴더를 직접 압축하세요.');
+}
+
+if (args.includes('--installer')) {
+    try {
+        const t0 = Date.now();
+        const installer = require('./build-installer.cjs').buildInstaller({ appDir: APP_DIR, packageDir: target, outRoot, product: PRODUCT, version: appVersion, exeName, fast: args.includes('--fast') });
+        console.log(`설치 프로그램: ${installer} (${Math.round(fs.statSync(installer).size / 1024 / 1024)}MB, ${((Date.now() - t0) / 1000).toFixed(0)}초)`);
+    } catch (err) { fail(`설치 프로그램을 만들지 못했습니다: ${err.message}`); }
 }

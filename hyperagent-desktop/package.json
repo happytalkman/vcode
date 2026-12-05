@@ -9,7 +9,8 @@
     "start": "node launch.cjs",
     "test": "node test-desktop.cjs",
     "test:app": "node test-desktop.cjs --app",
-    "dist": "node build.cjs"
+    "dist": "node build.cjs",
+    "dist:installer": "node build.cjs --installer"
   },
   "dependencies": {
     "monaco-editor": "0.52.2"

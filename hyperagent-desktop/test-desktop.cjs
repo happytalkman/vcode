@@ -159,6 +159,51 @@ async function shimTests() {
     check('인라인 완성: 제공자가 없으면 빈 목록', (await shim.provideInlineCompletions({ fsPath: file, text: 'x', languageId: 'javascript', line: 0, character: 1 }, { isCancellationRequested: false })).length === 0);
     diagMap.clear();
 
+    // 에이전트 실행 체크포인트 읽기 · 아이콘
+    {
+        const rc = require('./run-checkpoint.cjs');
+        const cpRoot = path.join(workspaceRoot, '.hyperagent', 'checkpoints');
+        check('체크포인트가 없으면 null', rc.latestCheckpoint(workspaceRoot) === null && rc.runBase(workspaceRoot, file) === null && rc.runChanges(workspaceRoot).changes.length === 0);
+        const mk = (id, timestamp, files, backups) => {
+            const dir = path.join(cpRoot, id);
+            fs.mkdirSync(path.join(dir, 'files', 'src'), { recursive: true });
+            for (const [rel, text] of Object.entries(backups)) fs.writeFileSync(path.join(dir, 'files', rel), text);
+            fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ id, timestamp, description: id, files }));
+            return { id, timestamp, description: id, backupDir: 'Z:\\moved\\elsewhere\\' + id };
+        };
+        const older = mk('chk_1_old', '2026-01-01T00:00:00.000Z', { 'src/math.js': { existed: true } }, { 'src/math.js': 'OLD' });
+        const newer = mk('chk_2_new', '2026-02-01T00:00:00.000Z', { 'src/math.js': { existed: true }, 'src/fresh.js': { existed: false }, 'src/gone.js': { existed: true }, 'README.md': { existed: true }, '../outside.txt': { existed: true } }, { 'src/math.js': 'BEFORE RUN\n', 'src/gone.js': 'gone\n', 'README.md': '# demo\n' });
+        fs.writeFileSync(path.join(cpRoot, 'index.json'), JSON.stringify([older, newer]));
+        fs.writeFileSync(path.join(workspaceRoot, 'src', 'fresh.js'), 'new\n');
+        const latest = rc.latestCheckpoint(workspaceRoot);
+        check('가장 최근 체크포인트를 고른다 (index 의 절대 경로가 틀려도 id 로 찾는다)', latest && latest.id === 'chk_2_new' && latest.dir === path.join(cpRoot, 'chk_2_new'), latest && latest.id);
+        const base = rc.runBase(workspaceRoot, path.join(workspaceRoot, 'SRC', 'math.js'));
+        check('runBase: 실행 전 내용 (경로 대소문자 무시)', base && base.text === 'BEFORE RUN\n' && base.checkpoint.id === 'chk_2_new', base);
+        check('runBase: 이번 실행에서 생긴 파일은 isNew', rc.runBase(workspaceRoot, path.join(workspaceRoot, 'src', 'fresh.js')).isNew === true && rc.runBase(workspaceRoot, path.join(workspaceRoot, 'src', 'unrelated.js')) === null);
+        const rcChanges = rc.runChanges(workspaceRoot).changes.map(c => c.status + ' ' + c.rel).sort();
+        check('runChanges: 수정 · 새 파일 · 삭제를 가려내고, 그대로인 파일과 폴더 밖 경로는 뺀다', rcChanges.join(',') === 'D src/gone.js,M src/math.js,U src/fresh.js', rcChanges);
+        check('runRevert: 새 파일은 지우지 않고 isNew 만 알린다', rc.runRevert(workspaceRoot, path.join(workspaceRoot, 'src', 'fresh.js')).isNew === true && fs.existsSync(path.join(workspaceRoot, 'src', 'fresh.js')));
+        const kept = fs.readFileSync(file, 'utf8');
+        check('runRevert: 실행 전 내용으로 되돌린다', rc.runRevert(workspaceRoot, file).ok === true && fs.readFileSync(file, 'utf8') === 'BEFORE RUN\n' && rc.runRevert(workspaceRoot, path.join(workspaceRoot, 'src', 'gone.js')).ok === true && fs.readFileSync(path.join(workspaceRoot, 'src', 'gone.js'), 'utf8') === 'gone\n');
+        fs.writeFileSync(file, kept);
+        fs.rmSync(path.join(workspaceRoot, '.hyperagent'), { recursive: true, force: true });
+        fs.rmSync(path.join(workspaceRoot, 'src', 'fresh.js'), { force: true });
+        fs.rmSync(path.join(workspaceRoot, 'src', 'gone.js'), { force: true });
+        const png = require('./app-icon.cjs').makeIconPng(64);
+        check('앱 아이콘: 올바른 PNG (서명 · 크기 · 압축 풀림)', png.subarray(0, 8).toString('hex') === '89504e470d0a1a0a' && png.readUInt32BE(16) === 64 && png.readUInt32BE(20) === 64 && require('zlib').inflateSync(png.subarray(png.indexOf('IDAT') + 4, png.indexOf('IEND') - 8)).length === (64 * 4 + 1) * 64);
+    }
+    // Windows 아이콘(.ico) · 설치 스크립트
+    {
+        const ico = require('./app-icon.cjs').makeIconIco();
+        const count = ico.readUInt16LE(4);
+        const entries = Array.from({ length: count }, (_, i) => ({ w: ico[6 + i * 16] || 256, size: ico.readUInt32LE(6 + i * 16 + 8), offset: ico.readUInt32LE(6 + i * 16 + 12) }));
+        const last = entries[entries.length - 1];
+        check('아이콘(.ico): 16 · 32 · 48 · 256 이 들어 있고 크기 · 위치가 맞는다', ico.readUInt16LE(2) === 1 && entries.map(e => e.w).join(',') === '16,32,48,256' && last.offset + last.size === ico.length && ico.subarray(last.offset, last.offset + 4).toString('hex') === '89504e47' && ico.readUInt32LE(entries[0].offset) === 40, entries);
+        const inst = require('./build-installer.cjs');
+        const iss = inst.issScript({ product: 'HyperAgent Studio', version: '1.2.3', exeName: 'HyperAgent Studio.exe', sourceDir: 'C:\\pkg dir', outDir: 'C:\\out', baseName: 'Setup', iconFile: 'C:\\out\\i.ico', compression: 'lzma2/normal' });
+        check('설치 스크립트: 현재 사용자 설치 · 한국어 · 제거 등록 · 폴더 메뉴가 들어 있다', iss.includes(`AppId=${inst.APP_ID}`) && iss.includes('PrivilegesRequired=lowest') && iss.includes('Languages\\Korean.isl') && iss.includes('Source: "C:\\pkg dir\\*"') && iss.includes('VersionInfoVersion=1.2.3.0') && iss.includes('""{app}\\HyperAgent Studio.exe"" ""%V""') && iss.includes('uninsdeletekey') && iss.includes('skipifsilent'));
+    }
+
     // 실제 확장을 대역 위에서 구동
     console.log('\n[2] 실제 확장(hyperagent-core)을 대역 위에서 구동');
     const before = logs.length;
@@ -347,6 +392,27 @@ async function appTests() {
         const run = runFile ? JSON.parse(fs.readFileSync(path.join(runsDir, runFile), 'utf8')) : null;
         check('에이전트: 실행 기록이 남는다 (도구 호출 포함)', run && JSON.stringify(run).includes('edit_file'), runFile);
 
+        // 이번 에이전트 실행 전(체크포인트) 기준: Git 과 무관하게 비교 · 되돌리기
+        const runInfo = await evaluate('workbench.html', `(async () => { await window.__workbench.refreshChanges(); const base = await window.desktop.runBase(${JSON.stringify(calc)}); return { base: base && base.text, changes: window.__workbench.changes.filter(c => c.run).map(c => c.runStatus + ' ' + c.rel) }; })()`);
+        check('체크포인트: 에이전트가 고치기 전 내용을 읽는다', typeof runInfo.base === 'string' && runInfo.base.includes('return n;') && !runInfo.base.includes('n * 2'), runInfo);
+        check('체크포인트: 가장 최근 실행이 바꾼 파일로 표시된다', runInfo.changes.some(c => c.endsWith('src/calc.js')), runInfo.changes);
+        const runReverted = await evaluate('workbench.html', `(async () => { const w = window.__workbench; const c = w.changes.find(x => x.rel === 'src/calc.js'); const p = w.revertChange(c); await new Promise(r => setTimeout(r, 400)); const labels = [...document.querySelectorAll('#pickList .pick')].map(e => e.textContent); const at = labels.findIndex(l => l.includes('에이전트 실행 전')); const input = document.getElementById('dlgInput'); for (let k = 0; k < at; k++) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' })); input.dispatchEvent(new KeyboardEvent('keydown', { key: at < 0 ? 'Escape' : 'Enter' })); const ok = await p; return { ok, labels }; })()`);
+        check('체크포인트: 파일을 이번 에이전트 실행 전으로 되돌린다', runReverted.ok && fs.readFileSync(calc, 'utf8').includes('return n;') && !fs.readFileSync(calc, 'utf8').includes('n * 2'), runReverted);
+
+        // 셸 세션: cd 가 다음 명령까지 유지된다
+        await evaluate('workbench.html', `(() => { window.desktop.shell('cd src'); window.desktop.shell('node -e "console.log(require(\\'path\\').basename(process.cwd()) + \\'@shell-ok\\')"'); })()`);
+        check('셸: 작업 폴더 이동이 다음 명령까지 유지된다', await waitFor(() => evaluate('workbench.html', "document.getElementById('outputBody').textContent.includes('src@shell-ok')"), 30000, 500), await evaluate('workbench.html', "document.getElementById('outputBody').textContent.slice(-400)"));
+
+        // 이미지 · Markdown 미리보기
+        fs.writeFileSync(path.join(workspaceRoot, 'pic.png'), require('./app-icon.cjs').makeIconPng(32));
+        await evaluate('workbench.html', `window.__workbench.openFile(${JSON.stringify(path.join(workspaceRoot, 'pic.png'))}, {})`);
+        const image = await waitFor(() => evaluate('workbench.html', "(() => { const img = document.querySelector('#viewer img'); return img && img.naturalWidth ? { w: img.naturalWidth, tab: document.querySelector('#tabs .tab.active .nm').textContent, shown: document.getElementById('viewer').style.display } : null; })()"), 15000, 500);
+        check('이미지 파일이 미리보기 탭으로 열린다', image && image.w === 32 && image.tab.includes('pic.png') && image.shown === 'block', image);
+        fs.writeFileSync(path.join(workspaceRoot, 'doc.md'), '# 제목\n\n본문 **굵게** `code`\n\n- 하나\n- 둘\n\n| A | B |\n| - | - |\n| 1 | 2 |\n');
+        const md = await evaluate('workbench.html', `(async () => { const w = window.__workbench; await w.openFile(${JSON.stringify(path.join(workspaceRoot, 'doc.md'))}, {}); const button = document.getElementById('btnPreview').style.display; const ok = w.openPreview(); await new Promise(r => setTimeout(r, 500)); const v = document.getElementById('viewer'); return { button, ok, h1: (v.querySelector('h1') || {}).textContent, strong: (v.querySelector('strong') || {}).textContent, li: v.querySelectorAll('li').length, td: v.querySelectorAll('td').length }; })()`);
+        check('Markdown 미리보기: 제목 · 강조 · 목록 · 표', md.button === '' && md.ok && md.h1 === '제목' && md.strong === '굵게' && md.li === 2 && md.td === 2, md);
+        const unsafe = await evaluate('workbench.html', "window.__workbench.renderMarkdown('<script>alert(1)</script> <img src=x onerror=alert(1)> [a](javascript:alert(1)) [b](https://example.com/x)')");
+        check('Markdown 미리보기: HTML 은 글자로만 보이고 http(s) 가 아닌 링크는 걸지 않는다', !/<script|<img/i.test(unsafe) && !/href="javascript/i.test(unsafe) && unsafe.includes('<a href="https://example.com/x"'), unsafe);
         const studio = await waitFor(() => evaluate('studio.html', "({ api: typeof acquireVsCodeApi, prompt: Boolean(document.getElementById('promptInput')), mini: Boolean(document.getElementById('engineMiniBar')), text: document.body.innerText.length })"), 30000, 500);
         check('스튜디오: 기존 사이드바 화면이 그대로 뜬다', studio && studio.api === 'function' && studio.prompt && studio.mini && studio.text > 1000, studio);
         const statusText = await waitFor(async () => { const t = await evaluate('workbench.html', "document.getElementById('stItems').innerText"); return t && t.includes('HyperAgent') ? t : null; }, 15000, 500);
