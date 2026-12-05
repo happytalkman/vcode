@@ -39,7 +39,9 @@ class ShadowGitService {
 
     execGit(workspaceRoot, args, timeout = 3000) {
         return new Promise((resolve) => {
-            cp.execFile('git', args, { cwd: workspaceRoot, encoding: 'utf8', timeout }, (err, stdout, stderr) => {
+            // --no-optional-locks: 읽기 전용 명령(status 등)이 index.lock 을 잡지 않게 한다.
+            // 큰 저장소에서 status 가 시간 제한에 걸려 강제 종료되면 잠금 파일이 남아 사용자의 git 작업이 막힌다.
+            cp.execFile('git', ['--no-optional-locks', ...args], { cwd: workspaceRoot, encoding: 'utf8', timeout, windowsHide: true }, (err, stdout, stderr) => {
                 if (err) {
                     return resolve({ success: false, error: stderr || err.message, stdout: stdout || '' });
                 }

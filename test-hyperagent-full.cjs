@@ -1606,6 +1606,13 @@ async function runTests() {
     const tWait = Date.now();
     const wRes = await waited.read(w.id, { waitMs: 10000 });
     assert.ok(wRes.status === 'exited' && wRes.exitCode === 3 && wRes.output.includes('late') && Date.now() - tWait < 8000, `Waiting read must return as soon as the command exits: ${JSON.stringify(wRes)}`);
+    // 이벤트 루프가 동기 작업으로 막혔다 풀린 직후에 읽어도, 그동안 나온 출력을 놓치지 않아야 한다
+    const blocked = waited.start('node -e "console.log(1);setInterval(()=>console.log(2),200)"', { cwd: workspaceRoot });
+    await waited.read(blocked.id, { waitMs: 1500 });
+    await new Promise(r => { setTimeout(r, 100); const t0 = Date.now(); setImmediate(() => { while (Date.now() - t0 < 900) { /* 동기 작업 흉내 */ } }); });
+    const afterBlock = await waited.read(blocked.id, {});
+    waited.stop(blocked.id);
+    assert.ok(afterBlock.output.includes('2'), `Output produced while the event loop was blocked must be returned: ${JSON.stringify(afterBlock)}`);
     // 여러 바이트 문자가 출력 청크 경계에서 잘려도 깨지지 않아야 한다
     const split = waited.start('node -e "const b=Buffer.from([0xED,0x95,0x9C,0xEA,0xB8,0x80]);process.stdout.write(b.subarray(0,2));setTimeout(()=>process.stdout.write(b.subarray(2)),300)"', { cwd: workspaceRoot });
     const splitRes = await waited.read(split.id, { waitMs: 10000 });

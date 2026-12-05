@@ -147,7 +147,13 @@ class BackgroundShell {
         if (!job) return Promise.resolve({ ok: false, error: `no background command with id "${id}". Known ids: ${this.list().map(j => j.id).join(', ') || '(none)'}.` });
         const waitMs = Math.max(0, Number(options.waitMs) || 0);
         const maxChars = options.maxChars || 0;
-        if (waitMs === 0 || job.status !== 'running') return Promise.resolve(this._snapshot(job, maxChars));
+        if (waitMs === 0 || job.status !== 'running') {
+            // 이미 도착했지만 아직 처리되지 않은 출력을 먼저 받는다.
+            // 이벤트 루프가 동기 작업으로 막혀 있다가 풀린 직후에는 파이프 데이터보다 호출자가 먼저 실행될 수 있다.
+            return new Promise((resolve) => {
+                setImmediate(() => setImmediate(() => resolve(this._snapshot(job, maxChars))));
+            });
+        }
         return new Promise((resolve) => {
             let done = false;
             const signal = options.signal;
