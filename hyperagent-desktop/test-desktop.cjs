@@ -233,6 +233,9 @@ async function shimTests() {
         const latest = up.pickLatest([rel('hyperagent-studio-v1.2.0'), rel('hyperagent-studio-v1.10.0'), rel('hyperagent-studio-v2.0.0', { prerelease: true }), rel('hyperagent-studio-v3.0.0', { draft: true }), rel('v9.9.9'), rel('other-v5.0.0'), null]);
         check('업데이트 확인: 버전 비교는 숫자로 하고, 초안 · 시험판 · 다른 태그는 건너뛴다', up.compareVersions('1.10.0', '1.9.9') > 0 && up.compareVersions('1.0.0', '1.0.0') === 0 && up.compareVersions('0.9.0', '1.0.0') < 0 && latest && latest.version === '1.10.0' && latest.url.endsWith('hyperagent-studio-v1.10.0') && latest.installer === 'HyperAgent-Studio-Setup-x.exe' && up.pickLatest([]) === null && up.pickLatest('x') === null, latest);
         check('업데이트 확인: 주소 변환과 결과 판정 (새 버전 · 최신 · 확인 못함)', up.releasesApiUrl('https://github.com/owner/repo/releases') === 'https://api.github.com/repos/owner/repo/releases?per_page=30' && up.releasesApiUrl('https://evil.example/owner/repo/releases') === '' && up.evaluate('1.0.0', 200, [rel('hyperagent-studio-v1.0.1')]).status === 'newer' && up.evaluate('1.0.1', 200, [rel('hyperagent-studio-v1.0.1')]).status === 'current' && up.evaluate('1.0.0', 404, null).reason === 'not-found' && up.evaluate('1.0.0', 200, []).reason === 'no-release' && up.evaluate('1.0.0', 500, null).status === 'unknown');
+        const site = 'https://site.example/version.json';
+        const s1 = up.evaluateSite('1.0.1', 200, { version: '1.0.2', installer: 'Setup.exe' }, site), s2 = up.evaluateSite('1.0.2', 200, { version: '1.0.2', page: 'https://evil.example/x' }, site), s3 = up.evaluateSite('1.0.0', 200, { version: '1.2.0', page: '/get' }, site);
+        check('업데이트 확인: 배포 사이트의 version.json 으로 판정하고, 내려받기 주소는 같은 사이트 것만 쓴다', s1.status === 'newer' && s1.latest.url === 'https://site.example/#download' && s1.latest.installer === 'Setup.exe' && s2.status === 'current' && s2.latest.url === 'https://site.example/#download' && s3.latest.url === 'https://site.example/get' && up.evaluateSite('1.0.0', 200, { version: 'latest' }, site).reason === 'bad-response' && up.evaluateSite('1.0.0', 200, null, site).status === 'unknown' && up.evaluateSite('1.0.0', 503, null, site).status === 'unknown' && up.isAllowedUpdateUrl('https://a.example/v.json') && up.isAllowedUpdateUrl('http://127.0.0.1:9/v.json') && !up.isAllowedUpdateUrl('http://a.example/v.json') && !up.isAllowedUpdateUrl('file:///c:/v.json') && !up.isAllowedUpdateUrl(''), [s1, s2, s3]);
     }
 
     // 실제 확장을 대역 위에서 구동
@@ -292,6 +295,8 @@ async function appTests() {
     // 가짜 LLM (OpenAI 호환): 도구 결과가 아직 없으면 edit_file 을 부르고, 있으면 마무리 문장을 돌려준다
     const llmRequests = [];
     const llm = http.createServer((req, res) => {
+        // 업데이트 확인용 버전 정보도 같은 서버가 내준다
+        if (req.url === '/version.json') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ version: '99.0.0', installer: 'HyperAgent-Studio-Setup-99.0.0-x64.exe' })); return; }
         let body = '';
         req.on('data', d => { body += d; });
         req.on('end', () => {
@@ -316,7 +321,7 @@ async function appTests() {
     fs.writeFileSync(path.join(dataDir, 'desktop.log'), 'previous-session-marker\n');
     fs.writeFileSync(path.join(dataDir, 'state.json'), JSON.stringify({ window: { x: 60, y: 40, width: 1240, height: 760, maximized: false } }));
     const port = 9460 + Math.floor(Math.random() * 30);
-    const env = { ...process.env, HYPERAGENT_DESKTOP_DATA: dataDir, HYPERAGENT_DESKTOP_DEBUG_PORT: String(port) };
+    const env = { ...process.env, HYPERAGENT_DESKTOP_DATA: dataDir, HYPERAGENT_DESKTOP_DEBUG_PORT: String(port), HYPERAGENT_UPDATE_URL: `http://127.0.0.1:${llm.address().port}/version.json` };
     delete env.ELECTRON_RUN_AS_NODE;
     // HYPERAGENT_DESKTOP_EXE 를 주면 배포 패키지의 실행 파일을 점검한다
     const packagedExe = process.env.HYPERAGENT_DESKTOP_EXE || '';
@@ -476,6 +481,9 @@ async function appTests() {
         const appVersion = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version;
         check('정보 창: 이름 · 버전 · 구성 요소 · 저작권 · 로고 · 링크가 보인다', about && about.title.includes('HyperAgent Studio') && about.text.includes(appVersion) && about.text.includes('hyperagent-core') && about.text.includes('Electron') && about.text.includes('Copyright ©') && about.text.includes('Apache-2.0') && about.img === 176 && about.links.some(l => l.endsWith('/releases')), about);
         if (about) { await evaluate('about.html', 'window.close()').catch(() => {}); check('정보 창을 닫을 수 있다', await waitFor(async () => !(await targets()).some(t => t.url.includes('about.html')), 10000, 500)); }
+        // 업데이트 확인: 시험용 서버의 version.json (99.0.0) 을 읽어 새 버전으로 판정한다 (알림 창은 누르지 않는다)
+        await evaluate('workbench.html', "window.desktop.command('app.checkUpdates')");
+        check('업데이트 확인: 배포 사이트의 버전 정보를 읽어 새 버전을 알아챈다', await waitFor(() => /update check: newer 99\.0\.0/.test(readLog()), 30000, 500), readLog().split('\n').filter(l => l.includes('update check')));
         // 창 크기 · 위치 기억
         const winSize = await evaluate('workbench.html', '({ w: window.outerWidth, h: window.outerHeight, x: window.screenX, y: window.screenY })');
         check('창: 저장해 둔 크기 · 위치로 뜬다', winSize && Math.abs(winSize.w - 1240) <= 20 && Math.abs(winSize.h - 760) <= 60 && Math.abs(winSize.x - 60) <= 20 && Math.abs(winSize.y - 40) <= 20, winSize);
@@ -497,6 +505,8 @@ async function appTests() {
         try { if (process.platform === 'win32') cp.execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); else child.kill(); } catch (e) { /* 이미 끝남 */ }
         llm.close();
         await sleep(1500);
+        // HYPERAGENT_TEST_KEEP=1 이면 앱 데이터(로그)를 지우지 않고 위치를 알려준다 (실패 원인을 볼 때)
+        if (process.env.HYPERAGENT_TEST_KEEP) { console.log(`앱 데이터를 남겼습니다: ${dataDir}`); return; }
         for (const dir of [workspaceRoot, dataDir]) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* 잠긴 파일은 둔다 */ } }
     }
 }
