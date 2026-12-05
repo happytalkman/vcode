@@ -222,10 +222,13 @@ async function appTests() {
             let parsed = {};
             try { parsed = JSON.parse(body); } catch (e) { /* 무시 */ }
             llmRequests.push(parsed);
-            const hasToolResult = (parsed.messages || []).some(m => m.role === 'tool');
+            const toolResults = (parsed.messages || []).filter(m => m.role === 'tool').length;
+            const hasToolResult = toolResults >= 2;
+            const call = (id, name, args) => ({ role: 'assistant', content: '', tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
             const message = hasToolResult
                 ? { role: 'assistant', content: 'double 함수가 두 배를 돌려주도록 고쳤습니다. [가짜 LLM 완료]' }
-                : { role: 'assistant', content: '', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'edit_file', arguments: JSON.stringify({ file_path: 'src/calc.js', search: 'return n;', replace: 'return n * 2;' }) } }] };
+                : toolResults === 0 ? call('call_1', 'edit_file', { file_path: 'src/calc.js', search: 'return n;', replace: 'return n * 2;' })
+                    : call('call_2', 'write_file', { file_path: 'src/generated.js', content: 'export const generated = true;\n' });
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ id: 'x', object: 'chat.completion', choices: [{ index: 0, message, finish_reason: hasToolResult ? 'stop' : 'tool_calls' }], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } }));
         });
@@ -236,13 +239,16 @@ async function appTests() {
     const port = 9460 + Math.floor(Math.random() * 30);
     const env = { ...process.env, HYPERAGENT_DESKTOP_DATA: dataDir, HYPERAGENT_DESKTOP_DEBUG_PORT: String(port) };
     delete env.ELECTRON_RUN_AS_NODE;
-    const child = cp.spawn(electron, [__dirname, workspaceRoot], { env, stdio: 'ignore' });
+    // HYPERAGENT_DESKTOP_EXE 를 주면 배포 패키지의 실행 파일을 점검한다
+    const packagedExe = process.env.HYPERAGENT_DESKTOP_EXE || '';
+    const child = packagedExe ? cp.spawn(packagedExe, [workspaceRoot], { env, stdio: 'ignore' }) : cp.spawn(electron, [__dirname, workspaceRoot], { env, stdio: 'ignore' });
     const logFile = path.join(dataDir, 'desktop.log');
     const readLog = () => { try { return fs.readFileSync(logFile, 'utf8'); } catch (e) { return ''; } };
     try {
         const started = await waitFor(() => /studio view resolved|start failed/.test(readLog()), 240000, 1000);
         check('앱이 뜨고 확장이 구동된다', started && readLog().includes('studio view resolved'), readLog().slice(-600));
         if (!readLog().includes('studio view resolved')) return;
+        if (packagedExe) check('배포 패키지: 패키지 안의 확장으로 구동된다', /extension: .*resources[\\/]app[\\/]extension/.test(readLog()), readLog().slice(0, 300));
 
         const targets = async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).filter(t => t.type === 'page');
         async function evaluate(urlPart, expression) {
@@ -296,6 +302,9 @@ async function appTests() {
         const inlineLabel = await evaluate('workbench.html', "(() => { const a = document.getElementById('stInline').textContent; window.__workbench.toggleInline(); const b = document.getElementById('stInline').textContent; window.__workbench.toggleInline(); return [a, b]; })()");
         check('작업대: AI 인라인 완성을 켜고 끌 수 있다', inlineLabel[0].includes('켬') && inlineLabel[1].includes('끔'), inlineLabel);
 
+        // 작업 폴더 감시: 바깥에서 만든 파일이 새로 고침 없이 탐색기에 나타난다
+        fs.writeFileSync(path.join(workspaceRoot, 'outside.txt'), 'made outside\n');
+        check('작업대: 바깥에서 생긴 파일이 탐색기에 바로 나타난다', await waitFor(() => evaluate('workbench.html', "[...document.querySelectorAll('#tree .node')].some(n => n.textContent.includes('outside.txt'))"), 3500, 250));
         // 변경된 파일 검토 · 되돌리기 (Git)
         const answer = "const answer = async (text) => { await new Promise(r => setTimeout(r, 400)); const i = document.getElementById('dlgInput'); if (text !== undefined) i.value = text; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); };";
         if (hasGit) {
@@ -330,6 +339,9 @@ async function appTests() {
         check('에이전트: 고친 내용이 편집기에 반영되고 변경 전 내용이 비교 기준으로 남는다', Boolean(inEditor));
         const agentChanges = await evaluate('workbench.html', "(async () => { await window.__workbench.refreshChanges(); return window.__workbench.changes.map(c => c.status + ' ' + c.rel + (c.session ? ' session' : '')); })()");
         check('에이전트: 고친 파일이 변경된 파일 목록에 나온다', agentChanges.some(c => c.startsWith('M src/calc.js') && c.endsWith('session')), agentChanges);
+        const followed = await waitFor(() => evaluate('workbench.html', "[...window.__workbench.tabs.values()].some(t => t.title === 'generated.js')"), 15000, 500);
+        check('에이전트: 실행 중에 새로 만든 파일을 편집기가 따라가서 연다', Boolean(followed) && fs.existsSync(path.join(workspaceRoot, 'src', 'generated.js')));
+        check('에이전트: 실행이 끝나면 실행 중 표시가 꺼진다', await waitFor(() => evaluate('workbench.html', "!window.__workbench.agentRunning && document.getElementById('stAgent').textContent === ''"), 20000, 500));
         const runsDir = path.join(workspaceRoot, '.hyperagent', 'runs');
         const runFile = await waitFor(() => fs.existsSync(runsDir) && fs.readdirSync(runsDir).find(f => f !== 'index.json'), 20000, 500);
         const run = runFile ? JSON.parse(fs.readFileSync(path.join(runsDir, runFile), 'utf8')) : null;

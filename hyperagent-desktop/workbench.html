@@ -121,7 +121,7 @@
             <div id="output"><div id="outputHead"><span id="outputName" style="flex:none">출력</span><input id="cmdInput" placeholder="작업 폴더에서 명령 실행 (Enter) — 예: npm test" spellcheck="false"><button class="icon" id="btnOutStop" title="실행 중인 명령 중지" style="display:none">■ 중지</button><button class="icon" id="btnOutClear" title="지우기">🗑</button><button class="icon" id="btnOutClose" title="닫기">✕</button></div><pre id="outputBody"></pre></div>
         </div>
     </div>
-    <div id="status"><span class="item" id="stFile"></span><span class="item" id="stPos"></span><span class="item cmd" id="stProblems" title="열린 파일의 문제 — 누르면 다음 문제로 이동"></span><span class="grow"></span><span class="item cmd" id="stInline" title="입력 중 AI 인라인 완성 (Tab 으로 수락)"></span><span id="stItems" style="display:flex;gap:12px"></span></div>
+    <div id="status"><span class="item" id="stFile"></span><span class="item" id="stPos"></span><span class="item cmd" id="stProblems" title="열린 파일의 문제 — 누르면 다음 문제로 이동"></span><span class="grow"></span><span class="item" id="stAgent" style="color:#6fd08c"></span><span class="item cmd" id="stFollow" title="에이전트 실행 중에 바뀐 파일을 편집기에서 자동으로 엽니다"></span><span class="item cmd" id="stInline" title="입력 중 AI 인라인 완성 (Tab 으로 수락)"></span><span id="stItems" style="display:flex;gap:12px"></span></div>
     <div id="toasts"></div>
     <div id="ctx"></div>
     <div id="overlay"><div id="dialog"><div class="prompt" id="dlgPrompt"></div><input id="dlgInput"><div id="pickList"></div></div></div>
@@ -703,6 +703,7 @@
         else if (p.id === 'diff') toggleDiff();
         else if (p.id === 'output') { if ($('output').classList.contains('show') && document.activeElement === $('cmdInput')) $('btnOutClose').click(); else showOutput(); }
         else if (p.id === 'toggleInline') toggleInline();
+        else if (p.id === 'toggleFollow') toggleFollow();
     });
     desktop.on('panel', (p) => {
         const key = 'panel:' + p.id, t = tabs.get(key);
@@ -710,6 +711,29 @@
         else if (p.action === 'reveal' && t) activate(key, { focus: false });
         else if (p.action === 'title' && t) { t.title = '📊 ' + p.title; renderTabs(); }
         else if (p.action === 'close' && t) { t.panel = 0; closeTab(key); }
+    });
+    // ── 작업 폴더 감시 · 에이전트 따라가기 ──
+    let agentRunning = false, agentEndedAt = 0, followOn = localStorage.getItem('hyperagent.follow') !== 'off';
+    const agentTouched = new Set();
+    function renderFollow() { $('stFollow').textContent = '따라가기: ' + (followOn ? '켬' : '끔'); }
+    function toggleFollow() { followOn = !followOn; localStorage.setItem('hyperagent.follow', followOn ? 'on' : 'off'); renderFollow(); }
+    $('stFollow').onclick = toggleFollow; renderFollow();
+    let treeTimer = null;
+    desktop.on('fs-changed', async (p) => {
+        clearTimeout(treeTimer); treeTimer = setTimeout(() => { treeDirty = false; refreshTree(); }, 500);
+        refreshChangesSoon();
+        // 변경 알림은 조금 늦게 오므로, 실행이 끝난 직후의 변경도 에이전트가 한 것으로 본다
+        if (!agentRunning && Date.now() - agentEndedAt > 2000) return;
+        for (const f of p.files) agentTouched.add(keyOf(f));
+        if (!followOn || !editor || p.files.length > 3) return;         // 한꺼번에 많이 바뀌면(빌드 · 생성기) 따라가지 않는다
+        for (const f of p.files) { if (!tabs.has(keyOf(f))) await openFile(f, { focus: false, silent: true }); else if (!isDirty(tabs.get(keyOf(f)))) activate(f, { focus: false }); }
+    });
+    desktop.on('agent', (p) => {
+        agentRunning = Boolean(p.running);
+        $('stAgent').textContent = agentRunning ? '● 에이전트 실행 중' : '';
+        if (agentRunning) { agentTouched.clear(); return; }
+        agentEndedAt = Date.now();
+        setTimeout(async () => { const n = agentTouched.size; await refreshChanges(); if (n) toast('info', `에이전트 실행이 끝났습니다. 파일 ${n}개가 바뀌었습니다 — 탐색기 아래 "변경된 파일"에서 검토하고 되돌릴 수 있습니다.`); }, 1500);
     });
     desktop.on('file-changed', async (p) => {
         treeDirty = true; refreshChangesSoon();
@@ -735,7 +759,7 @@
     }
     sessionReady = true;
     refreshChanges();
-    window.__workbench = { tabs, openFile, ready: Boolean(editor), refreshChanges, revertChange, reviewChange, createEntry, renameEntry, trashEntry, saveAll, get changes() { return [...changeMap.values()]; }, toggleDiff, diffShown, quickOpen, runSearch, toggleInline, get monaco() { return monaco; }, get editor() { return editor; } };   // 자동 점검용
+    window.__workbench = { tabs, openFile, ready: Boolean(editor), refreshChanges, revertChange, toggleFollow, get agentRunning() { return agentRunning; }, reviewChange, createEntry, renameEntry, trashEntry, saveAll, get changes() { return [...changeMap.values()]; }, toggleDiff, diffShown, quickOpen, runSearch, toggleInline, get monaco() { return monaco; }, get editor() { return editor; } };   // 자동 점검용
 })();
 </script>
 </body>

@@ -18,10 +18,11 @@ const os = require('os');
 const cp = require('child_process');
 const NodeEvents = require('events');
 const { createVscodeShim, installVscodeModule } = require('./vscode-shim.cjs');
-const { listFiles, searchFiles } = require('./workspace-files.cjs');
+const { listFiles, searchFiles, IGNORE_DIRS } = require('./workspace-files.cjs');
 
 const APP_DIR = __dirname;
-const EXTENSION_DIR = process.env.HYPERAGENT_EXTENSION_DIR || path.join(APP_DIR, '..', 'hyperagent-data', 'extensions', 'hyperagent-core');
+// 확장 위치: 배포 패키지에서는 앱 안의 extension 폴더, 저장소에서는 hyperagent-data 아래
+const EXTENSION_DIR = process.env.HYPERAGENT_EXTENSION_DIR || (fs.existsSync(path.join(APP_DIR, 'extension', 'extension.js')) ? path.join(APP_DIR, 'extension') : path.join(APP_DIR, '..', 'hyperagent-data', 'extensions', 'hyperagent-core'));
 const STUDIO_MIN = 320;
 const STUDIO_DEFAULT = 460;
 const MAX_EDITOR_FILE = 2 * 1024 * 1024;
@@ -243,6 +244,7 @@ function buildMenu(pkg) {
         {
             label: '파일', submenu: [
                 { label: '폴더 열기…', accelerator: 'Ctrl+K Ctrl+O', click: openFolder },
+                { label: '최근 폴더', submenu: (() => { const items = recentWorkspaces().filter(p => p.toLowerCase() !== workspaceRoot.toLowerCase() && fs.existsSync(p)).slice(0, 10).map(p => ({ label: p.replace(/&/g, '&&'), click: () => switchWorkspace(p) })); return items.length ? items : [{ label: '(없음)', enabled: false }]; })() },
                 { label: '파일 빠르게 열기…', accelerator: 'Ctrl+P', click: () => toShell('workbench:command', { id: 'quickOpen' }) },
                 { label: '파일에서 찾기…', accelerator: 'Ctrl+Shift+F', click: () => toShell('workbench:command', { id: 'search' }) },
                 { label: '저장', accelerator: 'Ctrl+S', click: () => toShell('workbench:command', { id: 'save' }) },
@@ -261,6 +263,7 @@ function buildMenu(pkg) {
                 { label: '변경 비교 (열린 파일)', accelerator: 'Ctrl+Alt+C', click: () => toShell('workbench:command', { id: 'diff' }) },
                 { label: '출력 창 · 명령 실행', accelerator: 'Ctrl+`', click: () => toShell('workbench:command', { id: 'output' }) },
                 { label: 'AI 인라인 완성 켜기/끄기', click: () => toShell('workbench:command', { id: 'toggleInline' }) },
+                { label: '에이전트 따라가기 켜기/끄기', click: () => toShell('workbench:command', { id: 'toggleFollow' }) },
                 { type: 'separator' },
                 { label: '다시 불러오기', accelerator: 'Ctrl+Shift+R', click: () => { app.relaunch(); app.exit(0); } },
                 { label: '개발자 도구 (작업대)', click: () => win.webContents.openDevTools({ mode: 'detach' }) },
@@ -274,10 +277,47 @@ function buildMenu(pkg) {
 async function openFolder() {
     const res = await dialog.showOpenDialog(win || undefined, { title: '작업 폴더 열기', properties: ['openDirectory'] });
     if (res.canceled || !res.filePaths[0]) return false;
-    state.set('lastWorkspace', res.filePaths[0]);
-    state.flush();
-    if (workspaceRoot) { app.relaunch({ args: [APP_DIR, res.filePaths[0]] }); app.exit(0); }
+    if (workspaceRoot) switchWorkspace(res.filePaths[0]);
     return res.filePaths[0];
+}
+
+/** 다른 작업 폴더로 바꾼다 (앱을 그 폴더로 다시 띄운다). */
+function switchWorkspace(folder) {
+    state.set('lastWorkspace', folder);
+    state.flush();
+    app.relaunch({ args: app.isPackaged ? [folder] : [APP_DIR, folder] });
+    app.exit(0);
+}
+const recentWorkspaces = () => (Array.isArray(state.get('recentWorkspaces')) ? state.get('recentWorkspaces') : []).filter(p => typeof p === 'string');
+
+/** 작업 폴더 전체를 감시해 탐색기 · 변경 목록을 바로 갱신하고, 에이전트가 건드린 파일을 따라갈 수 있게 한다. */
+const ownWrites = new Map();            // 앱이 직접 저장한 파일 → 시각 (바깥 변경으로 치지 않는다)
+function watchWorkspace() {
+    let pending = new Set();
+    let timer = null;
+    const flush = () => {
+        timer = null;
+        const all = [...pending]; pending = new Set();
+        const now = Date.now();
+        const files = [];
+        for (const abs of all.slice(0, 40)) {
+            if (now - (ownWrites.get(abs) || 0) < 2000) continue;
+            try { if (fs.statSync(abs).isFile()) files.push(abs); } catch (e) { /* 지워짐 */ }
+        }
+        for (const [p, at] of ownWrites) if (now - at > 5000) ownWrites.delete(p);
+        toShell('workbench:fs-changed', { files, count: all.length });
+    };
+    try {
+        const watcher = fs.watch(workspaceRoot, { recursive: true }, (event, filename) => {
+            if (!filename) return;
+            const rel = String(filename);
+            if (rel.split(/[\\/]/).some(part => IGNORE_DIRS.has(part))) return;
+            pending.add(path.join(workspaceRoot, rel));
+            if (!timer) timer = setTimeout(flush, 350);
+        });
+        watcher.on('error', (err) => log(`workspace watch error: ${err.message}`));
+        app.on('before-quit', () => { try { watcher.close(); } catch (e) { /* 무시 */ } });
+    } catch (err) { log(`workspace watch unavailable: ${err.message}`); }
 }
 
 function registerIpc() {
@@ -318,6 +358,7 @@ function registerIpc() {
         const abs = insideWorkspace(file);
         if (!abs) return { error: '작업 폴더 밖의 파일은 저장할 수 없습니다.' };
         try {
+            ownWrites.set(abs, Date.now());
             fs.writeFileSync(abs, String(text), 'utf8');
             hostEvents.emit('saved', abs);
             return { ok: true, mtimeMs: fs.statSync(abs).mtimeMs };
@@ -466,6 +507,7 @@ async function start() {
         workspaceRoot = picked;
     }
     state.set('lastWorkspace', workspaceRoot);
+    state.set('recentWorkspaces', [workspaceRoot, ...recentWorkspaces().filter(p => p.toLowerCase() !== workspaceRoot.toLowerCase())].slice(0, 12));
     process.chdir(workspaceRoot);
     log(`workspace: ${workspaceRoot}`);
     log(`extension: ${EXTENSION_DIR}`);
@@ -510,6 +552,19 @@ async function start() {
     const context = shim.createContext(EXTENSION_DIR);
     await extension.activate(context);
     log(`extension activated: ${shim.commands.size} commands`);
+    watchWorkspace();
+    // 에이전트 실행 상태를 작업대에 알린다 (실행 중 표시 · 따라가기 · 끝났을 때 요약)
+    try {
+        const { sharedEngineTrace } = require(path.join(EXTENSION_DIR, 'engineTrace.js'));
+        let wasRunning = false;
+        sharedEngineTrace.onChange(() => {
+            const run = sharedEngineTrace.run;
+            const running = Boolean(run && run.status === 'running');
+            if (running === wasRunning) return;
+            wasRunning = running;
+            toShell('workbench:agent', { running, status: run ? run.status : '' });
+        });
+    } catch (err) { log(`engine trace unavailable: ${err.message}`); }
 
     const provider = shim.webviewViewProviders.get('hyperagent.chatView');
     if (!provider) throw new Error('확장이 hyperagent.chatView 화면을 등록하지 않았습니다.');
