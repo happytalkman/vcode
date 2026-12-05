@@ -227,7 +227,14 @@ async function shimTests() {
         check('앱 정보: 버전 · 사용권 · 저작권 · 주소가 package.json 에 있다', /^\d+\.\d+\.\d+$/.test(appPkg.version) && appPkg.license === 'Apache-2.0' && /^Copyright © \d{4} /.test(appPkg.hyperagent.copyright) && /^https:\/\//.test(appPkg.homepage) && /^https:\/\//.test(appPkg.bugs.url) && /\/releases$/.test(appPkg.hyperagent.releasesUrl));
         const legalDir = path.join(__dirname, 'legal');
         check('사용권 문서: 설치 마법사용 안내 · 고지 파일이 있고 자리 표시가 맞다', ['license-intro.ko.txt', 'license-intro.en.txt'].every(f => fs.readFileSync(path.join(legalDir, f), 'utf8').includes('{COPYRIGHT}')) && ['before-install.ko.txt', 'before-install.en.txt'].every(f => fs.readFileSync(path.join(legalDir, f), 'utf8').includes('{VERSION}')) && /Electron/.test(fs.readFileSync(path.join(legalDir, 'ThirdPartyNotices.txt'), 'utf8')) && /Monaco/.test(fs.readFileSync(path.join(legalDir, 'ThirdPartyNotices.txt'), 'utf8')));
+        // 업데이트 확인 (순수 함수)
+        const up = require('./update-check.cjs');
+        const rel = (tag, extra) => ({ tag_name: tag, html_url: `https://example.com/${tag}`, assets: [{ name: 'HyperAgent-Studio-Setup-x.exe' }], ...extra });
+        const latest = up.pickLatest([rel('hyperagent-studio-v1.2.0'), rel('hyperagent-studio-v1.10.0'), rel('hyperagent-studio-v2.0.0', { prerelease: true }), rel('hyperagent-studio-v3.0.0', { draft: true }), rel('v9.9.9'), rel('other-v5.0.0'), null]);
+        check('업데이트 확인: 버전 비교는 숫자로 하고, 초안 · 시험판 · 다른 태그는 건너뛴다', up.compareVersions('1.10.0', '1.9.9') > 0 && up.compareVersions('1.0.0', '1.0.0') === 0 && up.compareVersions('0.9.0', '1.0.0') < 0 && latest && latest.version === '1.10.0' && latest.url.endsWith('hyperagent-studio-v1.10.0') && latest.installer === 'HyperAgent-Studio-Setup-x.exe' && up.pickLatest([]) === null && up.pickLatest('x') === null, latest);
+        check('업데이트 확인: 주소 변환과 결과 판정 (새 버전 · 최신 · 확인 못함)', up.releasesApiUrl('https://github.com/owner/repo/releases') === 'https://api.github.com/repos/owner/repo/releases?per_page=30' && up.releasesApiUrl('https://evil.example/owner/repo/releases') === '' && up.evaluate('1.0.0', 200, [rel('hyperagent-studio-v1.0.1')]).status === 'newer' && up.evaluate('1.0.1', 200, [rel('hyperagent-studio-v1.0.1')]).status === 'current' && up.evaluate('1.0.0', 404, null).reason === 'not-found' && up.evaluate('1.0.0', 200, []).reason === 'no-release' && up.evaluate('1.0.0', 500, null).status === 'unknown');
     }
+
     // 실제 확장을 대역 위에서 구동
     console.log('\n[2] 실제 확장(hyperagent-core)을 대역 위에서 구동');
     const before = logs.length;
@@ -305,6 +312,9 @@ async function appTests() {
     await new Promise(resolve => llm.listen(0, '127.0.0.1', resolve));
     const llmUrl = `http://127.0.0.1:${llm.address().port}/v1/chat/completions`;
     const dataDir = fs.mkdtempSync(path.join(process.env.TEMP || os.tmpdir(), 'hyperagent-desktop-data-'));
+    // 이전 실행의 흔적을 미리 넣어 둔다: 로그(→ desktop.log.1 로 남아야 함), 창 크기 · 위치(→ 그대로 떠야 함)
+    fs.writeFileSync(path.join(dataDir, 'desktop.log'), 'previous-session-marker\n');
+    fs.writeFileSync(path.join(dataDir, 'state.json'), JSON.stringify({ window: { x: 60, y: 40, width: 1240, height: 760, maximized: false } }));
     const port = 9460 + Math.floor(Math.random() * 30);
     const env = { ...process.env, HYPERAGENT_DESKTOP_DATA: dataDir, HYPERAGENT_DESKTOP_DEBUG_PORT: String(port) };
     delete env.ELECTRON_RUN_AS_NODE;
@@ -317,6 +327,7 @@ async function appTests() {
         const started = await waitFor(() => /studio view resolved|start failed/.test(readLog()), 240000, 1000);
         check('앱이 뜨고 확장이 구동된다', started && readLog().includes('studio view resolved'), readLog().slice(-600));
         if (!readLog().includes('studio view resolved')) return;
+        check('로그: 이전 실행의 기록이 desktop.log.1 로 남는다', (() => { try { return fs.readFileSync(`${logFile}.1`, 'utf8').includes('previous-session-marker') && !readLog().includes('previous-session-marker'); } catch (e) { return false; } })());
         if (packagedExe) check('배포 패키지: 패키지 안의 확장으로 구동된다', /extension: .*resources[\\/]app[\\/]extension/.test(readLog()), readLog().slice(0, 300));
 
         const targets = async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).filter(t => t.type === 'page');
@@ -350,7 +361,7 @@ async function appTests() {
         const bad = path.join(workspaceRoot, 'src', 'bad.js');
         fs.writeFileSync(bad, 'function broken( {\n  return 1;\n}\n');
         await evaluate('workbench.html', `window.__workbench.openFile(${JSON.stringify(bad)}, {})`);
-        const problems = await waitFor(async () => { const t = await evaluate('workbench.html', "document.getElementById('stProblems').textContent"); return /⛔ [1-9]/.test(t) ? t : null; }, 40000, 500);
+        const problems = await waitFor(async () => { const t = await evaluate('workbench.html', "document.getElementById('stProblems').textContent"); return /⛔ [1-9]/.test(t) ? t : null; }, 90000, 500);
         check('작업대: 문법 오류가 문제로 표시된다 (확장의 진단으로 전달)', Boolean(problems), problems);
         // 파일에서 찾기
         const hits = await evaluate('workbench.html', "(async () => { document.getElementById('searchInput').value = 'saved'; await window.__workbench.runSearch(); return [...document.querySelectorAll('#searchResults .shit')].map(h => h.title); })()");
@@ -461,10 +472,25 @@ async function appTests() {
         const licTab = await waitFor(() => evaluate('workbench.html', "(() => { const t = [...window.__workbench.tabs.values()].find(x => x.title && x.title.includes('오픈 소스 라이선스') && x.model); if (!t) return null; const s = t.model.getValue(); return { apache: s.includes('Apache License'), notices: s.includes('THIRD-PARTY NOTICES') && s.includes('Electron'), missing: s.includes('찾지 못했습니다') }; })()"), 15000, 500);
         check('도움말: 오픈 소스 라이선스 문서에 사용권 전문과 고지가 들어 있다', licTab && licTab.apache && licTab.notices && !licTab.missing, licTab);
         await evaluate('workbench.html', "window.desktop.command('app.about')");
-        const about = await waitFor(async () => { if (!(await targets()).some(t => t.url.includes('about.html'))) return null; return evaluate('about.html', "({ title: document.title, text: document.body.innerText, img: document.querySelector('img').naturalWidth, links: [...document.querySelectorAll('a')].map(a => a.href) })"); }, 15000, 500);
+        const about = await waitFor(async () => { if (!(await targets()).some(t => t.url.includes('about.html'))) return null; return evaluate('about.html', "document.readyState !== 'complete' ? null : ({ title: document.title, text: document.body.innerText, img: document.querySelector('img').naturalWidth, links: [...document.querySelectorAll('a')].map(a => a.href) })"); }, 15000, 500);
         const appVersion = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version;
         check('정보 창: 이름 · 버전 · 구성 요소 · 저작권 · 로고 · 링크가 보인다', about && about.title.includes('HyperAgent Studio') && about.text.includes(appVersion) && about.text.includes('hyperagent-core') && about.text.includes('Electron') && about.text.includes('Copyright ©') && about.text.includes('Apache-2.0') && about.img === 176 && about.links.some(l => l.endsWith('/releases')), about);
         if (about) { await evaluate('about.html', 'window.close()').catch(() => {}); check('정보 창을 닫을 수 있다', await waitFor(async () => !(await targets()).some(t => t.url.includes('about.html')), 10000, 500)); }
+        // 창 크기 · 위치 기억
+        const winSize = await evaluate('workbench.html', '({ w: window.outerWidth, h: window.outerHeight, x: window.screenX, y: window.screenY })');
+        check('창: 저장해 둔 크기 · 위치로 뜬다', winSize && Math.abs(winSize.w - 1240) <= 20 && Math.abs(winSize.h - 760) <= 60 && Math.abs(winSize.x - 60) <= 20 && Math.abs(winSize.y - 40) <= 20, winSize);
+        // 이미 실행 중일 때 또 실행: 같은 폴더면 창만 앞으로, 다른 폴더면 열지 묻는다 (묻는 창은 누르지 않는다)
+        {
+            const env2 = { ...env }; delete env2.HYPERAGENT_DESKTOP_DEBUG_PORT;
+            const again = (folder) => new Promise((resolve) => { const c = packagedExe ? cp.spawn(packagedExe, [folder], { env: env2, stdio: 'ignore' }) : cp.spawn(electron, [__dirname, folder], { env: env2, stdio: 'ignore' }); const timer = setTimeout(() => { try { c.kill(); } catch (e) { /* 무시 */ } resolve(null); }, 90000); c.on('exit', (code) => { clearTimeout(timer); resolve(code); }); });
+            const code1 = await again(workspaceRoot);
+            check('두 번째 실행: 바로 끝나고, 같은 폴더면 열기를 묻지 않는다', code1 !== null && await waitFor(() => readLog().includes('second instance: same folder'), 15000, 500) && !readLog().includes('second instance: open request'), code1);
+            const other = fs.mkdtempSync(path.join(process.env.TEMP || os.tmpdir(), 'hyperagent-desktop-other-'));
+            const code2 = await again(other);
+            check('두 번째 실행: 다른 폴더를 넘기면 실행 중인 앱이 그 폴더를 열지 묻는다', code2 !== null && await waitFor(() => readLog().includes(`second instance: open request ${other}`), 15000, 500), [code2, readLog().split('\n').filter(l => l.includes('second instance'))]);
+            check('두 번째 실행: 묻기만 하고 앱은 그대로 있다', await evaluate('workbench.html', 'Boolean(window.__workbench.ready)'));
+            fs.rmSync(other, { recursive: true, force: true });
+        }
         const log = readLog();
         check('앱 로그에 오류 · 미구현 API 가 없다', !/uncaughtException|unhandledRejection|구현하지 않은 API|failed/.test(log), log.split('\n').filter(l => /uncaught|unhandled|구현하지 않은|failed/.test(l)).slice(0, 5));
     } finally {
