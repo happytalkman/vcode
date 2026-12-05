@@ -26,7 +26,8 @@
     "test": "node test-desktop.cjs",
     "test:app": "node test-desktop.cjs --app",
     "dist": "node build.cjs",
-    "dist:installer": "node build.cjs --installer"
+    "dist:installer": "node build.cjs --installer",
+    "release": "node release.cjs"
   },
   "dependencies": {
     "monaco-editor": "0.52.2"
