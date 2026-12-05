@@ -1,0 +1,20 @@
+HyperAgent Studio License
+{COPYRIGHT}
+
+HyperAgent Studio is free, open-source software distributed under the Apache License, Version 2.0.
+The full license text follows this notice.
+
+Notice about AI features
+  - To do its work, the agent sends your request and the content of related files to the AI engine
+    (an external service) that you select. Do not use an external engine with confidential code
+    or personal data.
+  - Code and answers produced by AI can be wrong. Review them before you apply them.
+
+Included open-source software
+  - Electron, Chromium, Node.js, Monaco Editor and others remain under their own licenses.
+    See ThirdPartyNotices.txt and LICENSES.chromium.html in the installation folder.
+
+==============================================================================
+Apache License, Version 2.0
+==============================================================================
+

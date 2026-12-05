@@ -4,7 +4,9 @@
  * 저장소 · Node 없이 실행되는 폴더를 만든다 (추가 도구를 내려받지 않는다):
  *   <out>/HyperAgent Studio-<platform>-<arch>/
  *     HyperAgent Studio(.exe)          ← 저장소에 설치된 Electron 실행 파일을 복사한 것
- *     resources/app/                   ← 앱 (main.cjs 등) + Monaco(min) + extension(hyperagent-core)
+ *     resources/app/                   ← 앱 (main.cjs 등) + help · legal + Monaco(min) + extension(hyperagent-core)
+ *     Manual.html                      ← 사용 설명서 (help/manual.ko.md 를 한 장짜리 HTML 로 만든 것)
+ *     LICENSE.txt · ThirdPartyNotices.txt · BUILD-INFO.txt
  *
  *   --installer   Windows 설치 프로그램도 만든다: <out>/HyperAgent-Studio-Setup-<버전>-x64.exe (build-installer.cjs)
  *   --fast        설치 프로그램을 빠르게 압축한다 (파일이 조금 커진다)
@@ -21,7 +23,17 @@ const argOf = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i +
 const APP_DIR = __dirname;
 const EXTENSION_DIR = process.env.HYPERAGENT_EXTENSION_DIR || path.join(APP_DIR, '..', 'hyperagent-data', 'extensions', 'hyperagent-core');
 const PRODUCT = 'HyperAgent Studio';
-const APP_FILES = ['main.cjs', 'vscode-shim.cjs', 'workspace-files.cjs', 'run-checkpoint.cjs', 'app-icon.cjs', 'preload-shell.cjs', 'preload-webview.cjs', 'workbench.html', 'package.json'];
+const APP_FILES = ['main.cjs', 'vscode-shim.cjs', 'workspace-files.cjs', 'run-checkpoint.cjs', 'app-icon.cjs', 'preload-shell.cjs', 'preload-webview.cjs', 'workbench.html', 'markdown.js', 'package.json'];
+const MANUAL_NAME = 'Manual.html';
+const APP_PKG = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'package.json'), 'utf8'));
+const META = {
+    publisher: (APP_PKG.hyperagent && APP_PKG.hyperagent.publisher) || 'HyperAgent',
+    copyright: (APP_PKG.hyperagent && APP_PKG.hyperagent.copyright) || '',
+    homepage: APP_PKG.homepage || '',
+    issues: (APP_PKG.bugs && APP_PKG.bugs.url) || '',
+    releases: (APP_PKG.hyperagent && APP_PKG.hyperagent.releasesUrl) || ''
+};
+const LICENSE_FILE = path.join(APP_DIR, '..', 'LICENSE.txt');
 
 function fail(message) { console.error(message); process.exit(1); }
 
@@ -32,6 +44,7 @@ if (!electronExe || !fs.existsSync(electronExe)) fail('Electron 을 찾지 못�
 const monacoDir = path.join(APP_DIR, 'node_modules', 'monaco-editor');
 if (!fs.existsSync(path.join(monacoDir, 'min', 'vs', 'loader.js'))) fail('monaco-editor 가 없습니다. hyperagent-desktop 에서 npm install 을 먼저 하세요.');
 if (!fs.existsSync(path.join(EXTENSION_DIR, 'extension.js'))) fail(`확장을 찾지 못했습니다: ${EXTENSION_DIR}`);
+if (!fs.existsSync(LICENSE_FILE)) fail(`사용권 파일을 찾지 못했습니다: ${LICENSE_FILE}`);
 
 const outRoot = path.resolve(argOf('--out') || path.join(APP_DIR, 'dist'));
 const target = path.join(outRoot, `${PRODUCT}-${process.platform}-${process.arch}`);
@@ -56,7 +69,7 @@ if (process.platform === 'win32') {
     if (rcedit) {
         const iconFile = path.join(target, 'resources', 'hyperagent-studio.ico');
         fs.writeFileSync(iconFile, require('./app-icon.cjs').makeIconIco());
-        const res = cp.spawnSync(rcedit, [path.join(target, exeName), '--set-icon', iconFile, '--set-version-string', 'ProductName', PRODUCT, '--set-version-string', 'FileDescription', PRODUCT, '--set-version-string', 'CompanyName', 'HyperAgent', '--set-version-string', 'OriginalFilename', exeName, '--set-file-version', appVersionEarly, '--set-product-version', appVersionEarly], { stdio: 'inherit' });
+        const res = cp.spawnSync(rcedit, [path.join(target, exeName), '--set-icon', iconFile, '--set-version-string', 'ProductName', PRODUCT, '--set-version-string', 'FileDescription', PRODUCT, '--set-version-string', 'CompanyName', META.publisher, '--set-version-string', 'LegalCopyright', META.copyright, '--set-version-string', 'InternalName', 'hyperagent-studio', '--set-version-string', 'OriginalFilename', exeName, '--set-file-version', appVersionEarly, '--set-product-version', appVersionEarly], { stdio: 'inherit' });
         console.log(res.status === 0 ? '실행 파일 아이콘 · 버전 정보 적용' : `rcedit 실패 (종료 코드 ${res.status}) — Electron 기본 아이콘 그대로 둡니다.`);
     } else console.log('rcedit 가 없어 실행 파일 아이콘은 Electron 기본값 그대로입니다.');
 }
@@ -65,6 +78,15 @@ if (process.platform === 'win32') {
 const appOut = path.join(target, 'resources', 'app');
 fs.mkdirSync(appOut, { recursive: true });
 for (const f of APP_FILES) fs.copyFileSync(path.join(APP_DIR, f), path.join(appOut, f));
+
+// 2-1) 도움말 · 사용권: 앱 안(도움말 메뉴)과 패키지 루트(탐색기에서 바로 열기) 양쪽에 둔다
+fs.cpSync(path.join(APP_DIR, 'help'), path.join(appOut, 'help'), { recursive: true });
+fs.cpSync(path.join(APP_DIR, 'legal'), path.join(appOut, 'legal'), { recursive: true });
+const licenseText = fs.readFileSync(LICENSE_FILE, 'utf8');
+fs.writeFileSync(path.join(appOut, 'legal', 'LICENSE.txt'), licenseText);
+fs.writeFileSync(path.join(target, 'LICENSE.txt'), licenseText);
+fs.copyFileSync(path.join(APP_DIR, 'legal', 'ThirdPartyNotices.txt'), path.join(target, 'ThirdPartyNotices.txt'));
+require('./manual-html.cjs').writeManual(path.join(target, MANUAL_NAME), { appDir: APP_DIR, product: PRODUCT, version: APP_PKG.version, copyright: META.copyright });
 
 // 3) Monaco (실행에 필요한 min 만)
 const monacoOut = path.join(appOut, 'node_modules', 'monaco-editor');
@@ -79,11 +101,14 @@ const extVersion = JSON.parse(fs.readFileSync(path.join(EXTENSION_DIR, 'package.
 const appVersion = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'package.json'), 'utf8')).version;
 fs.writeFileSync(path.join(target, 'BUILD-INFO.txt'), [
     `${PRODUCT} ${appVersion}`,
+    META.copyright,
     `extension hyperagent-core ${extVersion}`,
     `electron ${JSON.parse(fs.readFileSync(path.join(electronDist, '..', 'package.json'), 'utf8')).version}`,
     `built ${new Date().toISOString()}`,
     '',
     `실행: ${exeName} [작업 폴더]`,
+    `사용 설명서: ${MANUAL_NAME} (앱에서는 F1)`,
+    '사용권: LICENSE.txt, ThirdPartyNotices.txt, LICENSE(Electron), LICENSES.chromium.html',
     '앱 데이터(설정 · 로그): 사용자 홈의 .hyperagent/desktop (HYPERAGENT_DESKTOP_DATA 로 바꿀 수 있음)',
     ''
 ].join('\n'));
@@ -104,7 +129,7 @@ if (args.includes('--zip')) {
 if (args.includes('--installer')) {
     try {
         const t0 = Date.now();
-        const installer = require('./build-installer.cjs').buildInstaller({ appDir: APP_DIR, packageDir: target, outRoot, product: PRODUCT, version: appVersion, exeName, fast: args.includes('--fast') });
+        const installer = require('./build-installer.cjs').buildInstaller({ appDir: APP_DIR, packageDir: target, outRoot, product: PRODUCT, version: appVersion, exeName, manualName: MANUAL_NAME, licenseText, meta: META, fast: args.includes('--fast') });
         console.log(`설치 프로그램: ${installer} (${Math.round(fs.statSync(installer).size / 1024 / 1024)}MB, ${((Date.now() - t0) / 1000).toFixed(0)}초)`);
     } catch (err) { fail(`설치 프로그램을 만들지 못했습니다: ${err.message}`); }
 }

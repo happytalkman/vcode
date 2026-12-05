@@ -1,0 +1,27 @@
+HyperAgent Studio {VERSION} — Before you install
+
+What it is
+  An AI coding agent and a code editor in one window. Describe a task on the left;
+  the agent reads and edits files, and you compare and revert the changes on the right.
+
+Requirements
+  - Windows 10 or 11 (64-bit)
+  - About 400 MB of free disk space
+  - Internet connection (when you use an external AI engine)
+  - Git (optional): used for change comparison and progress diagrams
+
+What gets installed
+  - Program files (by default in a per-user folder; no administrator rights needed)
+  - A HyperAgent Studio folder in the Start menu: the program, the user manual, uninstall
+  - Optional: desktop shortcut, "Open with HyperAgent Studio" in the folder context menu
+  Nothing else is changed on your system and no background software is installed.
+
+Please note
+  - The agent sends your request and the content of related files to the AI engine
+    (an external service) you select. Do not use an external engine with confidential
+    code or personal data.
+  - AI output can be wrong. Commit or back up your work before important changes.
+  - Settings and logs are stored in the .hyperagent\desktop folder of your user profile.
+
+After installing, press F1 in the program or open "User Manual" in the Start menu.
+The manual is currently available in Korean.

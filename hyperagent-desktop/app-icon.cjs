@@ -96,4 +96,55 @@ function makeIconIco() {
     return Buffer.concat([dir, ...images.map(img => img.data)]);
 }
 
-module.exports = { makeIconPng, makeIconIco, renderRgba, crc32 };
+/** 24비트 BMP 로 포장한다 (투명도 없음). pixel(x, y) 는 [r, g, b] 를 돌려준다. */
+function makeBmp(width, height, pixel) {
+    const rowSize = Math.ceil((width * 3) / 4) * 4;
+    const buf = Buffer.alloc(54 + rowSize * height);
+    buf.write('BM', 0, 'ascii'); buf.writeUInt32LE(buf.length, 2); buf.writeUInt32LE(54, 10);
+    buf.writeUInt32LE(40, 14); buf.writeInt32LE(width, 18); buf.writeInt32LE(height, 22);
+    buf.writeUInt16LE(1, 26); buf.writeUInt16LE(24, 28); buf.writeUInt32LE(rowSize * height, 34);
+    buf.writeInt32LE(3780, 38); buf.writeInt32LE(3780, 42);
+    for (let y = 0; y < height; y++) {
+        const row = 54 + (height - 1 - y) * rowSize;                 // 아래에서 위로
+        for (let x = 0; x < width; x++) { const [r, g, b] = pixel(x, y); buf[row + x * 3] = b; buf[row + x * 3 + 1] = g; buf[row + x * 3 + 2] = r; }
+    }
+    return buf;
+}
+
+/**
+ * 설치 마법사의 왼쪽 큰 그림 (기본 164×314, scale 배): 어두운 남색 바탕에 번개와 은은한 빛.
+ */
+function makeWizardImageBmp(scale = 1) {
+    const w = 164 * scale, h = 314 * scale;
+    const S = 3;
+    const boltSize = w * 0.78, bx = (w - boltSize) / 2, by = h * 0.16;
+    return makeBmp(w, h, (x, y) => {
+        let acc = [0, 0, 0];
+        for (let sy = 0; sy < S; sy++) for (let sx = 0; sx < S; sx++) {
+            const px = x + (sx + 0.5) / S, py = y + (sy + 0.5) / S;
+            const t = py / h;
+            // 바탕: 위는 남색, 아래로 갈수록 어둡게 + 번개 뒤의 둥근 빛
+            const dx = (px - w / 2) / w, dy = (py - (by + boltSize * 0.5)) / w;
+            const glow = Math.max(0, 1 - Math.sqrt(dx * dx + dy * dy) / 0.62);
+            let c = [16 + 26 * (1 - t) + 30 * glow * glow, 24 + 34 * (1 - t) + 38 * glow * glow, 48 + 62 * (1 - t) + 60 * glow * glow];
+            // 아래쪽의 가는 사선 무늬
+            if (t > 0.72 && Math.floor((px + py) / (7 * scale)) % 2 === 0) c = c.map(v => v + 5);
+            const ux = (px - bx) / boltSize, uy = (py - by) / boltSize;
+            if (ux >= 0 && ux <= 1 && uy >= 0 && uy <= 1 && inPolygon(ux, uy, BOLT)) c = [255, 205 - 40 * uy, 60];
+            acc = acc.map((v, i) => v + c[i]);
+        }
+        return acc.map(v => Math.max(0, Math.min(255, Math.round(v / (S * S)))));
+    });
+}
+
+/** 설치 마법사 오른쪽 위의 작은 그림 (기본 55×55, scale 배): 흰 바탕 위의 앱 아이콘. */
+function makeWizardSmallImageBmp(scale = 1) {
+    const size = 55 * scale;
+    const rgba = renderRgba(size);
+    return makeBmp(size, size, (x, y) => {
+        const o = (y * size + x) * 4, a = rgba[o + 3] / 255;
+        return [0, 1, 2].map(i => Math.round(rgba[o + i] * a + 255 * (1 - a)));
+    });
+}
+
+module.exports = { makeIconPng, makeIconIco, makeBmp, makeWizardImageBmp, makeWizardSmallImageBmp, renderRgba, crc32 };
