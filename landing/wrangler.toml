@@ -1,0 +1,20 @@
+# egov.weaid.ai — HyperAgent Studio 소개 쪽 + 설치 파일 내려받기 (Cloudflare Workers)
+name = "egov-weaid-ai"
+main = "src/worker.js"
+compatibility_date = "2025-09-01"
+
+# weaid.ai 영역이 이 Cloudflare 계정에 있으면, 배포할 때 egov.weaid.ai 의 DNS 기록과 인증서가 자동으로 만들어진다
+routes = [{ pattern = "egov.weaid.ai", custom_domain = true }]
+
+# 정적 파일(public/)이 먼저 나가고, 없는 주소(/download/*, /version.json)만 worker.js 로 온다
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+# 설치 파일을 두는 R2 버킷 (파일 이름 그대로 올린다)
+[[r2_buckets]]
+binding = "RELEASES"
+bucket_name = "hyperagent-studio-releases"
+
+[vars]
+LATEST_VERSION = "1.0.1"
