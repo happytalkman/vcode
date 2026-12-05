@@ -72,6 +72,9 @@
     .md pre { position: relative; }
     .md pre .copyBtn { position: absolute; top: 6px; right: 6px; padding: 2px 9px; font: 11.5px "Segoe UI", "Malgun Gothic", sans-serif; color: var(--text); background: #1c2947; border: 1px solid var(--line); border-radius: 4px; cursor: pointer; opacity: .75; }
     .md pre .copyBtn:hover { opacity: 1; background: #26365c; }
+    .md pre .useBtn { right: 58px; background: #2a3f7a; border-color: #3d57a3; opacity: .95; }
+    .md pre .useBtn:hover { background: #34509a; }
+    .md pre:has(.useBtn) { padding-right: 190px; }
     .md blockquote { margin: .6em 0; padding: 2px 12px; border-left: 3px solid var(--accent); color: var(--dim); }
     .md table { border-collapse: collapse; margin: .8em 0; }
     .md th, .md td { border: 1px solid var(--line); padding: 4px 10px; text-align: left; }
@@ -646,6 +649,12 @@
                 const b = document.createElement('button'); b.className = 'copyBtn'; b.textContent = '복사'; b.title = '클립보드로 복사';
                 b.onclick = () => { navigator.clipboard.writeText(pre.querySelector('code').textContent).then(() => { b.textContent = '복사됨'; }, () => { b.textContent = '복사 실패'; }); setTimeout(() => { b.textContent = '복사'; }, 1500); };
                 pre.appendChild(b);
+                // 요청 예시가 든 화면(시작하기)에서는 스튜디오 입력창에 바로 넣는 단추도 단다
+                if (t.prompts) {
+                    const u = document.createElement('button'); u.className = 'copyBtn useBtn'; u.textContent = '입력창에 넣기'; u.title = '왼쪽 스튜디오의 입력창에 넣습니다 (Enter 를 누르면 실행)';
+                    u.onclick = async () => { const ok = await desktop.studioPrompt(pre.querySelector('code').textContent); u.textContent = ok ? '넣었습니다 — Enter 로 실행' : '넣지 못했습니다'; if (!ok) toast('warning', '스튜디오 입력창을 찾지 못했습니다. 복사해서 붙여 넣어 주세요.'); setTimeout(() => { u.textContent = '입력창에 넣기'; }, 2500); };
+                    pre.appendChild(u);
+                }
             }
         }
         v.scrollTop = 0;
@@ -655,7 +664,7 @@
     // 도움말(사용 설명서)은 메인 프로세스가 본문을 보내 주고, 미리보기 탭으로 보여준다
     desktop.on('help', (p) => {
         const key = 'view:help:' + p.title;
-        tabs.set(keyOf(key), { path: key, title: '❔ ' + p.title, view: 'markdown', source: '', text: String(p.text || ''), model: null, viewState: null, virtual: true });
+        tabs.set(keyOf(key), { path: key, title: '❔ ' + p.title, view: 'markdown', source: '', text: String(p.text || ''), prompts: Boolean(p.prompts), model: null, viewState: null, virtual: true });
         if (editor) activate(key, {});
     });
     const isDirty = (t) => Boolean(t.model) && !t.virtual && t.model.getAlternativeVersionId() !== t.savedId;

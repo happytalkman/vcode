@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('desktop', {
     editorState: (state) => ipcRenderer.send('workbench:editor-state', state),
     uiResponse: (id, value) => ipcRenderer.send('workbench:ui-response', { id, value }),
     command: (id) => ipcRenderer.send('workbench:command', id),
+    studioPrompt: (text) => ipcRenderer.invoke('workbench:studio-prompt', text),
     resizeStudio: (width) => ipcRenderer.send('workbench:resize-studio', width),
     openFolder: () => ipcRenderer.send('workbench:open-folder'),
     reveal: (file) => ipcRenderer.send('workbench:reveal', file),

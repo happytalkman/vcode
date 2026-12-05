@@ -295,7 +295,7 @@ async function showWelcome(firstRun) {
         const envCheck = require('./env-check.cjs');
         const env = await envCheck.inspect(workspaceRoot);
         log(`environment: java ${env.java.major || '-'}, maven ${env.maven || env.mavenSource || '-'}, git ${env.git || '-'}`);
-        toShell('workbench:help', { title: '시작하기', text: envCheck.buildWelcome({ product: APP_META.name, version: APP_META.version, env, firstRun: Boolean(firstRun) }) });
+        toShell('workbench:help', { title: '시작하기', prompts: true, text: envCheck.buildWelcome({ product: APP_META.name, version: APP_META.version, env, firstRun: Boolean(firstRun) }) });
     } catch (err) { log(`welcome failed: ${err && err.message}`); } finally { welcomeBusy = false; }
 }
 /** 작업대가 준비됐을 때: 이 컴퓨터에서 처음 켠 것이면 시작하기 화면을 한 번 보여준다. */
@@ -773,6 +773,15 @@ function registerIpc() {
         dirtyCount = Number(count) || 0;
         if (closeAfterSave && dirtyCount === 0) { forceClose = true; if (win && !win.isDestroyed()) win.close(); }
         if (switchAfterSave && dirtyCount === 0) { const folder = switchAfterSave; switchAfterSave = ''; relaunchInto(folder); }
+    });
+    // 시작하기 화면의 요청 예시를 스튜디오(왼쪽)의 입력창에 넣는다. 실행은 사용자가 Enter 로 한다.
+    ipcMain.handle('workbench:studio-prompt', async (e, text) => {
+        if (typeof text !== 'string' || !text.trim() || text.length > 4000 || !studioView || studioView.webContents.isDestroyed()) return false;
+        try {
+            const ok = await studioView.webContents.executeJavaScript(`(() => { const el = document.getElementById('promptInput'); if (!el) return false; if (typeof switchTab === 'function') switchTab('chat'); el.value = ${JSON.stringify(text)}; el.dispatchEvent(new Event('input', { bubbles: true })); el.focus(); el.setSelectionRange(el.value.length, el.value.length); return true; })()`);
+            if (ok) studioView.webContents.focus();
+            return Boolean(ok);
+        } catch (err) { log(`studio prompt failed: ${err && err.message}`); return false; }
     });
     ipcMain.on('workbench:reveal', (e, file) => { const abs = insideWorkspace(file); if (abs) shell.showItemInFolder(abs); });
 }

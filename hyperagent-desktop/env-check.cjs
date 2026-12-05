@@ -100,7 +100,7 @@ function buildWelcome({ product, version, env, firstRun }) {
         '',
         '## 2. 이렇게 요청해 보세요',
         '',
-        '아래 문장을 복사해 왼쪽 스튜디오의 입력창에 붙여 넣으면 됩니다.',
+        '**입력창에 넣기**를 누르면 왼쪽 스튜디오의 입력창에 문장이 들어갑니다. 고칠 곳이 있으면 고친 뒤 Enter 를 누르면 실행됩니다.',
         '',
         ...EXAMPLES.flatMap(([title, prompt]) => [`**${title}**`, '', '```', prompt, '```', '']),
         '## 3. 알아 둘 것',
