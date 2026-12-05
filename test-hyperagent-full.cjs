@@ -594,9 +594,10 @@ async function runTests() {
     assert.strictEqual(stopRes.status, 'stopped', 'Server stop must succeed');
 
     // 5. Test Core Autonomous Tool Invocation for "run_local_server" and "stop_local_server"
-    const toolRunResult = await agent.executeTool('run_local_server', { port: 8998, openBrowser: false });
+    const toolRunResult = await agent.executeTool('run_local_server', { port: 8998, open_browser: false });
     assert.ok(toolRunResult.includes('8998'), 'run_local_server tool output must contain port 8998');
     assert.ok(toolRunResult.includes('정상 실행되었습니다'), 'run_local_server tool output must confirm running status');
+    assert.ok(toolRunResult.includes('브라우저는 열지 않았습니다') && !toolRunResult.includes('브라우저가 자동으로 실행되었습니다'), 'With open_browser=false the tool must not claim it opened a browser');
 
     const toolStopResult = await agent.executeTool('stop_local_server', { port: 8998 });
     assert.ok(toolStopResult.includes('8998') && toolStopResult.includes('종료되었습니다'), 'stop_local_server tool output must confirm shutdown');

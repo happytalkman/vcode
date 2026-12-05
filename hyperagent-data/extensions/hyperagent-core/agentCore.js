@@ -1522,7 +1522,9 @@ class HyperAgentCore {
                     `- Service Type: ${res.serviceType}\n` +
                     `- Live Endpoints:\n` +
                     (res.endpoints || []).map(e => `  • ${e}`).join('\n') +
-                    `\n- Note: 브라우저가 자동으로 실행되었습니다 (${res.url}). 화면에서 결과를 즉시 확인하고 조작할 수 있습니다.`;
+                    (args.open_browser !== false
+                        ? `\n- Note: 브라우저가 자동으로 실행되었습니다 (${res.url}). 화면에서 결과를 즉시 확인하고 조작할 수 있습니다.`
+                        : `\n- Note: 브라우저는 열지 않았습니다. ${res.url} 에 접속하면 결과를 확인하고 조작할 수 있습니다.`);
             }
 
             case 'stop_local_server': {
