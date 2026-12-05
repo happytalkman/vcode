@@ -79,6 +79,7 @@ const PLAN_MODE_BLOCKED_TOOLS = new Set([
     'write_file',
     'edit_file',
     'multi_edit_file',
+    'apply_patch',
     'run_terminal_command',
     'egov_scaffold_crud',
     'egov_scaffold_msa',
@@ -100,7 +101,7 @@ const TOOLS_SCHEMA = [
         type: 'function',
         function: {
             name: 'read_file',
-            description: 'Read the contents of a file in the workspace (supports optional line ranges).',
+            description: 'Read a text file in the workspace. Large files are returned in pages of up to 2000 lines; the result says which lines were shown and how to continue with start_line.',
             parameters: {
                 type: 'object',
                 properties: {
@@ -116,7 +117,7 @@ const TOOLS_SCHEMA = [
         type: 'function',
         function: {
             name: 'write_file',
-            description: 'Write or overwrite a file with full content and automatically run LSP syntax/diagnostic checks.',
+            description: 'Create a new file, or overwrite an existing one with complete content, then run syntax/diagnostic checks. To change part of an existing file use edit_file instead.',
             parameters: {
                 type: 'object',
                 properties: {
@@ -131,13 +132,14 @@ const TOOLS_SCHEMA = [
         type: 'function',
         function: {
             name: 'edit_file',
-            description: 'Replace a specific block of text in a file with new content (supports CRLF/LF and fuzzy whitespace normalization).',
+            description: 'Replace a block of text in a file. search must match exactly one location (CRLF/LF and indentation differences are tolerated); include enough surrounding lines to be unique, or set replace_all. On failure the result shows the closest text in the file.',
             parameters: {
                 type: 'object',
                 properties: {
                     file_path: { type: 'string', description: 'Relative path to the file.' },
-                    search: { type: 'string', description: 'Target snippet to find and replace.' },
-                    replace: { type: 'string', description: 'Replacement content.' }
+                    search: { type: 'string', description: 'Exact current text to replace, copied from the file.' },
+                    replace: { type: 'string', description: 'Replacement content (empty string deletes the block).' },
+                    replace_all: { type: 'boolean', description: 'Replace every occurrence instead of requiring a unique match. Default false.' }
                 },
                 required: ['file_path', 'search', 'replace']
             }
@@ -147,7 +149,7 @@ const TOOLS_SCHEMA = [
         type: 'function',
         function: {
             name: 'multi_edit_file',
-            description: 'Apply multiple sequential search-and-replace edits to a single file atomically.',
+            description: 'Apply several search-and-replace edits to one file in order. All-or-nothing: if any edit fails, the file is left unchanged. Each search follows the same uniqueness rule as edit_file.',
             parameters: {
                 type: 'object',
                 properties: {
@@ -172,6 +174,20 @@ const TOOLS_SCHEMA = [
     {
         type: 'function',
         function: {
+            name: 'apply_patch',
+            description: 'Create, update, delete or rename several files in one all-or-nothing call. Use it for a coordinated multi-file change; for a single small change use edit_file. Format:\n*** Begin Patch\n*** Update File: src/a.js\n@@ function greet() {\n   const a = 1;\n-  return a;\n+  return a + 1;\n*** Add File: src/b.js\n+export const b = 2;\n*** Delete File: src/old.js\n*** End Patch\nIn an Update section every line starts with " " (unchanged context), "-" (remove) or "+" (add); give about 3 context lines around each change. An optional "@@ <line>" names a line above the change (e.g. the function or class declaration) to locate it. "*** Move to: <path>" right after "*** Update File:" renames the file. In an Add section every line starts with "+".',
+            parameters: {
+                type: 'object',
+                properties: {
+                    patch: { type: 'string', description: 'The full patch text, from "*** Begin Patch" to "*** End Patch". Paths are relative to the workspace.' }
+                },
+                required: ['patch']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
             name: 'list_directory',
             description: 'List files and subdirectories in a workspace path.',
             parameters: {
@@ -186,14 +202,57 @@ const TOOLS_SCHEMA = [
         type: 'function',
         function: {
             name: 'grep_search',
-            description: 'Fast regex/keyword code search across workspace files with line numbers.',
+            description: 'Search file contents with a regular expression (case-insensitive by default). Returns path:line: text. Skips binary files and build/dependency folders.',
             parameters: {
                 type: 'object',
                 properties: {
                     query: { type: 'string', description: 'Search string or regular expression pattern.' },
-                    sub_path: { type: 'string', description: 'Optional subdirectory to restrict search.' }
+                    sub_path: { type: 'string', description: 'Optional subdirectory to restrict search.' },
+                    include: { type: 'string', description: 'Optional glob to filter files, e.g. "*.java" or "src/**/*.xml".' },
+                    case_sensitive: { type: 'boolean', description: 'Match case exactly. Default false.' },
+                    max_results: { type: 'number', description: 'Maximum matching lines to return (default 60, max 200).' }
                 },
                 required: ['query']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'glob_files',
+            description: 'Find files by name pattern, most recently modified first. Supports **, *, ? and {a,b}. A pattern without "/" (e.g. "*Controller.java") matches file names at any depth.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    pattern: { type: 'string', description: 'Glob pattern, e.g. "**/*.java", "src/**/*Mapper.xml", "pom.xml".' },
+                    sub_path: { type: 'string', description: 'Optional subdirectory to search in.' }
+                },
+                required: ['pattern']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'update_todo_list',
+            description: 'Record or update the plan for a multi-step task. Send the complete list every time. Use it for tasks with three or more steps: keep exactly one item in_progress and mark items completed as soon as they are done.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    todos: {
+                        type: 'array',
+                        description: 'The full, ordered todo list.',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                content: { type: 'string', description: 'What to do, in one line.' },
+                                status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] }
+                            },
+                            required: ['content', 'status']
+                        }
+                    }
+                },
+                required: ['todos']
             }
         }
     },
@@ -251,13 +310,58 @@ const TOOLS_SCHEMA = [
         type: 'function',
         function: {
             name: 'run_terminal_command',
-            description: 'Execute a terminal shell command (PowerShell / Windows CMD) inside workspace.',
+            description: 'Run a shell command in the workspace root and return its combined stdout/stderr and exit status. Runs in cmd.exe on Windows and the default shell elsewhere. Not for long-running servers (use run_local_server).',
             parameters: {
                 type: 'object',
                 properties: {
-                    command: { type: 'string', description: 'Command to run (e.g., npm test, mvn compile, git status).' }
+                    command: { type: 'string', description: 'Command to run (e.g., npm test, mvn compile, git status).' },
+                    timeout_seconds: { type: 'number', description: 'Kill the command after this many seconds (default 120, max 600).' },
+                    run_in_background: { type: 'boolean', description: 'Start the command and return immediately with a command id instead of waiting for it to finish. Use for dev servers, watchers and builds or tests that take minutes. Read its output with read_command_output.' }
                 },
                 required: ['command']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'read_command_output',
+            description: 'Read the output a background command (started with run_terminal_command run_in_background=true) has produced since the last read, plus whether it is still running or its exit code.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    command_id: { type: 'string', description: 'Id returned when the command was started, e.g. "bg_1".' },
+                    wait_seconds: { type: 'number', description: 'Wait up to this many seconds for the command to finish before returning (default 0 = return at once, max 120).' }
+                },
+                required: ['command_id']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'stop_command',
+            description: 'Stop a background command and its child processes. Without command_id, lists the background commands and their status.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    command_id: { type: 'string', description: 'Id of the background command to stop, e.g. "bg_1". Omit to list commands.' }
+                }
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'repo_map',
+            description: 'Show a ranked map of the codebase: the source files other code depends on most, each with its key class/function definitions and line numbers. Use it to orient in an unfamiliar project or to find where a feature lives before reading files.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    sub_path: { type: 'string', description: 'Optional subdirectory to map instead of the whole workspace.' },
+                    focus: { type: 'string', description: 'Optional words, file paths or symbol names to rank related files higher, e.g. "login session AuthService".' },
+                    max_chars: { type: 'number', description: 'Size of the map in characters (default 8000, max 20000).' }
+                }
             }
         }
     },

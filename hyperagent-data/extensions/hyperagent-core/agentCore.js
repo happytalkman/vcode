@@ -18,6 +18,63 @@ const {
     PLAN_MODE_BLOCKED_TOOLS,
     TOOLS_SCHEMA
 } = require('./agentToolsSchema');
+const runtime = require('./agentRuntime');
+const { RepoMap } = require('./repoMap');
+const { BackgroundShell } = require('./backgroundShell');
+
+/** 서브 에이전트와 함께 쓰는 공유 인스턴스 (분석 캐시 / 백그라운드 명령 id 를 공유한다) */
+const sharedRepoMap = new RepoMap();
+const sharedBackgroundShell = new BackgroundShell();
+
+/** 제공자별 저장소 지도 예산(문자 수). 컨텍스트가 작은 제공자는 줄이거나 끈다. */
+const REPO_MAP_CHARS = { 'zero-key': 0, ollama: 2500, custom: 4000 };
+
+/** 모델이 흔히 지어내는 도구 이름 → 실제 이름 */
+const TOOL_ALIASES = {
+    list_files: 'list_directory',
+    list_dir: 'list_directory',
+    ls: 'list_directory',
+    search_files: 'grep_search',
+    grep: 'grep_search',
+    search: 'grep_search',
+    glob: 'glob_files',
+    find_files: 'glob_files',
+    run_command: 'run_terminal_command',
+    execute_command: 'run_terminal_command',
+    bash: 'run_terminal_command',
+    shell: 'run_terminal_command',
+    str_replace: 'edit_file',
+    replace_in_file: 'edit_file',
+    create_file: 'write_file',
+    write_to_file: 'write_file',
+    todo_write: 'update_todo_list',
+    patch: 'apply_patch',
+    applypatch: 'apply_patch'
+};
+
+/** 파일을 고치는 도구 (편집 실패 누적 안내 대상) */
+const FILE_EDIT_TOOLS = new Set(['edit_file', 'multi_edit_file', 'write_file']);
+
+/** 실행하면 "검증했다"고 볼 수 있는 도구 */
+const VERIFY_TOOLS = new Set(['run_terminal_command', 'egov_build', 'get_diagnostics', 'run_local_server', 'egov_vibe_compile', 'egov_generate_msa_tests']);
+
+/** 부작용이 없어 한 턴 안에서 동시에 실행해도 되는 도구 */
+const READ_ONLY_TOOLS = new Set(['read_file', 'list_directory', 'grep_search', 'glob_files', 'get_diagnostics', 'repo_map']);
+
+/** 제공자별 컨텍스트 예산(문자 수). 모델 컨텍스트 창의 대략 절반 이하로 잡는다. */
+const CONTEXT_BUDGET_CHARS = {
+    'zero-key': 64000,
+    ollama: 64000,
+    custom: 96000,
+    openrouter: 160000,
+    deepseek: 160000,
+    openai: 320000,
+    gemini: 480000,
+    anthropic: 480000
+};
+
+const MAX_TOOL_RESULT_CHARS = 30000;
+const SUBAGENT_MAX_DEPTH = 1;
 
 let vscode = null;
 try {
@@ -35,9 +92,22 @@ class HyperAgentCore {
         this.workspaceRoot = '';
         this.history = [];
         this.isBusy = false;
-        this.maxTurns = 12;
-        this.maxContextChars = 64000;
+        this.maxTurns = 40;
+        this.maxContextChars = 0; // 0 = 제공자에 맞춰 자동 (CONTEXT_BUDGET_CHARS)
         this.abortController = null;
+        this.fileState = new runtime.FileStateTracker();
+        this.todoList = new runtime.TodoList();
+        this.editFailures = new runtime.EditFailureTracker();
+        this.verification = new runtime.VerificationTracker();
+        this.requireVerification = true; // 코드 수정 후 검증 없이 끝내려 하면 한 번 되묻는다
+        this.enableRepoMap = true;       // 실행 시작 시 저장소 지도를 시스템 프롬프트에 붙인다
+        this.repoMapChars = 0;           // 0 = 제공자에 맞춰 자동
+        this.repoMap = sharedRepoMap;
+        this.backgroundShell = sharedBackgroundShell;
+        this.subAgentDepth = 0;
+        this.sessionUsage = { promptTokens: 0, completionTokens: 0, cachedTokens: 0, requests: 0 };
+        this.retryBaseDelayMs = 1000;
+        this.llmRetries = 2;
         this.enableStreaming = true;
         this.activeEditorProvider = null; // Optional hook returning { filePath, content, selection }
     }
@@ -68,11 +138,40 @@ class HyperAgentCore {
     }
 
     stop() {
+        // abortController 는 지우지 않는다: 실행 중인 루프와 도구가 signal.aborted 를 보고 멈춘다.
         if (this.abortController) {
             try { this.abortController.abort(); } catch (e) { }
-            this.abortController = null;
         }
         this.isBusy = false;
+    }
+
+    /** 대화 기록과 세션 상태를 비운다 (새 대화). */
+    resetSession() {
+        this.history = [];
+        this.todoList.reset();
+        this.fileState.reset();
+        this.editFailures.reset();
+        this.verification.verified();
+        this.sessionUsage = { promptTokens: 0, completionTokens: 0, cachedTokens: 0, requests: 0 };
+    }
+
+    _contextBudgetChars(llmCfg) {
+        if (this.maxContextChars > 0) return this.maxContextChars;
+        return CONTEXT_BUDGET_CHARS[llmCfg && llmCfg.provider] || 64000;
+    }
+
+    _recordUsage(usage) {
+        if (!usage || typeof usage !== 'object') return;
+        const details = usage.prompt_tokens_details || {};
+        const cached = Number(details.cached_tokens || usage.cache_read_input_tokens || 0) || 0;
+        // Anthropic 의 input_tokens 는 캐시 읽기/쓰기를 뺀 값이므로 더해서 전체 입력으로 맞춘다.
+        const prompt = usage.prompt_tokens !== undefined
+            ? Number(usage.prompt_tokens) || 0
+            : (Number(usage.input_tokens) || 0) + cached + (Number(usage.cache_creation_input_tokens) || 0);
+        this.sessionUsage.promptTokens += prompt;
+        this.sessionUsage.completionTokens += Number(usage.completion_tokens || usage.output_tokens || 0) || 0;
+        this.sessionUsage.cachedTokens += cached;
+        this.sessionUsage.requests += 1;
     }
 
     /**
@@ -248,12 +347,15 @@ class HyperAgentCore {
 
         const payload = {
             model: modelName,
-            max_tokens: bodyPayload.max_tokens || 4096,
+            max_tokens: bodyPayload.max_tokens || 8192,
             temperature: bodyPayload.temperature ?? 0.2,
             messages: anthropicMessages.length > 0 ? anthropicMessages : [{ role: 'user', content: 'Hello' }]
         };
         if (systemPrompt) {
             payload.system = systemPrompt;
+        }
+        if (bodyPayload.stream === true) {
+            payload.stream = true;
         }
         if (rawTools.length > 0) {
             payload.tools = rawTools.map(t => ({
@@ -261,6 +363,18 @@ class HyperAgentCore {
                 description: (t.function ? t.function.description : t.description) || '',
                 input_schema: (t.function ? t.function.parameters : t.input_schema) || { type: 'object', properties: {} }
             }));
+            // 프롬프트 캐싱: 도구 정의는 턴마다 같으므로 마지막 도구에 캐시 지점을 둔다.
+            payload.tools[payload.tools.length - 1].cache_control = { type: 'ephemeral' };
+        }
+        // 프롬프트 캐싱: 마지막 메시지에 캐시 지점을 두어 직전 턴까지의 대화(시스템 프롬프트 포함)를 재사용한다.
+        const lastMsg = payload.messages[payload.messages.length - 1];
+        if (bodyPayload.cache !== false && lastMsg && anthropicMessages.length > 1) {
+            if (typeof lastMsg.content === 'string') {
+                lastMsg.content = [{ type: 'text', text: lastMsg.content || ' ', cache_control: { type: 'ephemeral' } }];
+            } else if (Array.isArray(lastMsg.content) && lastMsg.content.length > 0) {
+                const lastBlock = lastMsg.content[lastMsg.content.length - 1];
+                lastMsg.content[lastMsg.content.length - 1] = { ...lastBlock, cache_control: { type: 'ephemeral' } };
+            }
         }
         return payload;
     }
@@ -297,7 +411,10 @@ class HyperAgentCore {
             reasoning_content: reasoningContent,
             tool_calls: toolCalls.length > 0 ? toolCalls : undefined
         };
-        msg.choices = [{ message: msg }];
+        if (data.usage) msg.usage = data.usage;
+        if (data.stop_reason === 'max_tokens') msg.truncated = true;
+        // 하위 호환용 choices 는 열거되지 않게 둔다 (자기 참조라 JSON.stringify 가 실패한다).
+        Object.defineProperty(msg, 'choices', { value: [{ message: msg }], enumerable: false });
         return msg;
     }
 
@@ -307,40 +424,55 @@ class HyperAgentCore {
      * and trimming conversation history while preserving system prompt and recent turns.
      */
     compactConversationMessages(messages, maxChars = this.maxContextChars) {
-        if (!Array.isArray(messages) || messages.length <= 3) return messages;
+        const budget = maxChars > 0 ? maxChars : 64000;
+        const { messages: compacted } = runtime.compactMessages(messages, budget);
+        return compacted === messages ? messages : runtime.sanitizeToolPairs(compacted);
+    }
 
-        const estimateSize = (msgs) => msgs.reduce((sum, m) => sum + String(m.content || '').length + JSON.stringify(m.tool_calls || '').length, 0);
-        if (estimateSize(messages) <= maxChars) {
-            return messages;
+    /**
+     * 루프용 컨텍스트 압축. 버려지는 앞부분은 LLM 요약으로 남기고(실패하면 생략 안내만 남긴다),
+     * tool_call ↔ 결과 짝을 항상 맞춘 상태로 돌려준다.
+     */
+    async _compactForRequest(messages, llmCfg, callbacks = {}) {
+        const budget = this._contextBudgetChars(llmCfg);
+        const { messages: compacted, dropped } = runtime.compactMessages(messages, budget);
+        if (compacted === messages) return messages;
+        let result = compacted;
+        if (dropped.length > 0) {
+            if (callbacks.onProgress) callbacks.onProgress({ turn: 0, maxTurns: this.maxTurns, status: '컨텍스트 압축 중 (이전 대화 요약)...' });
+            let summary = '';
+            if (llmCfg.provider !== 'zero-key') {
+                summary = await this._summarizeDroppedMessages(dropped, llmCfg);
+            }
+            if (!summary) {
+                summary = `${dropped.length} earlier messages were removed. Files may have changed since; re-read a file before editing it.`;
+            }
+            result = runtime.insertSummary(compacted, summary);
+            if (callbacks.onCompaction) callbacks.onCompaction({ droppedMessages: dropped.length, summary });
         }
+        return runtime.sanitizeToolPairs(result);
+    }
 
-        const compacted = messages.map((msg, idx) => {
-            // Always preserve system message (idx 0) and the last 4 messages intact
-            if (idx === 0 || idx >= messages.length - 4) {
-                return msg;
-            }
-            const contentStr = String(msg.content || '');
-            if (msg.role === 'tool' && contentStr.length > 1200) {
-                return {
-                    ...msg,
-                    content: contentStr.slice(0, 800) + `\n... [Auto-Compacted ${contentStr.length - 800} chars from tool ${msg.name || 'output'} to preserve context window]`
-                };
-            }
-            if (contentStr.length > 2500) {
-                return {
-                    ...msg,
-                    content: contentStr.slice(0, 1500) + `\n... [Auto-Compacted ${contentStr.length - 1500} chars]`
-                };
-            }
-            return msg;
-        });
-
-        // If still over budget, drop oldest middle pairs while keeping system + latest user/tool chain
-        while (compacted.length > 5 && estimateSize(compacted) > maxChars) {
-            compacted.splice(1, 1);
+    async _summarizeDroppedMessages(dropped, llmCfg) {
+        try {
+            const body = {
+                model: llmCfg.model,
+                temperature: 0.1,
+                max_tokens: 1200,
+                cache: false,
+                messages: [
+                    { role: 'system', content: 'You compress coding-agent transcripts. Be factual and terse. Never invent details.' },
+                    {
+                        role: 'user',
+                        content: 'Summarize this earlier part of a coding session so the agent can continue without it. Include: (1) what the user asked for and any constraints or preferences, (2) what was done — files created/edited with paths and the key decisions, (3) commands run and their outcomes, (4) unresolved errors and remaining work. Use at most 300 words, in the language the user wrote in.\n\n<transcript>\n' + runtime.renderTranscript(dropped) + '\n</transcript>'
+                    }
+                ]
+            };
+            const msg = await this._fetchCompletionWithStreaming(llmCfg.endpoint, llmCfg.headers, body, {}, llmCfg.provider, { failover: false });
+            return String(msg.content || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+        } catch (e) {
+            return '';
         }
-
-        return compacted;
     }
 
     /**
@@ -429,72 +561,78 @@ class HyperAgentCore {
      * Fuzzy replacement helper that handles exact match, CRLF/LF differences,
      * and line-trimmed indentation tolerance.
      */
-    _applyFuzzyReplace(content, search, replace) {
-        if (content.includes(search)) {
-            return { matched: true, newContent: content.replace(search, replace), strategy: 'exact' };
-        }
-
-        const isCrLf = content.includes('\r\n');
-        const normContent = content.replace(/\r\n/g, '\n');
-        const normSearch = search.replace(/\r\n/g, '\n');
-        const normReplace = replace.replace(/\r\n/g, '\n');
-
-        if (normContent.includes(normSearch)) {
-            const updated = normContent.replace(normSearch, normReplace);
-            return {
-                matched: true,
-                newContent: isCrLf ? updated.replace(/\n/g, '\r\n') : updated,
-                strategy: 'line-ending-normalized'
-            };
-        }
-
-        const contentLines = normContent.split('\n');
-        const searchLines = normSearch.split('\n').map(l => l.trim()).filter((_, idx, arr) => !(idx === arr.length - 1 && arr[idx] === ''));
-
-        if (searchLines.length > 0 && searchLines.length <= contentLines.length) {
-            for (let i = 0; i <= contentLines.length - searchLines.length; i++) {
-                let allMatch = true;
-                for (let j = 0; j < searchLines.length; j++) {
-                    if (contentLines[i + j].trim() !== searchLines[j]) {
-                        allMatch = false;
-                        break;
-                    }
-                }
-                if (allMatch) {
-                    const before = contentLines.slice(0, i);
-                    const after = contentLines.slice(i + searchLines.length);
-                    const updated = [...before, normReplace, ...after].join('\n');
-                    return {
-                        matched: true,
-                        newContent: isCrLf ? updated.replace(/\n/g, '\r\n') : updated,
-                        strategy: 'whitespace-fuzzy'
-                    };
-                }
-            }
-        }
-
-        return { matched: false, newContent: content };
+    _applyFuzzyReplace(content, search, replace, replaceAll = false) {
+        return runtime.applyEdit(content, search, replace, { replaceAll });
     }
 
     /**
      * Collects LSP Diagnostics (when inside VS Code) or runs a fast syntax check (`node --check`)
      * for self-healing verification right after file edits.
      */
-    async _collectFileDiagnostics(absPath, relPath) {
-        const issues = [];
-
+    /** 현재 LSP 가 보고하는 문제(오류·경고) 목록. VS Code 밖에서는 빈 배열. */
+    _lspProblems(absPath) {
+        const out = [];
         if (vscode && vscode.languages && typeof vscode.languages.getDiagnostics === 'function') {
             try {
-                const uri = vscode.Uri.file(absPath);
-                const diags = vscode.languages.getDiagnostics(uri) || [];
+                const diags = vscode.languages.getDiagnostics(vscode.Uri.file(absPath)) || [];
                 for (const d of diags) {
                     if (d.severity === 0 || d.severity === 1) {
-                        const sev = d.severity === 0 ? 'ERROR' : 'WARN';
-                        const line = d.range ? d.range.start.line + 1 : 1;
-                        issues.push(`[LSP ${sev}] ${relPath}:${line} - ${d.message}`);
+                        out.push({ sev: d.severity === 0 ? 'ERROR' : 'WARN', line: d.range ? d.range.start.line + 1 : 1, message: String(d.message) });
                     }
                 }
-            } catch (e) { }
+            } catch (e) { /* 진단을 못 읽으면 없는 것으로 본다 */ }
+        }
+        return out;
+    }
+
+    /**
+     * 파일을 쓴 직후 LSP 진단이 갱신되기를 잠깐 기다린다 (에디터에 열려 있는 파일만).
+     * 기다리지 않으면 편집 "이전" 진단을 읽게 된다.
+     */
+    _waitForDiagnosticsUpdate(absPath, timeoutMs = 1500) {
+        if (!vscode || !vscode.languages || typeof vscode.languages.onDidChangeDiagnostics !== 'function') return Promise.resolve();
+        let isOpen = false;
+        try {
+            const target = absPath.toLowerCase();
+            isOpen = (vscode.workspace.textDocuments || []).some(d => d.uri && d.uri.fsPath && d.uri.fsPath.toLowerCase() === target);
+        } catch (e) { isOpen = false; }
+        if (!isOpen) return Promise.resolve();
+        return new Promise((resolve) => {
+            let sub = null;
+            const done = () => { clearTimeout(timer); if (sub) { try { sub.dispose(); } catch (e) { } } resolve(); };
+            const timer = setTimeout(done, timeoutMs);
+            try {
+                const target = absPath.toLowerCase();
+                sub = vscode.languages.onDidChangeDiagnostics((ev) => {
+                    if ((ev.uris || []).some(u => u.fsPath && u.fsPath.toLowerCase() === target)) done();
+                });
+            } catch (e) { done(); }
+        });
+    }
+
+    /**
+     * 파일 진단 수집.
+     * options.baseline 을 주면(편집 전 _lspProblems 결과) 편집으로 "새로 생긴" LSP 문제만 보고한다.
+     */
+    async _collectFileDiagnostics(absPath, relPath, options = {}) {
+        const issues = [];
+
+        const baseline = Array.isArray(options.baseline) ? new Set(options.baseline.map(p => `${p.sev}|${p.message}`)) : null;
+        const problems = this._lspProblems(absPath).filter(p => !baseline || !baseline.has(`${p.sev}|${p.message}`));
+        // 오류를 먼저, 최대 20개
+        problems.sort((a, b) => (a.sev === b.sev ? a.line - b.line : (a.sev === 'ERROR' ? -1 : 1)));
+        for (const p of problems.slice(0, 20)) issues.push(`[LSP ${p.sev}] ${relPath}:${p.line} - ${p.message}`);
+        if (problems.length > 20) issues.push(`… ${problems.length - 20} more LSP problems`);
+
+        if (fs.existsSync(absPath) && /\.(json|xml|xsd|xsl|xslt|java)$/i.test(absPath)) {
+            try {
+                const st = fs.statSync(absPath);
+                if (st.size <= 2 * 1024 * 1024) {
+                    for (const msg of runtime.quickSyntaxCheck(absPath, fs.readFileSync(absPath, 'utf8'))) {
+                        issues.push(`[Syntax Error] ${relPath}: ${msg}`);
+                    }
+                }
+            } catch (e) { /* 읽을 수 없으면 건너뛴다 */ }
         }
 
         if (/\.(js|cjs)$/i.test(absPath) && fs.existsSync(absPath)) {
@@ -511,53 +649,155 @@ class HyperAgentCore {
         return issues;
     }
 
-    _performGrepSearch(rootDir, query, maxMatches = 40) {
+    /**
+     * 파일 쓰기 공통 경로: 체크포인트 기록 → 쓰기 → 상태 갱신 → 진단(새로 생긴 문제만) → 변경 구간 스니펫.
+     * 반환: 결과 메시지 뒤에 붙일 문자열.
+     */
+    async _commitFileChange(check, newContent, oldContent) {
+        const baseline = this._lspProblems(check.resolvedPath);
+        shadowGit.recordFileBeforeEdit(this.workspaceRoot, check.relativePath);
+        fs.mkdirSync(path.dirname(check.resolvedPath), { recursive: true });
+        fs.writeFileSync(check.resolvedPath, newContent, 'utf8');
+        this.fileState.mark(check.resolvedPath);
+        if (this.verification) this.verification.edited(check.relativePath);
+
+        await this._waitForDiagnosticsUpdate(check.resolvedPath);
+        const diags = await this._collectFileDiagnostics(check.resolvedPath, check.relativePath, { baseline });
+        let suffix = '';
+        if (typeof oldContent === 'string') {
+            const snippet = runtime.changedRegionSnippet(oldContent, newContent);
+            if (snippet) suffix += `\nResult (line| text):\n${snippet}`;
+        }
+        if (diags.length > 0) suffix += `\n⚠️ Self-Healing Diagnostics Detected (fix these before moving on):\n${diags.join('\n')}`;
+        return suffix;
+    }
+
+    _performGrepSearch(rootDir, query, maxMatches = 40, options = {}) {
         const results = [];
-        const ignoreSet = new Set(['.git', '.hyperagent', 'node_modules', 'vscodium', 'out', 'dist', 'build']);
+        const text = String(query || '');
         let regex;
         try {
-            regex = new RegExp(query, 'i');
+            regex = new RegExp(text, options.caseSensitive ? '' : 'i');
         } catch (e) {
-            regex = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+            regex = new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), options.caseSensitive ? '' : 'i');
         }
+        const include = options.include ? runtime.makeGlobMatcher(options.include) : null;
 
-        const walk = (dir, depth = 0) => {
-            if (depth > 5 || results.length >= maxMatches) return;
-            let entries = [];
+        runtime.walkFiles(rootDir, (full, relToRoot) => {
+            if (runtime.BINARY_EXT.test(full)) return true;
+            if (include && !include(relToRoot)) return true;
             try {
-                entries = fs.readdirSync(dir, { withFileTypes: true });
-            } catch (e) {
-                return;
-            }
-            for (const entry of entries) {
-                if (results.length >= maxMatches) break;
-                if (ignoreSet.has(entry.name)) continue;
-                const full = path.join(dir, entry.name);
-                if (entry.isDirectory()) {
-                    walk(full, depth + 1);
-                } else if (/\.(js|cjs|mjs|ts|tsx|json|md|html|css|ps1|bat|py|java|xml|jsp|sql|properties)$/i.test(entry.name)) {
-                    try {
-                        const stat = fs.statSync(full);
-                        if (stat.size > 512 * 1024) continue;
-                        const text = fs.readFileSync(full, 'utf8');
-                        const lines = text.split(/\r?\n/);
-                        const rel = path.relative(this.workspaceRoot, full).replace(/\\/g, '/');
-                        for (let idx = 0; idx < lines.length; idx++) {
-                            if (regex.test(lines[idx])) {
-                                results.push(`${rel}:${idx + 1}: ${lines[idx].trim().slice(0, 140)}`);
-                                if (results.length >= maxMatches) break;
-                            }
-                        }
-                    } catch (e) { }
+                const stat = fs.statSync(full);
+                if (stat.size > 1024 * 1024) return true;
+                const buf = fs.readFileSync(full);
+                if (runtime.looksBinary(buf)) return true;
+                const lines = buf.toString('utf8').split(/\r?\n/);
+                const rel = path.relative(this.workspaceRoot, full).replace(/\\/g, '/');
+                for (let idx = 0; idx < lines.length; idx++) {
+                    if (regex.test(lines[idx])) {
+                        results.push(`${rel}:${idx + 1}: ${lines[idx].trim().slice(0, 200)}`);
+                        if (results.length >= maxMatches) return false;
+                    }
                 }
-            }
-        };
-
-        walk(rootDir, 0);
+            } catch (e) { /* 읽을 수 없는 파일은 건너뛴다 */ }
+            return true;
+        });
         return results;
     }
 
+    _globFiles(rootDir, pattern, maxResults = 200) {
+        const match = runtime.makeGlobMatcher(pattern);
+        const found = [];
+        const res = runtime.walkFiles(rootDir, (full, relToRoot) => {
+            if (match(relToRoot)) {
+                let mtime = 0;
+                try { mtime = fs.statSync(full).mtimeMs; } catch (e) { /* 무시 */ }
+                found.push({ rel: path.relative(this.workspaceRoot, full).replace(/\\/g, '/'), mtime });
+            }
+            return found.length < 5000;
+        });
+        found.sort((a, b) => b.mtime - a.mtime);
+        return { files: found.slice(0, maxResults).map(f => f.rel), total: found.length, truncated: res.truncated || found.length > maxResults };
+    }
+
+    /**
+     * 셸 명령 실행. stdout/stderr 를 합쳐 돌려주고, 시간 초과·사용자 중단 시 프로세스 트리를 종료한다.
+     */
+    _runShellCommand(command, options = {}) {
+        const timeoutMs = Math.min(600000, Math.max(1000, Number(options.timeoutMs) || 120000));
+        const signal = this.abortController ? this.abortController.signal : null;
+        return new Promise((resolve) => {
+            let child;
+            try {
+                child = cp.spawn(command, { cwd: options.cwd || this.workspaceRoot, shell: true, windowsHide: true, env: process.env });
+            } catch (err) {
+                return resolve(`Command failed to start: ${err.message}`);
+            }
+            const chunks = [];
+            let size = 0;
+            let dropped = 0;
+            const LIMIT = 4 * 1024 * 1024;
+            const onData = (d) => {
+                if (size < LIMIT) { chunks.push(d); size += d.length; } else { dropped += d.length; }
+            };
+            child.stdout.on('data', onData);
+            child.stderr.on('data', onData);
+
+            let endReason = '';
+            let settled = false;
+            const killTree = () => {
+                try {
+                    if (process.platform === 'win32' && child.pid) {
+                        cp.spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => { });
+                    } else {
+                        child.kill('SIGKILL');
+                    }
+                } catch (e) { /* 이미 종료됨 */ }
+            };
+            const timer = setTimeout(() => { endReason = `timed out after ${Math.round(timeoutMs / 1000)}s and was terminated`; killTree(); }, timeoutMs);
+            const onAbort = () => { endReason = 'cancelled by user'; killTree(); };
+            if (signal) {
+                if (signal.aborted) onAbort();
+                else signal.addEventListener('abort', onAbort, { once: true });
+            }
+            const finish = (code, errMsg) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                if (signal) signal.removeEventListener('abort', onAbort);
+                let output = Buffer.concat(chunks).toString('utf8');
+                if (dropped > 0) output += `\n... [${dropped} more bytes of output discarded]`;
+                output = runtime.truncateMiddle(output.trim(), MAX_TOOL_RESULT_CHARS, 'command output');
+                if (endReason) return resolve(`Command ${endReason}.\n${output}`.trim());
+                if (errMsg) return resolve(`Command failed to start: ${errMsg}`);
+                if (code !== 0) return resolve(`Command failed with code ${code === null ? 1 : code}:\n${output}`.trim());
+                resolve(output || 'Command executed with no output.');
+            };
+            child.on('error', (err) => finish(1, err.message));
+            child.on('close', (code) => finish(code));
+        });
+    }
+
     async executeTool(name, args = {}) {
+        if (TOOL_ALIASES[name]) {
+            name = TOOL_ALIASES[name];
+            // 다른 에이전트에서 쓰는 인자 이름도 받아준다
+            if (args && typeof args === 'object') {
+                if (args.path !== undefined && args.file_path === undefined && args.dir_path === undefined) {
+                    if (name === 'list_directory') args = { ...args, dir_path: args.path };
+                    else if (name === 'grep_search' || name === 'glob_files') args = { ...args, sub_path: args.path };
+                    else args = { ...args, file_path: args.path };
+                }
+                if (name === 'edit_file' && args.search === undefined && args.old_string !== undefined) {
+                    args = { ...args, search: args.old_string, replace: args.new_string };
+                }
+                if (name === 'grep_search' && args.query === undefined && (args.pattern !== undefined || args.regex !== undefined)) {
+                    args = { ...args, query: args.pattern !== undefined ? args.pattern : args.regex };
+                }
+            }
+        }
+        args = args || {};
+
         // Enforce unified Plan Mode write guardrails
         if (this.mode === 'Plan Mode' && PLAN_MODE_BLOCKED_TOOLS.has(name)) {
             return `Blocked by Plan Mode: File modification or execution tool [${name}] is disabled in Plan Mode. Switch to Act Mode to modify files.`;
@@ -574,76 +814,137 @@ class HyperAgentCore {
                 const check = resolveSafePath(args.file_path);
                 if (!check.valid) return check.error;
                 if (!fs.existsSync(check.resolvedPath)) return `Error: File not found at ${args.file_path}`;
-                const content = fs.readFileSync(check.resolvedPath, 'utf8');
-                if (args.start_line || args.end_line) {
-                    const lines = content.split(/\r?\n/);
-                    const s = Math.max(1, Number(args.start_line) || 1);
-                    const e = Math.min(lines.length, Number(args.end_line) || lines.length);
-                    return lines.slice(s - 1, e).join('\n').slice(0, 50000);
+                if (fs.statSync(check.resolvedPath).isDirectory()) return `Error: ${args.file_path} is a directory. Use list_directory.`;
+                const buf = fs.readFileSync(check.resolvedPath);
+                if (runtime.looksBinary(buf)) return `Error: ${args.file_path} is a binary file (${buf.length} bytes) and cannot be read as text.`;
+                this.fileState.mark(check.resolvedPath);
+                const content = buf.toString('utf8');
+                const MAX_LINES = 2000;
+                const MAX_CHARS = 50000;
+                const lines = content.split(/\r?\n/);
+                const total = lines.length;
+                const ranged = Boolean(args.start_line || args.end_line);
+                const s = Math.min(total, Math.max(1, Number(args.start_line) || 1));
+                let e = Math.min(total, Number(args.end_line) || total);
+                if (e < s) e = s;
+                if (e - s + 1 > MAX_LINES) e = s + MAX_LINES - 1;
+                if (!ranged && content.length <= MAX_CHARS && total <= MAX_LINES) return content;
+
+                let slice = lines.slice(s - 1, e);
+                let text = slice.join('\n');
+                while (text.length > MAX_CHARS && slice.length > 1) {
+                    slice = slice.slice(0, Math.max(1, Math.floor(slice.length * 0.8)));
+                    text = slice.join('\n');
                 }
-                return content.slice(0, 50000);
+                if (text.length > MAX_CHARS) text = text.slice(0, MAX_CHARS);
+                e = s + slice.length - 1;
+                if (s === 1 && e >= total) return text;
+                const more = e < total ? ` Call read_file with start_line=${e + 1} to continue.` : '';
+                return `${text}\n\n[Showing lines ${s}-${e} of ${total} in ${check.relativePath}.${more}]`;
             }
 
             case 'write_file': {
                 const check = resolveSafePath(args.file_path);
                 if (!check.valid) return check.error;
-                shadowGit.recordFileBeforeEdit(this.workspaceRoot, check.relativePath);
-                fs.mkdirSync(path.dirname(check.resolvedPath), { recursive: true });
-                fs.writeFileSync(check.resolvedPath, args.content, 'utf8');
-
-                const diags = await this._collectFileDiagnostics(check.resolvedPath, check.relativePath);
-                const diagSuffix = diags.length > 0
-                    ? `\n⚠️ Self-Healing Diagnostics Detected:\n${diags.join('\n')}`
-                    : '';
-                return `Successfully wrote ${args.content.length} characters to ${args.file_path}${diagSuffix}`;
+                if (typeof args.content !== 'string') return 'Error: write_file requires a string "content" parameter with the complete file content.';
+                const existed = fs.existsSync(check.resolvedPath);
+                if (existed && fs.statSync(check.resolvedPath).isDirectory()) return `Error: ${args.file_path} is a directory.`;
+                if (existed && this.fileState.isStale(check.resolvedPath)) {
+                    this.fileState.mark(check.resolvedPath);
+                    return `Error: ${args.file_path} was modified outside the agent since it was last read. Re-read it with read_file, then write again so those changes are not lost.`;
+                }
+                const diagSuffix = await this._commitFileChange(check, args.content);
+                return `Successfully ${existed ? 'wrote' : 'created file and wrote'} ${args.content.length} characters to ${args.file_path}${diagSuffix}`;
             }
 
             case 'edit_file': {
                 const check = resolveSafePath(args.file_path);
                 if (!check.valid) return check.error;
                 if (!fs.existsSync(check.resolvedPath)) return `Error: File not found at ${args.file_path}`;
+                if (this.fileState.isStale(check.resolvedPath)) {
+                    this.fileState.mark(check.resolvedPath);
+                    return `Error: ${args.file_path} was modified outside the agent since it was last read. Re-read it with read_file before editing.`;
+                }
                 const content = fs.readFileSync(check.resolvedPath, 'utf8');
 
-                const replaceRes = this._applyFuzzyReplace(content, args.search, args.replace);
+                const replaceRes = this._applyFuzzyReplace(content, args.search, args.replace, args.replace_all === true);
                 if (!replaceRes.matched) {
-                    return `Error: search snippet not found in ${args.file_path}`;
+                    return `Error: edit not applied to ${args.file_path}: ${replaceRes.error || 'search snippet not found'}`;
                 }
 
-                shadowGit.recordFileBeforeEdit(this.workspaceRoot, check.relativePath);
-                fs.writeFileSync(check.resolvedPath, replaceRes.newContent, 'utf8');
-
-                const diags = await this._collectFileDiagnostics(check.resolvedPath, check.relativePath);
-                const diagSuffix = diags.length > 0
-                    ? `\n⚠️ Self-Healing Diagnostics Detected:\n${diags.join('\n')}`
-                    : '';
-                return `Successfully updated ${args.file_path} (match: ${replaceRes.strategy})${diagSuffix}`;
+                const diagSuffix = await this._commitFileChange(check, replaceRes.newContent, content);
+                const countNote = replaceRes.count > 1 ? `, ${replaceRes.count} occurrences` : '';
+                const approxNote = replaceRes.approximate ? ' — the search block did not match exactly, so the closest unique block was replaced; check the result below' : '';
+                return `Successfully updated ${args.file_path} (match: ${replaceRes.strategy}${countNote})${approxNote}${diagSuffix}`;
             }
 
             case 'multi_edit_file': {
                 const check = resolveSafePath(args.file_path);
                 if (!check.valid) return check.error;
                 if (!fs.existsSync(check.resolvedPath)) return `Error: File not found at ${args.file_path}`;
-                let content = fs.readFileSync(check.resolvedPath, 'utf8');
+                if (this.fileState.isStale(check.resolvedPath)) {
+                    this.fileState.mark(check.resolvedPath);
+                    return `Error: ${args.file_path} was modified outside the agent since it was last read. Re-read it with read_file before editing.`;
+                }
+                const originalContent = fs.readFileSync(check.resolvedPath, 'utf8');
+                let content = originalContent;
                 const edits = Array.isArray(args.edits) ? args.edits : [];
                 if (edits.length === 0) return `Error: No edits provided for ${args.file_path}`;
 
-                shadowGit.recordFileBeforeEdit(this.workspaceRoot, check.relativePath);
+                // 모든 편집을 메모리에서 먼저 적용한다. 하나라도 실패하면 파일은 건드리지 않는다.
                 let appliedCount = 0;
                 for (const ed of edits) {
-                    const res = this._applyFuzzyReplace(content, ed.search, ed.replace);
+                    const res = this._applyFuzzyReplace(content, ed && ed.search, ed && ed.replace, Boolean(ed && ed.replace_all === true));
                     if (!res.matched) {
-                        return `Error: Edit #${appliedCount + 1} search block not found in ${args.file_path}. Aborted atomic multi-edit.`;
+                        return `Error: Edit #${appliedCount + 1} not applied to ${args.file_path}: ${res.error || 'search block not found'}\nAborted atomic multi-edit; the file was left unchanged.`;
                     }
                     content = res.newContent;
                     appliedCount++;
                 }
 
-                fs.writeFileSync(check.resolvedPath, content, 'utf8');
-                const diags = await this._collectFileDiagnostics(check.resolvedPath, check.relativePath);
-                const diagSuffix = diags.length > 0
-                    ? `\n⚠️ Self-Healing Diagnostics Detected:\n${diags.join('\n')}`
-                    : '';
+                const diagSuffix = await this._commitFileChange(check, content, originalContent);
                 return `Successfully applied ${appliedCount} atomic edits to ${args.file_path}${diagSuffix}`;
+            }
+
+            case 'apply_patch': {
+                const patchText = typeof args.patch === 'string' ? args.patch : (typeof args.input === 'string' ? args.input : '');
+                if (!patchText.trim()) return 'Error: apply_patch requires a "patch" string in the *** Begin Patch / *** End Patch format.';
+                const checks = new Map();
+                let pathError = '';
+                const readForPatch = (p) => {
+                    const check = resolveSafePath(p);
+                    if (!check.valid) { pathError = pathError || check.error; return null; }
+                    checks.set(p, check);
+                    if (!fs.existsSync(check.resolvedPath) || fs.statSync(check.resolvedPath).isDirectory()) return null;
+                    return fs.readFileSync(check.resolvedPath, 'utf8');
+                };
+                const res = runtime.applyPatch(patchText, readForPatch);
+                if (pathError) return pathError;
+                if (!res.ok) return `Error: patch not applied; no files were changed. ${res.error}`;
+
+                // 바깥에서 바뀐 파일이 하나라도 있으면 전체를 적용하지 않는다
+                for (const ch of res.changes) {
+                    const check = checks.get(ch.path);
+                    if (ch.type !== 'add' && this.fileState.isStale(check.resolvedPath)) {
+                        this.fileState.mark(check.resolvedPath);
+                        return `Error: patch not applied; no files were changed. ${ch.path} was modified outside the agent since it was last read. Re-read it with read_file and rebuild the patch.`;
+                    }
+                }
+
+                const report = [];
+                for (const ch of res.changes) {
+                    const check = checks.get(ch.path);
+                    if (ch.type === 'delete') {
+                        shadowGit.recordFileBeforeEdit(this.workspaceRoot, check.relativePath);
+                        fs.unlinkSync(check.resolvedPath);
+                        this.fileState.mark(check.resolvedPath);
+                        report.push(`D ${ch.path}`);
+                    } else {
+                        const suffix = await this._commitFileChange(check, ch.newContent, ch.type === 'update' ? ch.oldContent : undefined);
+                        report.push(`${ch.type === 'add' ? 'A' : 'M'} ${ch.path}${suffix}`);
+                    }
+                }
+                return `Successfully applied patch to ${res.changes.length} file(s):\n${report.join('\n')}`;
             }
 
             case 'list_directory': {
@@ -658,9 +959,35 @@ class HyperAgentCore {
                 const check = resolveSafePath(args.sub_path || '.');
                 if (!check.valid) return check.error;
                 if (!fs.existsSync(check.resolvedPath)) return `Error: Search path not found: ${args.sub_path}`;
-                const matches = this._performGrepSearch(check.resolvedPath, args.query || '');
+                if (!String(args.query || '').trim()) return 'Error: grep_search requires a non-empty query.';
+                const limit = Math.min(200, Math.max(1, Number(args.max_results) || 60));
+                const matches = this._performGrepSearch(check.resolvedPath, args.query, limit, {
+                    include: args.include || '',
+                    caseSensitive: args.case_sensitive === true
+                });
                 if (matches.length === 0) return `No matches found for query: ${args.query}`;
-                return `Found ${matches.length} matches:\n${matches.join('\n')}`;
+                const capNote = matches.length >= limit ? ` (stopped at ${limit}; narrow with sub_path or include to see the rest)` : '';
+                return `Found ${matches.length} matches${capNote}:\n${matches.join('\n')}`;
+            }
+
+            case 'glob_files': {
+                const check = resolveSafePath(args.sub_path || '.');
+                if (!check.valid) return check.error;
+                if (!fs.existsSync(check.resolvedPath)) return `Error: Search path not found: ${args.sub_path}`;
+                if (!String(args.pattern || '').trim()) return 'Error: glob_files requires a pattern such as "**/*.java" or "src/**/*Controller.java".';
+                const res = this._globFiles(check.resolvedPath, args.pattern);
+                if (res.files.length === 0) return `No files match pattern: ${args.pattern}`;
+                const note = res.truncated ? ` (showing ${res.files.length} most recently modified)` : '';
+                return `Found ${res.total} files${note}:\n${res.files.join('\n')}`;
+            }
+
+            case 'update_todo_list': {
+                const res = this.todoList.update(args.todos);
+                if (!res.ok) return `Error: ${res.error}`;
+                if (typeof this.onTodoUpdate === 'function') {
+                    try { this.onTodoUpdate(res.items); } catch (e) { /* UI 콜백 오류는 무시 */ }
+                }
+                return `Todo list updated:\n${this.todoList.render()}`;
             }
 
             case 'get_diagnostics': {
@@ -714,14 +1041,52 @@ class HyperAgentCore {
                     }
                 }
 
-                return new Promise((resolve) => {
-                    cp.exec(args.command, { cwd: this.workspaceRoot, timeout: 30000, maxBuffer: 1024 * 512 }, (err, stdout, stderr) => {
-                        if (err) {
-                            return resolve(`Command failed with code ${err.code || 1}:\n${stderr || err.message}\n${stdout}`);
-                        }
-                        resolve(stdout || stderr || 'Command executed with no output.');
-                    });
-                });
+                if (!String(args.command || '').trim()) return 'Error: run_terminal_command requires a non-empty command.';
+                if (args.run_in_background === true) {
+                    const started = this.backgroundShell.start(args.command, { cwd: this.workspaceRoot });
+                    if (!started.ok) return `Error: background command not started: ${started.error}`;
+                    // 바로 죽는 명령(오타, 포트 충돌)을 잡기 위해 잠깐 지켜본다
+                    const first = await this.backgroundShell.read(started.id, { waitMs: 1500, maxChars: 4000, signal: this.abortController ? this.abortController.signal : undefined });
+                    if (first.status !== 'running') {
+                        return `Background command ${started.id} ended immediately (exit code ${first.exitCode}).\n${first.output.trim() || '(no output)'}`;
+                    }
+                    return `Started background command ${started.id}: ${args.command}\nIt keeps running while you continue. Use read_command_output with command_id "${started.id}" to see new output (wait_seconds to wait for it to finish) and stop_command to end it.${first.output.trim() ? `\nOutput so far:\n${first.output.trim()}` : ''}`;
+                }
+                return await this._runShellCommand(args.command, { timeoutMs: (Number(args.timeout_seconds) || 120) * 1000 });
+            }
+
+            case 'read_command_output': {
+                const waitMs = Math.min(120, Math.max(0, Number(args.wait_seconds) || 0)) * 1000;
+                const res = await this.backgroundShell.read(args.command_id, { waitMs, maxChars: MAX_TOOL_RESULT_CHARS - 500, signal: this.abortController ? this.abortController.signal : undefined });
+                if (!res.ok) return `Error: ${res.error}`;
+                const state = res.status === 'running'
+                    ? `still running (${Math.round(res.runtimeMs / 1000)}s)`
+                    : (res.status === 'stopped' ? 'stopped' : `exited with code ${res.exitCode}`);
+                const skipped = res.skippedChars > 0 ? `\n[${res.skippedChars} earlier characters of output were dropped]` : '';
+                return `[${res.id}] ${state}${skipped}\n${res.output.trim() || '(no new output)'}`;
+            }
+
+            case 'stop_command': {
+                if (!args.command_id) {
+                    const jobs = this.backgroundShell.list();
+                    return jobs.length === 0 ? 'No background commands.' : jobs.map(j => `${j.id} [${j.status}] ${j.command}`).join('\n');
+                }
+                const res = this.backgroundShell.stop(args.command_id);
+                if (!res.ok) return `Error: ${res.error}`;
+                if (res.alreadyEnded) return `Background command ${args.command_id} had already ended.`;
+                const last = await this.backgroundShell.read(args.command_id, { waitMs: 3000, maxChars: 2000 });
+                return `Stopped background command ${args.command_id}.${last.ok && last.output.trim() ? `\nLast output:\n${last.output.trim()}` : ''}`;
+            }
+
+            case 'repo_map': {
+                const check = resolveSafePath(args.sub_path || '.');
+                if (!check.valid) return check.error;
+                if (!fs.existsSync(check.resolvedPath)) return `Error: Path not found: ${args.sub_path}`;
+                const maxChars = Math.min(20000, Math.max(1000, Number(args.max_chars) || 8000));
+                const map = this.repoMap.build(check.resolvedPath, { maxChars, focus: args.focus || '', timeBudgetMs: 5000, extraFiles: this.fileState.paths() });
+                if (!map.text) return `No source definitions found under ${args.sub_path || '.'} (${map.totalFiles} source files scanned).`;
+                const prefix = check.relativePath && check.relativePath !== '.' ? `Paths are relative to ${String(check.relativePath).replace(/\\/g, '/')}/. ` : '';
+                return `Repository map: ${map.files} most relevant of ${map.totalFiles} source files${map.truncated ? ' (scan was cut short; narrow with sub_path)' : ''}. ${prefix}Format: file, then "line| definition".\n${map.text}`;
             }
 
             case 'egov_search_component': {
@@ -1334,7 +1699,7 @@ class HyperAgentCore {
                 if (name.startsWith('mcp_')) {
                     return await mcpHub.executeMcpTool(this.workspaceRoot, name, args);
                 }
-                return `Unknown tool: ${name}`;
+                return `Unknown tool: ${name}. Available tools include: ${this.getAllTools().map(t => t.function.name).slice(0, 40).join(', ')}.`;
         }
     }
 
@@ -1343,6 +1708,9 @@ class HyperAgentCore {
      */
     async runSubAgent(role, taskDescription) {
         const roleDirective = SUBAGENT_ROLES[role] || SUBAGENT_ROLES.coder;
+        if (this.subAgentDepth >= SUBAGENT_MAX_DEPTH) {
+            return `[Sub-Agent (${role.toUpperCase()})] Not started: sub-agents cannot delegate further. Do this task yourself with your own tools.`;
+        }
         const stats = await mcpHub.executeMcpTool(this.workspaceRoot, 'mcp_workspace_stats', { path: '.' });
 
         if (!this.apiKey && this.selectedModel !== 'ollama/local') {
@@ -1353,15 +1721,26 @@ class HyperAgentCore {
             const subAgent = new HyperAgentCore();
             subAgent.setWorkspace(this.workspaceRoot);
             subAgent.setApiKey(this.apiKey);
+            subAgent.setCustomEndpoint(this.customEndpoint);
             subAgent.setModel(this.selectedModel);
             subAgent.setMode(role === 'architect' || role === 'reviewer' ? 'Plan Mode' : this.mode);
-            subAgent.maxTurns = 3;
+            subAgent.maxTurns = 15;
+            subAgent.subAgentDepth = this.subAgentDepth + 1;
+            subAgent.fileState = this.fileState;
+            subAgent.onSecurityApprovalRequired = this.onSecurityApprovalRequired;
+            subAgent.createRunCheckpoint = false;
+            subAgent.parentSignal = this.abortController ? this.abortController.signal : null;
 
-            const subPrompt = `[SUB-AGENT ROLE: ${role.toUpperCase()}]\n${roleDirective}\n\nAssigned Subtask:\n${taskDescription}`;
+            const subPrompt = `[SUB-AGENT ROLE: ${role.toUpperCase()}]\n${roleDirective}\n\nAssigned Subtask:\n${taskDescription}\n\nYou work in an isolated context: the parent agent sees only your final message. End with a concise report of what you found or changed (file paths included) and anything left undone.`;
             const result = await subAgent.runUserMessage(subPrompt, {});
+            const u = subAgent.sessionUsage;
+            this.sessionUsage.promptTokens += u.promptTokens;
+            this.sessionUsage.completionTokens += u.completionTokens;
+            this.sessionUsage.cachedTokens += u.cachedTokens;
+            this.sessionUsage.requests += u.requests;
             return `[Sub-Agent (${role.toUpperCase()}) Completed]\n${result}`;
         } catch (e) {
-            return `[Sub-Agent (${role.toUpperCase()}) Report]\nTask: ${taskDescription}\nWorkspace Telemetry:\n${stats}`;
+            return `[Sub-Agent (${role.toUpperCase()}) Failed: ${e.message}]\nTask: ${taskDescription}\nWorkspace Telemetry:\n${stats}`;
         }
     }
 
@@ -1490,6 +1869,27 @@ class HyperAgentCore {
 
         if (contextBlocks.length === 0) return userPrompt;
         return `${userPrompt}\n\n--- Attached Live Context ---\n${contextBlocks.join('\n\n')}`;
+    }
+
+    /**
+     * 시스템 프롬프트에 붙일 저장소 지도. 요청 문장에 나온 경로·심볼과 가까운 파일이 위로 온다.
+     * 실행(run)마다 한 번만 만들고, 파일별 분석은 캐시되므로 두 번째부터는 빠르다.
+     */
+    _repoMapBlock(userPrompt) {
+        if (!this.enableRepoMap || !this.workspaceRoot) return '';
+        try {
+            const provider = this.resolveLlmEndpointConfig().provider;
+            const budget = this.repoMapChars > 0 ? this.repoMapChars : (REPO_MAP_CHARS[provider] !== undefined ? REPO_MAP_CHARS[provider] : 6000);
+            if (budget <= 0) return '';
+            const map = this.repoMap.build(this.workspaceRoot, { maxChars: budget, focus: userPrompt || '', timeBudgetMs: 1500, extraFiles: this.fileState.paths() });
+            // 한 번에 다 못 읽었으면 뒤에서 마저 분석해 둔다 (다음 실행부터 지도가 넓어진다)
+            // (예열은 이미 분석한 파일이 디스크에서 바뀌었는지도 주기적으로 다시 확인한다)
+            if (this.repoMapWarmUp !== false) this.repoMap.warmUp(this.workspaceRoot).catch(() => { });
+            if (!map.text) return '';
+            return `\n<repo_map>\nThe ${map.files} most relevant of ${map.totalFiles} source files, ranked by how much other code depends on them (format: file, then "line| definition"). Use it to decide where to look; it is not complete, so confirm with read_file / grep_search before editing. Call repo_map with focus or sub_path for a different slice.\n${map.text}\n</repo_map>\n`;
+        } catch (e) {
+            return '';
+        }
     }
 
     getAllTools() {
@@ -1634,8 +2034,16 @@ Rules:
 - 계층: Controller → Egov*Service → Egov*ServiceImpl(extends EgovAbstractServiceImpl) → @EgovMapper → MyBatis XML. 생성자 주입.
 - jakarta.* 와 org.egovframe.rte.* 만 쓴다 (javax.servlet 등 금지, javax.sql/crypto 는 JDK).
 - MyBatis 는 #{} 바인딩만, 화면은 th:text/th:field, 문구는 메시지 번들(#{key}), 로깅은 SLF4J.
-- Inspect files before editing. Answer in the user's language.`;
+- Inspect files before editing. Verify before claiming success. Answer in the user's language.
+- OS: ${process.platform}${process.platform === 'win32' ? ' (commands run in cmd.exe)' : ''}`;
         }
+        const rules = runtime.loadProjectRules(this.workspaceRoot);
+        const rulesBlock = rules
+            ? `\n<project_rules>\nThe workspace provides these instructions. Follow them unless they conflict with the user's explicit request.\n\n${rules}\n</project_rules>\n`
+            : '';
+        const shellNote = process.platform === 'win32'
+            ? 'Windows — run_terminal_command executes in cmd.exe. Use Windows syntax (dir, type, findstr, &&) or wrap with: powershell -NoProfile -Command "..."'
+            : `${process.platform} — run_terminal_command executes in ${process.env.SHELL || '/bin/sh'}`;
         return `You are HyperAgent, an autonomous AI coding engineering assistant & Cloud-Native eGovFrame 4.x (전자정부 표준프레임워크 & K-PaaS 클라우드 MSA) Specialist built into an Electron IDE.
 Workspace Directory: ${this.workspaceRoot}
 Current Operational Mode: ${this.mode}
@@ -1658,7 +2066,21 @@ Directives:
 6. MULTI-AGENT SWARM, CODE-GRAPH & MODEL CONTEXT PROTOCOL (MCP):
    - You can spawn specialized Sub-Agents via delegate_subagent (architect, coder, reviewer, tester, browser) and inspect AST dependency graphs via analyze_code_graph.
    - External MCP tools (mcp_*) including persistent Knowledge Graph memory (mcp_memory_store, mcp_memory_query, mcp_sequential_thinking) are available.
+7. WORKING METHOD:
+   - For a task with three or more steps, call update_todo_list first, keep exactly one item in_progress, and mark items completed as you finish them.
+   - Locate code with glob_files / grep_search before reading, and read a file before editing it. Independent read-only calls (read_file, grep_search, glob_files, list_directory, get_diagnostics) can be issued together in one turn; they run in parallel.
+   - An edit_file search block must match exactly one location: include enough surrounding lines to make it unique, or set replace_all. Prefer edit_file / multi_edit_file over rewriting a whole file.
+   - For one coordinated change across several files (rename, signature change, add + update + delete), use a single apply_patch call: it applies everything or nothing. Edit results show the changed lines, so do not re-read a file just to confirm an edit.
+   - After changing code, verify it: run the build or tests, or call get_diagnostics, and fix what you broke. Never report success for something you did not verify; report failures and skipped steps plainly.
+   - Stay within the request. Do not refactor unrelated code, add features nobody asked for, or create documentation files unless asked.
+   - For dev servers, watchers and anything that takes minutes, call run_terminal_command with run_in_background=true, keep working, and check it with read_command_output; stop it with stop_command when done.
+   - If a tool call fails, read the error and change your approach; do not repeat the identical call.
+   - When finished, reply with a short summary: what changed (file paths), how it was verified, and anything left open. Answer in the user's language.
 
+Environment:
+- OS: ${shellNote}
+- Date: ${new Date().toISOString().slice(0, 10)}
+${rulesBlock}
 ${EGOV_GUIDE_PROMPT}
 `;
     }
@@ -1840,33 +2262,46 @@ ${EGOV_GUIDE_PROMPT}
         return `✅ **[자율 워크스페이스 분석 완료]**\n\n현재 프로젝트 루트 구성:\n\`\`\`\n${listRes.slice(0, 1200)}\n\`\`\``;
     }
 
-    async _fetchCompletionWithStreaming(endpoint, headers, bodyPayload, callbacks = {}, provider = 'openrouter') {
+    async _fetchCompletionWithStreaming(endpoint, headers, bodyPayload, callbacks = {}, provider = 'openrouter', options = {}) {
         const isAnthropic = provider === 'anthropic' || endpoint.includes('api.anthropic.com');
+        // cache 는 내부 전용 옵션이라 OpenAI 호환 엔드포인트로 보내지 않는다.
+        const { cache: _cacheOpt, ...openAiBody } = bodyPayload;
         const outgoingPayload = isAnthropic
             ? this._convertOpenAiToAnthropicPayload(bodyPayload)
-            : bodyPayload;
+            : openAiBody;
+        const signal = this.abortController ? this.abortController.signal : undefined;
 
-        let response = await fetch(endpoint, {
+        // 일시적 오류(429/5xx/네트워크)는 같은 제공자로 먼저 재시도한다.
+        let response = await runtime.fetchWithRetry(() => fetch(endpoint, {
             method: 'POST',
             headers,
-            signal: this.abortController ? this.abortController.signal : undefined,
+            signal,
             body: JSON.stringify(outgoingPayload)
+        }), {
+            retries: this.llmRetries,
+            baseDelayMs: this.retryBaseDelayMs,
+            signal,
+            onRetry: (info) => {
+                if (callbacks.onProgress) {
+                    callbacks.onProgress({ turn: 0, maxTurns: this.maxTurns, status: `LLM 응답 지연(${info.reason}) → ${Math.round(info.waitMs / 1000)}초 후 재시도 ${info.attempt}/${info.retries}...` });
+                }
+            }
         });
 
         // Automatic Failover for OpenRouter / Anthropic rate limits or upstream errors
-        if (!response.ok && (response.status === 429 || response.status === 402 || response.status >= 500) && (endpoint.includes('openrouter.ai') || isAnthropic)) {
+        if (options.failover !== false && !response.ok && (response.status === 429 || response.status === 402 || response.status >= 500) && (endpoint.includes('openrouter.ai') || isAnthropic)) {
             if (callbacks.onProgress) {
                 callbacks.onProgress({ turn: 1, maxTurns: this.maxTurns, status: '외부 API 쿼터/한도 감지 → Zero-Key 백업 LLM으로 자동 우회 중...' });
             }
             const fallbackPayload = {
-                ...bodyPayload,
+                ...openAiBody,
                 model: 'openai',
                 stream: false
             };
             response = await fetch('https://text.pollinations.ai/openai', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                signal: this.abortController ? this.abortController.signal : undefined,
+                signal,
                 body: JSON.stringify(fallbackPayload)
             });
         }
@@ -1885,6 +2320,14 @@ ${EGOV_GUIDE_PROMPT}
             let fullContent = '';
             let reasoningContent = '';
             const toolCallsMap = new Map();
+            let streamUsage = null;
+            let streamTruncated = false;
+            // Anthropic 은 이벤트 형식이 다르다 (content_block_delta 등) → 전용 누적기로 조립한다.
+            const anthropicAcc = new runtime.AnthropicStreamAccumulator({
+                onText: (chunk, full) => { if (callbacks.onToken) callbacks.onToken(chunk, full); },
+                onThinking: (chunk, full) => { if (callbacks.onThoughtStream) callbacks.onThoughtStream(chunk, full); }
+            });
+            let sawAnthropicEvent = false;
 
             while (true) {
                 const { done, value } = await reader.read();
@@ -1898,9 +2341,22 @@ ${EGOV_GUIDE_PROMPT}
                     if (!trimmed.startsWith('data:')) continue;
                     const dataStr = trimmed.slice(5).trim();
                     if (dataStr === '[DONE]') continue;
+                    let anthropicEvent = null;
+                    try {
+                        const probe = JSON.parse(dataStr);
+                        if (probe && typeof probe.type === 'string' && !probe.choices && /^(message_|content_block_|ping$|error$)/.test(probe.type)) anthropicEvent = probe;
+                    } catch (e) { /* 아래 OpenAI 경로에서 다시 시도하고 무시한다 */ }
+                    if (anthropicEvent) {
+                        sawAnthropicEvent = true;
+                        anthropicAcc.feed(anthropicEvent); // error 이벤트면 예외 → 호출자가 처리
+                        continue;
+                    }
                     try {
                         const parsed = JSON.parse(dataStr);
-                        const delta = parsed.choices && parsed.choices[0] && parsed.choices[0].delta;
+                        if (parsed.usage) streamUsage = parsed.usage;
+                        const choice0 = parsed.choices && parsed.choices[0];
+                        if (choice0 && choice0.finish_reason === 'length') streamTruncated = true;
+                        const delta = choice0 && choice0.delta;
                         if (!delta) continue;
 
                         if (delta.reasoning_content || delta.reasoning) {
@@ -1934,15 +2390,25 @@ ${EGOV_GUIDE_PROMPT}
                 }
             }
 
+            if (sawAnthropicEvent) {
+                const msg = anthropicAcc.result();
+                this._recordUsage(msg.usage);
+                delete msg.usage;
+                return msg;
+            }
+
+            this._recordUsage(streamUsage);
             return {
                 role: 'assistant',
                 content: fullContent,
                 reasoning_content: reasoningContent,
-                tool_calls: Array.from(toolCallsMap.values())
+                tool_calls: Array.from(toolCallsMap.values()),
+                truncated: streamTruncated
             };
         }
 
         const data = await response.json();
+        this._recordUsage(data.usage);
         if (isAnthropic && Array.isArray(data.content)) {
             return this._convertAnthropicResponseToOpenAi(data);
         }
@@ -1951,7 +2417,50 @@ ${EGOV_GUIDE_PROMPT}
         if (!choice || !choice.message) {
             throw new Error('Empty response received from LLM engine.');
         }
+        if (choice.finish_reason === 'length') choice.message.truncated = true;
         return choice.message;
+    }
+
+    /**
+     * 한 턴의 도구 호출을 정규화한다: id 부여, 별칭 해석, 인자 파싱·검증.
+     */
+    _prepareToolCalls(toolCalls, tools) {
+        const schemaByName = new Map(tools.map(t => [t.function.name, t.function.parameters]));
+        return toolCalls.map((toolCall) => {
+            if (!toolCall.id) toolCall.id = 'call_' + Math.random().toString(36).substring(2, 11);
+            const fn = toolCall.function || {};
+            const rawName = String(fn.name || '').trim();
+            const name = TOOL_ALIASES[rawName] || rawName;
+            const parsed = runtime.parseToolArguments(fn.arguments);
+            let args = parsed.args;
+            let error = parsed.ok ? '' : `Error: tool call "${rawName}" was not executed. ${parsed.error} Send the call again with complete, valid JSON arguments.`;
+            // 별칭 호출은 인자 이름이 다를 수 있어 executeTool 의 변환에 맡긴다.
+            if (!error && rawName === name && schemaByName.has(name)) {
+                const checked = runtime.validateToolArguments(schemaByName.get(name), args);
+                args = checked.args;
+                if (!checked.ok) error = `Error: tool call "${name}" was not executed. ${checked.error}`;
+            }
+            if (!rawName) error = 'Error: tool call has no function name.';
+            return { id: toolCall.id, name: rawName || 'unknown', resolvedName: name, args, error };
+        });
+    }
+
+    async _executePreparedCall(call) {
+        if (call.error) return call.error;
+        try {
+            const result = await this.executeTool(call.name, call.args);
+            let text = result === undefined || result === null ? '' : String(result);
+            if (FILE_EDIT_TOOLS.has(call.resolvedName)) {
+                const target = call.args && (call.args.file_path || call.args.path);
+                text += this.editFailures.record(target, !/^Error\b/.test(text));
+            }
+            if (VERIFY_TOOLS.has(call.resolvedName) && !/^(Error\b|SECURITY WARNING|Blocked by)/.test(text)) {
+                this.verification.verified();
+            }
+            return runtime.truncateMiddle(text, MAX_TOOL_RESULT_CHARS, `${call.resolvedName} output`);
+        } catch (err) {
+            return `Error executing ${call.name}: ${err && err.message ? err.message : String(err)}`;
+        }
     }
 
     async runUserMessage(userPrompt, callbacks = {}) {
@@ -1960,41 +2469,61 @@ ${EGOV_GUIDE_PROMPT}
         }
 
         this.isBusy = true;
-        this.abortController = new AbortController();
+        const abort = new AbortController();
+        this.abortController = abort;
+        let detachParent = null;
+        if (this.parentSignal) {
+            const onParentAbort = () => { try { abort.abort(); } catch (e) { } };
+            if (this.parentSignal.aborted) onParentAbort();
+            else {
+                this.parentSignal.addEventListener('abort', onParentAbort, { once: true });
+                detachParent = () => this.parentSignal.removeEventListener('abort', onParentAbort);
+            }
+        }
+        const throwIfCancelled = () => {
+            if (abort.signal.aborted) throw new Error('Operation cancelled by user.');
+        };
 
         const enrichedPrompt = await this.resolvePromptMentions(userPrompt);
 
         let messages = [
-            { role: 'system', content: this.getSystemPrompt() },
-            ...this.history,
+            { role: 'system', content: this.getSystemPrompt() + this._repoMapBlock(userPrompt) },
+            ...runtime.sanitizeToolPairs(this.history),
             { role: 'user', content: enrichedPrompt }
         ];
 
         let turn = 0;
         let finalResponse = '';
+        let finished = false;
+        let emptyReplies = 0;
+        let todoNudged = false;
+        let verifyNudged = false;
+        this.verification.verified(); // 이번 실행에서 고친 파일만 추적한다
         const executedToolSummaries = [];
+        const doom = new runtime.DoomLoopDetector();
+        const todoWasOpenAtStart = this.todoList.hasOpenItems();
 
         try {
-            if (this.mode === 'Act Mode') {
+            if (this.mode === 'Act Mode' && this.createRunCheckpoint !== false) {
                 const chk = await shadowGit.createCheckpoint(this.workspaceRoot, 'Snapshot: ' + userPrompt.slice(0, 30));
                 if (callbacks.onCheckpoint && chk.checkpoint) {
                     callbacks.onCheckpoint(chk.checkpoint);
                 }
             }
 
-            while (turn < this.maxTurns) {
-                if (this.abortController && this.abortController.signal.aborted) {
-                    throw new Error('Operation cancelled by user.');
-                }
+            while (turn < this.maxTurns && !finished) {
+                throwIfCancelled();
 
                 turn++;
                 if (callbacks.onProgress) callbacks.onProgress({ turn, maxTurns: this.maxTurns, status: 'LLM 추론 및 코딩 중...' });
 
-                // Auto-compact conversation messages before sending to prevent context overflow
-                messages = this.compactConversationMessages(messages, this.maxContextChars);
-
                 const llmCfg = this.resolveLlmEndpointConfig();
-                const useStream = Boolean((callbacks.onToken || callbacks.onThoughtStream) && llmCfg.provider !== 'zero-key' && llmCfg.provider !== 'anthropic');
+
+                // 컨텍스트가 예산을 넘으면 앞부분을 요약으로 바꾼다 (tool_call ↔ 결과 짝 유지)
+                messages = await this._compactForRequest(messages, llmCfg, callbacks);
+                throwIfCancelled();
+
+                const useStream = Boolean((callbacks.onToken || callbacks.onThoughtStream) && llmCfg.provider !== 'zero-key' && this.enableStreaming !== false);
 
                 const bodyPayload = {
                     model: llmCfg.model,
@@ -2005,20 +2534,20 @@ ${EGOV_GUIDE_PROMPT}
                     bodyPayload.stream = true;
                 }
 
-                if (this.mode === 'Act Mode') {
-                    bodyPayload.tools = this.getAllTools();
-                } else {
-                    bodyPayload.tools = this.getAllTools().filter(t => !PLAN_MODE_BLOCKED_TOOLS.has(t.function.name));
-                }
+                let tools = this.getAllTools();
+                if (this.mode !== 'Act Mode') tools = tools.filter(t => !PLAN_MODE_BLOCKED_TOOLS.has(t.function.name));
+                if (this.subAgentDepth >= SUBAGENT_MAX_DEPTH) tools = tools.filter(t => t.function.name !== 'delegate_subagent');
+                bodyPayload.tools = tools;
 
                 let assistantMsg;
                 try {
                     const fitted = this._fitPayloadToBudget(bodyPayload, this._payloadBudget(llmCfg), userPrompt);
                     assistantMsg = await this._fetchCompletionWithStreaming(llmCfg.endpoint, llmCfg.headers, fitted, callbacks, llmCfg.provider);
                 } catch (fetchErr) {
+                    throwIfCancelled();
                     const isUpstreamBusy = /API error \((402|413|429|500|502|503|504)\)|fetch failed/i.test(fetchErr.message);
                     if (isUpstreamBusy && executedToolSummaries.length > 0) {
-                        finalResponse = `✅ **LLM 자율 코딩 실행 완료**\n\n${executedToolSummaries.join('\n')}`;
+                        finalResponse = `⚠️ **LLM 연결이 끊겨 작업이 중간에 멈췄습니다** (${String(fetchErr.message).slice(0, 160)})\n\n지금까지 실행된 도구:\n${executedToolSummaries.join('\n')}\n\n남은 작업이 있을 수 있습니다. 같은 요청을 다시 보내면 이어서 진행합니다.`;
                         break;
                     }
                     if (isUpstreamBusy) {
@@ -2027,10 +2556,9 @@ ${EGOV_GUIDE_PROMPT}
                     }
                     throw fetchErr;
                 }
+                if (callbacks.onUsage) callbacks.onUsage({ ...this.sessionUsage });
 
-                messages.push(assistantMsg);
-
-                let content = assistantMsg.content || '';
+                let content = typeof assistantMsg.content === 'string' ? assistantMsg.content : '';
                 let extractedThought = assistantMsg.reasoning_content || assistantMsg.reasoning || '';
 
                 const thinkRegex = /<think>([\s\S]*?)<\/think>/gi;
@@ -2044,24 +2572,65 @@ ${EGOV_GUIDE_PROMPT}
                     callbacks.onThought(extractedThought);
                 }
 
-                const toolCalls = assistantMsg.tool_calls ? [...assistantMsg.tool_calls] : [];
+                const toolCalls = Array.isArray(assistantMsg.tool_calls) ? [...assistantMsg.tool_calls] : [];
 
                 const xmlToolRegex = /<tool_call name="([^"]+)">([\s\S]*?)<\/tool_call>/g;
                 let match;
                 while ((match = xmlToolRegex.exec(cleanContent)) !== null) {
-                    try {
-                        const name = match[1];
-                        const args = JSON.parse(match[2].trim());
-                        toolCalls.push({
-                            id: 'call_' + Math.random().toString(36).substring(2, 9),
-                            type: 'function',
-                            function: { name, arguments: JSON.stringify(args) }
-                        });
-                    } catch (e) { }
+                    toolCalls.push({
+                        id: 'call_' + Math.random().toString(36).substring(2, 11),
+                        type: 'function',
+                        function: { name: match[1], arguments: match[2].trim() }
+                    });
                 }
 
+                const prepared = this._prepareToolCalls(toolCalls, tools);
+
+                // 기록에는 표준 필드만 남긴다 (reasoning_content 등을 되돌려 보내면 거절하는 제공자가 있다).
+                const storedAssistant = { role: 'assistant', content: assistantMsg.content === undefined ? null : assistantMsg.content };
+                if (toolCalls.length > 0) {
+                    storedAssistant.tool_calls = toolCalls.map(tc => ({
+                        id: tc.id,
+                        type: 'function',
+                        function: {
+                            name: (tc.function && tc.function.name) || 'unknown',
+                            arguments: typeof (tc.function && tc.function.arguments) === 'string' ? tc.function.arguments : JSON.stringify((tc.function && tc.function.arguments) || {})
+                        }
+                    }));
+                } else if (storedAssistant.content === null) {
+                    storedAssistant.content = '';
+                }
+                messages.push(storedAssistant);
+
                 if (toolCalls.length === 0) {
-                    finalResponse = cleanContent || content;
+                    if (!cleanContent && !assistantMsg.truncated && emptyReplies < 2) {
+                        // 빈 응답: 한두 번은 이어가도록 요청한다
+                        emptyReplies++;
+                        messages.push({ role: 'user', content: '[system] Your last reply was empty. Continue the task with tool calls, or give your final answer.' });
+                        continue;
+                    }
+                    if (assistantMsg.truncated && cleanContent && emptyReplies < 2) {
+                        emptyReplies++;
+                        finalResponse += cleanContent;
+                        messages.push({ role: 'user', content: '[system] Your reply was cut off by the output limit. Continue exactly where you stopped.' });
+                        continue;
+                    }
+                    if (this.mode === 'Act Mode' && !todoNudged && !todoWasOpenAtStart && this.todoList.hasOpenItems() && turn < this.maxTurns) {
+                        // 계획한 항목이 남았는데 끝내려 하면 한 번만 확인한다
+                        todoNudged = true;
+                        messages.push({ role: 'user', content: `[system] Your todo list still has unfinished items:\n${this.todoList.render()}\nFinish them, or call update_todo_list to reflect the real state, and then give the final answer.` });
+                        continue;
+                    }
+                    const unverified = this.verification.pending();
+                    if (this.requireVerification && this.mode === 'Act Mode' && !verifyNudged && unverified.length > 0 && turn < this.maxTurns && llmCfg.provider !== 'zero-key') {
+                        // 코드를 고친 뒤 빌드·테스트·진단 없이 끝내려 하면 한 번만 되묻는다
+                        verifyNudged = true;
+                        const shown = unverified.slice(0, 8).join(', ') + (unverified.length > 8 ? `, … (+${unverified.length - 8})` : '');
+                        messages.push({ role: 'user', content: `[system] You changed code (${shown}) and have not verified it since the last change. Verify now with the cheapest check that really exercises the change: the project's build or tests (run_terminal_command / egov_build), or get_diagnostics on the changed files. Fix anything that fails. If no verification is possible here, say so explicitly in the final answer instead of claiming it works.` });
+                        continue;
+                    }
+                    finalResponse += cleanContent || content;
+                    finished = true;
                     break;
                 }
 
@@ -2069,51 +2638,86 @@ ${EGOV_GUIDE_PROMPT}
                     callbacks.onThought(cleanContent);
                 }
 
-                for (const toolCall of toolCalls) {
-                    if (this.abortController && this.abortController.signal.aborted) {
-                        throw new Error('Operation cancelled by user.');
+                // 같은 호출의 반복(헛바퀴) 감지
+                let abortLoop = false;
+                for (const call of prepared) {
+                    if (call.error) continue;
+                    const verdict = doom.record(call.resolvedName, call.args);
+                    if (verdict === 'abort') abortLoop = true;
+                    if (verdict !== 'ok') {
+                        call.error = doom.pattern === 'alternate'
+                            ? `Loop detected: you are alternating between the same two tool calls and making no progress, so ${call.name} was not run again. Step back: state what you learned, then try a different approach or explain what is blocking you.`
+                            : `Loop detected: ${call.name} was called ${doom.streak} times in a row with identical arguments and was not run again. The result will not change. Use a different approach, or explain what is blocking you.`;
                     }
+                }
 
-                    const callId = toolCall.id || ('call_' + Math.random().toString(36).substring(2, 9));
-                    const toolName = toolCall.function.name;
-                    let args = {};
-                    try {
-                        args = typeof toolCall.function.arguments === 'string'
-                            ? JSON.parse(toolCall.function.arguments)
-                            : (toolCall.function.arguments || {});
-                    } catch (e) {
-                        args = {};
+                for (const call of prepared) {
+                    if (callbacks.onToolStart) callbacks.onToolStart({ id: call.id, name: call.name, args: call.args });
+                }
+
+                const record = (call, result) => {
+                    executedToolSummaries.push(`• **${call.name}**: ${String(result).slice(0, 300)}`);
+                    if (callbacks.onToolResult) callbacks.onToolResult({ id: call.id, name: call.name, result });
+                    messages.push({ role: 'tool', tool_call_id: call.id, name: call.name, content: String(result) });
+                };
+
+                const allReadOnly = prepared.length > 1 && prepared.every(c => READ_ONLY_TOOLS.has(c.resolvedName));
+                if (allReadOnly) {
+                    const results = await Promise.all(prepared.map(c => this._executePreparedCall(c)));
+                    prepared.forEach((call, idx) => record(call, results[idx]));
+                } else {
+                    for (const call of prepared) {
+                        throwIfCancelled();
+                        record(call, await this._executePreparedCall(call));
                     }
+                }
+                throwIfCancelled();
 
-                    if (callbacks.onToolStart) {
-                        callbacks.onToolStart({ id: callId, name: toolName, args });
-                    }
-
-                    const result = await this.executeTool(toolName, args);
-                    executedToolSummaries.push(`• **${toolName}**: ${String(result).slice(0, 300)}`);
-
-                    if (callbacks.onToolResult) {
-                        callbacks.onToolResult({ id: callId, name: toolName, result });
-                    }
-
-                    messages.push({
-                        role: 'tool',
-                        tool_call_id: callId,
-                        name: toolName,
-                        content: String(result)
-                    });
+                if (abortLoop) {
+                    finalResponse = `⚠️ **같은 도구 호출이 반복되어 작업을 중단했습니다.**\n\n지금까지 실행된 도구:\n${executedToolSummaries.slice(-8).join('\n')}\n\n요청을 더 구체적으로 다시 보내주세요.`;
+                    finished = true;
                 }
             }
 
-            this.history.push({ role: 'user', content: userPrompt });
-            this.history.push({ role: 'assistant', content: finalResponse });
-            if (this.history.length > 20) this.history = this.history.slice(-20);
+            // 턴 한도 도달: 빈 응답 대신 진행 상황을 정리하게 한다
+            if (!finished && !finalResponse && turn >= this.maxTurns) {
+                finalResponse = await this._summarizeAtTurnLimit(messages, callbacks, executedToolSummaries);
+            }
 
             return finalResponse;
 
         } finally {
+            // 중단·오류 시에도 대화를 남긴다. 결과 없는 tool_call 은 자리 표시로 채워 짝을 맞춘다.
+            const transcript = messages.slice(1);
+            if (finalResponse && !(transcript.length > 0 && transcript[transcript.length - 1].role === 'assistant' && !transcript[transcript.length - 1].tool_calls)) {
+                transcript.push({ role: 'assistant', content: finalResponse });
+            }
+            this.history = runtime.sanitizeToolPairs(transcript);
+            // 예열은 실행 중(LLM 응답을 기다리는 동안)에만 돌린다. 끝난 뒤까지 프로세스를 붙잡지 않는다.
+            if (this.subAgentDepth === 0 && this.keepRepoMapWarmUp !== true) this.repoMap.cancelWarmUp();
+            if (detachParent) detachParent();
             this.isBusy = false;
-            this.abortController = null;
+            if (this.abortController === abort) this.abortController = null;
+        }
+    }
+
+    async _summarizeAtTurnLimit(messages, callbacks, executedToolSummaries) {
+        const fallback = `⚠️ **턴 한도(${this.maxTurns})에 도달해 작업을 멈췄습니다.**\n\n최근 실행된 도구:\n${executedToolSummaries.slice(-10).join('\n')}\n\n"계속"이라고 보내면 이어서 진행합니다.`;
+        try {
+            if (callbacks.onProgress) callbacks.onProgress({ turn: this.maxTurns, maxTurns: this.maxTurns, status: '턴 한도 도달 → 진행 상황 정리 중...' });
+            const llmCfg = this.resolveLlmEndpointConfig();
+            messages.push({ role: 'user', content: `[system] You have reached the turn limit (${this.maxTurns}) for this run. Do NOT call any tools. Reply now with: (1) what is finished, (2) what is verified and what is not, (3) the exact remaining steps. The user can say "continue" to resume.` });
+            let tools = this.getAllTools();
+            if (this.mode !== 'Act Mode') tools = tools.filter(t => !PLAN_MODE_BLOCKED_TOOLS.has(t.function.name));
+            const body = { model: llmCfg.model, messages: await this._compactForRequest(messages, llmCfg, {}), temperature: 0.2, tools };
+            const fitted = this._fitPayloadToBudget(body, this._payloadBudget(llmCfg), '');
+            const msg = await this._fetchCompletionWithStreaming(llmCfg.endpoint, llmCfg.headers, fitted, {}, llmCfg.provider);
+            const text = String(msg.content || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+            if (!text) return fallback;
+            messages.push({ role: 'assistant', content: text });
+            return `${text}\n\n_(턴 한도 ${this.maxTurns}회에 도달했습니다. "계속"이라고 보내면 이어서 진행합니다.)_`;
+        } catch (e) {
+            return fallback;
         }
     }
 }

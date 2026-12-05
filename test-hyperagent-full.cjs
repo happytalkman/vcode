@@ -542,7 +542,7 @@ async function runTests() {
     console.log('[SUITE 17] Instant Local Dev Server & Live Web Preview Runner ("실행시켜줘" Engine)...');
     const { getLocalServerRunner } = require('./hyperagent-data/extensions/hyperagent-core/localServerRunner');
     const suite17Tools = agent.getAllTools();
-    assert.strictEqual(suite17Tools.length, 57, 'Total autonomous tools must be exactly 57 (52 core + 5 MCP)');
+    assert.strictEqual(suite17Tools.length, 63, 'Total autonomous tools must be exactly 63 (58 core + 5 MCP)');
 
     const serverRunner = getLocalServerRunner(workspaceRoot);
     const testPort = 8999;
@@ -1278,9 +1278,285 @@ async function runTests() {
     fs.rmSync(guideAbs, { recursive: true, force: true });
     console.log('  ✔ Verified egov_add_domain (base package auto-detect, jakarta), egov_build guardrails & guide system prompt.\n');
 
+    // Suite 25: Engine reliability upgrades (apply_patch, edit matching, syntax checks, stuck detection, verification gate)
+    console.log('[SUITE 25] Coding Engine Upgrades (apply_patch, Block-Anchor Edit, Syntax Guards, Stuck Detection, Verification Gate)...');
+    const rt = require('./hyperagent-data/extensions/hyperagent-core/agentRuntime');
+    const s25Dir = 'engine-suite25-tmp';
+    const s25Abs = path.join(workspaceRoot, s25Dir);
+    fs.rmSync(s25Abs, { recursive: true, force: true });
+    fs.mkdirSync(s25Abs, { recursive: true });
+    agent.setMode('Act Mode');
+
+    // (1) apply_patch: update (with @@ anchor + trailing-space tolerance) + add + delete + move, all in one call
+    fs.writeFileSync(path.join(s25Abs, 'a.js'), 'function one() {\r\n    return 1;\r\n}\r\n\r\nfunction two() {\r\n    return 1;\r\n}\r\n');
+    fs.writeFileSync(path.join(s25Abs, 'old.txt'), 'bye\n');
+    fs.writeFileSync(path.join(s25Abs, 'mv.js'), 'const x = 1;\nmodule.exports = x;\n');
+    const patchRes = await agent.executeTool('apply_patch', {
+        patch: [
+            '*** Begin Patch',
+            `*** Update File: ${s25Dir}/a.js`,
+            '@@ function two() {',
+            '-    return 1;',
+            '+    return 2;',
+            `*** Add File: ${s25Dir}/b.js`,
+            '+module.exports = 42;',
+            `*** Delete File: ${s25Dir}/old.txt`,
+            `*** Update File: ${s25Dir}/mv.js`,
+            `*** Move to: ${s25Dir}/moved.js`,
+            ' const x = 1;',
+            '-module.exports = x;',
+            '+module.exports = x + 1;',
+            '*** End Patch'
+        ].join('\n')
+    });
+    assert.ok(patchRes.includes('Successfully applied patch to 5 file(s)'), `apply_patch failed: ${patchRes}`);
+    assert.strictEqual(fs.readFileSync(path.join(s25Abs, 'a.js'), 'utf8'), 'function one() {\r\n    return 1;\r\n}\r\n\r\nfunction two() {\r\n    return 2;\r\n}\r\n', 'apply_patch must change only the anchored hunk and keep CRLF');
+    assert.strictEqual(fs.readFileSync(path.join(s25Abs, 'b.js'), 'utf8'), 'module.exports = 42;\n');
+    assert.ok(!fs.existsSync(path.join(s25Abs, 'old.txt')) && !fs.existsSync(path.join(s25Abs, 'mv.js')), 'apply_patch must delete and move files');
+    assert.strictEqual(fs.readFileSync(path.join(s25Abs, 'moved.js'), 'utf8'), 'const x = 1;\nmodule.exports = x + 1;\n');
+
+    // apply_patch is atomic: a bad second hunk leaves the first file untouched
+    const beforeAtomic = fs.readFileSync(path.join(s25Abs, 'a.js'), 'utf8');
+    const badPatch = await agent.executeTool('apply_patch', {
+        patch: `*** Begin Patch\n*** Update File: ${s25Dir}/a.js\n-    return 2;\n+    return 3;\n*** Update File: ${s25Dir}/b.js\n-no such line\n+x\n*** End Patch`
+    });
+    assert.ok(badPatch.startsWith('Error: patch not applied; no files were changed.'), `Bad patch must be rejected: ${badPatch}`);
+    assert.strictEqual(fs.readFileSync(path.join(s25Abs, 'a.js'), 'utf8'), beforeAtomic, 'A failed patch must not change any file');
+    const escapePatch = await agent.executeTool('apply_patch', { patch: '*** Begin Patch\n*** Add File: ../outside-suite25.txt\n+x\n*** End Patch' });
+    assert.ok(escapePatch.includes('Path traversal blocked') && !fs.existsSync(path.join(workspaceRoot, '..', 'outside-suite25.txt')), 'apply_patch must stay inside the workspace');
+    agent.setMode('Plan Mode');
+    assert.ok((await agent.executeTool('apply_patch', { patch: 'x' })).includes('Blocked by Plan Mode'), 'Plan Mode must block apply_patch');
+    agent.setMode('Act Mode');
+    assert.strictEqual(rt.parsePatch('*** Begin Patch\n*** Update File: a\nno prefix\n*** End Patch').ok, false, 'Unprefixed hunk lines must be rejected');
+    console.log('  ✔ Verified apply_patch (multi-file add/update/delete/move, @@ anchors, CRLF, atomic rollback, sandbox, Plan Mode).');
+
+    // (2) Edit matching: indentation correction, block-anchor, result snippet, failure escalation
+    const reindented = rt.applyEdit('class A {\n        void f() {\n            int a = 1;\n        }\n}\n', 'void f() {\n    int a = 1;\n}', 'void f() {\n    int a = 2;\n    int b = 3;\n}');
+    assert.strictEqual(reindented.newContent, 'class A {\n        void f() {\n            int a = 2;\n            int b = 3;\n        }\n}\n', 'Replacement must be re-indented to the file when search and replace share the wrong indent');
+    const anchorSrc = 'function calc(a, b) {\n    // add the two numbers\n    const sum = a + b;\n    return sum;\n}\n';
+    const anchored = rt.applyEdit(anchorSrc, 'function calc(a, b) {\n    // adds two numbers\n    const sum = a + b;\n    return sum;\n}', 'function calc(a, b) {\n    return a + b;\n}');
+    assert.ok(anchored.matched && anchored.strategy === 'block-anchor' && anchored.newContent === 'function calc(a, b) {\n    return a + b;\n}\n', 'Block-anchor must rescue a slightly misquoted middle line');
+    const notAnchored = rt.applyEdit(anchorSrc, 'function calc(a, b) {\n    totally different\n    unrelated line here\n    return sum;\n}', 'x');
+    assert.strictEqual(notAnchored.matched, false, 'Block-anchor must not replace a dissimilar block');
+    await agent.executeTool('write_file', { file_path: `${s25Dir}/e.js`, content: 'const a = 1;\nconst b = 2;\nconst c = 3;\n' });
+    const snippetEdit = await agent.executeTool('edit_file', { file_path: `${s25Dir}/e.js`, search: 'const b = 2;', replace: 'const b = 20;' });
+    assert.ok(snippetEdit.includes('2| const b = 20;') && snippetEdit.includes('1| const a = 1;'), `Edit result must show the changed lines: ${snippetEdit}`);
+    const failCalls = [];
+    for (let k = 0; k < 3; k++) failCalls.push(await agent._executePreparedCall({ name: 'edit_file', resolvedName: 'edit_file', args: { file_path: `${s25Dir}/e.js`, search: 'not in file ' + k, replace: 'y' } }));
+    assert.ok(!failCalls[0].includes('[hint]') && failCalls[1].includes('2nd failed edit') && failCalls[2].includes('3 failed edits'), 'Repeated edit failures must escalate guidance');
+    console.log('  ✔ Verified edit engine (indent correction, block-anchor match, result snippet, failure escalation).');
+
+    // (3) Syntax guards without an LSP: XML, JSON, Java
+    assert.strictEqual(rt.checkXmlWellFormed('<?xml version="1.0"?>\n<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">\n<mapper namespace="a"><!-- c --><select id="s"><![CDATA[ SELECT 1 WHERE a < b ]]><if test="x != null and y > 1"> AND 1=1</if></select><br/></mapper>'), null, 'Valid MyBatis XML must pass');
+    assert.ok(/unescaped "<"/.test(rt.checkXmlWellFormed('<mapper><select id="s">SELECT 1 WHERE a < b</select></mapper>')), 'Raw "<" in SQL text must be flagged');
+    assert.ok(/does not match <select>/.test(rt.checkXmlWellFormed('<mapper>\n<select id="s">\n</mapper>')), 'Mismatched tags must be flagged');
+    assert.ok(/never closed/.test(rt.checkXmlWellFormed('<a><b></b>')), 'Unclosed root must be flagged');
+    assert.strictEqual(rt.checkBracketBalance('class A { String s = "}{"; char c = \'}\'; /* { */ // (\n String t = """\n { """; void f(int[] a) { a[0] = (1); } }'), null, 'Brackets inside strings/comments must be ignored');
+    assert.ok(/never closed/.test(rt.checkBracketBalance('class A {\n void f() {\n }\n')), 'Unclosed brace must be flagged');
+    const badXml = await agent.executeTool('write_file', { file_path: `${s25Dir}/Bad_Mapper.xml`, content: '<mapper>\n  <select id="s">SELECT 1 WHERE a < 3</select>\n</mapper>\n' });
+    assert.ok(badXml.includes('Self-Healing Diagnostics Detected') && badXml.includes('XML: line 2'), `Broken mapper XML must be reported on write: ${badXml}`);
+    const badJava = await agent.executeTool('write_file', { file_path: `${s25Dir}/Bad.java`, content: 'public class Bad {\n    void f() {\n        int a = 1;\n}\n' });
+    assert.ok(badJava.includes('Java: line 1'), `Unbalanced Java must be reported on write: ${badJava}`);
+    const badJson = await agent.executeTool('write_file', { file_path: `${s25Dir}/bad.json`, content: '{ "a": 1, }' });
+    assert.ok(badJson.includes('[Syntax Error]') && badJson.includes('JSON:'), 'Invalid JSON must be reported on write');
+    const goodJava = await agent.executeTool('write_file', { file_path: `${s25Dir}/Good.java`, content: 'public class Good {\n    String s = "{";\n}\n' });
+    assert.ok(!goodJava.includes('Self-Healing'), 'Valid Java must not be flagged');
+    console.log('  ✔ Verified syntax guards (MyBatis/POM XML well-formedness, JSON, Java bracket balance).');
+
+    // (4) Stuck detection: identical repeats and A-B-A-B alternation
+    const doomRepeat = new rt.DoomLoopDetector();
+    assert.deepStrictEqual([1, 2, 3].map(() => doomRepeat.record('read_file', { file_path: 'a' })), ['ok', 'ok', 'warn']);
+    assert.strictEqual(doomRepeat.pattern, 'repeat');
+    const doomAlt = new rt.DoomLoopDetector();
+    const altVerdicts = [];
+    for (let k = 0; k < 6; k++) altVerdicts.push(doomAlt.record(k % 2 === 0 ? 'read_file' : 'edit_file', { file_path: 'a' }));
+    assert.deepStrictEqual(altVerdicts, ['ok', 'ok', 'ok', 'ok', 'ok', 'warn'], 'A-B-A-B-A-B must be detected as a loop');
+    assert.strictEqual(doomAlt.pattern, 'alternate');
+    const doomFine = new rt.DoomLoopDetector();
+    assert.ok(['a', 'b', 'c', 'a', 'd', 'b', 'e', 'a'].every(f => doomFine.record('read_file', { file_path: f }) === 'ok'), 'Normal exploration must not be flagged');
+    console.log('  ✔ Verified stuck detection (identical repeats + alternating calls).');
+
+    // (5) Verification gate: edited code without a check gets exactly one nudge, then the run may finish
+    const gateAgent = new HyperAgentCore();
+    gateAgent.setWorkspace(workspaceRoot);
+    gateAgent.createRunCheckpoint = false;
+    gateAgent.resolveLlmEndpointConfig = () => ({ provider: 'custom', model: 'scripted', endpoint: 'http://scripted.invalid', headers: {} });
+    const script = [
+        { role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'write_file', arguments: JSON.stringify({ file_path: `${s25Dir}/gate.js`, content: 'module.exports = 1;\n' }) } }] },
+        { role: 'assistant', content: 'Done.' },
+        { role: 'assistant', content: '', tool_calls: [{ id: 'c2', type: 'function', function: { name: 'get_diagnostics', arguments: JSON.stringify({ file_path: `${s25Dir}/gate.js` }) } }] },
+        { role: 'assistant', content: 'Done and verified.' }
+    ];
+    const seenBodies = [];
+    gateAgent._fetchCompletionWithStreaming = async (endpoint, headers, body) => { seenBodies.push(JSON.parse(JSON.stringify(body.messages))); return script.shift(); };
+    const gateFinal = await gateAgent.runUserMessage('create gate.js', {});
+    assert.strictEqual(gateFinal, 'Done and verified.', `Run must continue after the verification nudge: ${gateFinal}`);
+    const nudges = seenBodies[seenBodies.length - 1].filter(m => m.role === 'user' && /have not verified it since the last change/.test(m.content));
+    assert.strictEqual(nudges.length, 1, 'The verification nudge must be sent exactly once');
+    assert.ok(nudges[0].content.includes(`${s25Dir}/gate.js`), 'The nudge must name the changed file');
+    assert.strictEqual(gateAgent.verification.pending().length, 0, 'A successful check must clear the unverified set');
+    // docs-only edits do not trigger the gate
+    const docScript = [
+        { role: 'assistant', content: '', tool_calls: [{ id: 'd1', type: 'function', function: { name: 'write_file', arguments: JSON.stringify({ file_path: `${s25Dir}/note.md`, content: '# note\n' }) } }] },
+        { role: 'assistant', content: 'Wrote the note.' }
+    ];
+    gateAgent._fetchCompletionWithStreaming = async () => docScript.shift();
+    assert.strictEqual(await gateAgent.runUserMessage('write a note', {}), 'Wrote the note.', 'Docs-only edits must not trigger the verification gate');
+
+    fs.rmSync(s25Abs, { recursive: true, force: true });
+    console.log('  ✔ Verified verification gate (one nudge after unverified code edits; none for docs).\n');
+
+    // Suite 26: Repo map (ranked code map), Anthropic streaming, background commands
+    console.log('[SUITE 26] Repo Map (PageRank), Anthropic SSE Streaming & Background Commands...');
+    const rt26 = require('./hyperagent-data/extensions/hyperagent-core/agentRuntime');
+    const { RepoMap } = require('./hyperagent-data/extensions/hyperagent-core/repoMap');
+    const { BackgroundShell } = require('./hyperagent-data/extensions/hyperagent-core/backgroundShell');
+    const s26Dir = 'engine-suite26-tmp';
+    const s26Abs = path.join(workspaceRoot, s26Dir);
+    fs.rmSync(s26Abs, { recursive: true, force: true });
+    fs.mkdirSync(path.join(s26Abs, 'src', 'util'), { recursive: true });
+    agent.setMode('Act Mode');
+
+    // (1) Repo map: the file everyone depends on ranks first; focus pulls a named file to the top
+    fs.writeFileSync(path.join(s26Abs, 'src', 'util', 'MoneyFormatter.java'), 'package util;\npublic class MoneyFormatter {\n    public static String formatAmount(long amount) {\n        return String.valueOf(amount);\n    }\n}\n');
+    for (const name of ['OrderService', 'InvoiceService', 'RefundService']) {
+        fs.writeFileSync(path.join(s26Abs, 'src', `${name}.java`), `package app;\nimport util.MoneyFormatter;\npublic class ${name} {\n    public String describe${name}(long v) {\n        return MoneyFormatter.formatAmount(v);\n    }\n}\n`);
+    }
+    fs.writeFileSync(path.join(s26Abs, 'src', 'lonely.js'), 'function lonelyHelperFunction(a) {\n    return a;\n}\nconst functionName = "not a definition";\nmodule.exports = { lonelyHelperFunction };\n');
+    const repoMap = new RepoMap();
+    const map1 = repoMap.build(s26Abs, { maxChars: 4000 });
+    assert.strictEqual(map1.totalFiles, 5, `Repo map must scan the 5 source files: ${JSON.stringify(map1)}`);
+    assert.ok(map1.text.startsWith('src/util/MoneyFormatter.java'), `The most depended-on file must rank first:\n${map1.text}`);
+    assert.ok(map1.text.includes('2| public class MoneyFormatter {') && map1.text.includes('3| public static String formatAmount(long amount) {'), 'Repo map must list definitions with line numbers');
+    assert.ok(map1.text.includes('1| function lonelyHelperFunction(a) {') && !map1.text.includes('not a definition'), 'JS definitions must be detected without false positives');
+    const map2 = repoMap.build(s26Abs, { maxChars: 4000, focus: 'fix the bug in RefundService please' });
+    assert.ok(map2.text.startsWith('src/RefundService.java'), `A file named in the request must rank first:\n${map2.text}`);
+    const tiny = repoMap.build(s26Abs, { maxChars: 120 });
+    assert.ok(tiny.text.length <= 120 && tiny.files === 1, 'Repo map must respect the character budget');
+    // cache picks up edits made by the agent (extraFiles) even inside the recheck window
+    fs.writeFileSync(path.join(s26Abs, 'src', 'lonely.js'), 'function renamedHelperFunction(a) {\n    return a;\n}\n');
+    const map3 = repoMap.build(s26Abs, { maxChars: 4000, extraFiles: [path.join(s26Abs, 'src', 'lonely.js')] });
+    assert.ok(map3.text.includes('renamedHelperFunction') && !map3.text.includes('lonelyHelperFunction'), 'Repo map must re-read files the agent touched');
+    assert.strictEqual(await new RepoMap().warmUp(s26Abs), 5, 'Background warm-up must analyze every source file');
+    const mapTool = await agent.executeTool('repo_map', { sub_path: s26Dir, focus: 'MoneyFormatter' });
+    assert.ok(mapTool.startsWith('Repository map:') && mapTool.includes('src/util/MoneyFormatter.java') && mapTool.includes(`Paths are relative to ${s26Dir}/`), `repo_map tool failed: ${mapTool}`);
+    const mapAgent = new HyperAgentCore();
+    mapAgent.setWorkspace(s26Abs);
+    mapAgent.repoMapChars = 3000;
+    mapAgent.repoMapWarmUp = false;
+    assert.ok(mapAgent._repoMapBlock('OrderService').includes('<repo_map>') && mapAgent._repoMapBlock('x').includes('MoneyFormatter.java'), 'The repo map must be injected into the system prompt');
+    mapAgent.enableRepoMap = false;
+    assert.strictEqual(mapAgent._repoMapBlock('x'), '', 'enableRepoMap=false must disable injection');
+    console.log('  ✔ Verified repo map (definition extraction, dependency ranking, focus boost, budget, cache refresh, tool + prompt injection).');
+
+    // (2) Anthropic streaming: SSE events → OpenAI-style assistant message, tokens streamed as they arrive
+    const anthropicEvents = [
+        { type: 'message_start', message: { usage: { input_tokens: 10, cache_read_input_tokens: 90, cache_creation_input_tokens: 5 } } },
+        { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } },
+        { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'plan it' } },
+        { type: 'content_block_stop', index: 0 },
+        { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } },
+        { type: 'ping' },
+        { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'Reading ' } },
+        { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'the file.' } },
+        { type: 'content_block_start', index: 2, content_block: { type: 'tool_use', id: 'toolu_1', name: 'read_file', input: {} } },
+        { type: 'content_block_delta', index: 2, delta: { type: 'input_json_delta', partial_json: '{"file_pa' } },
+        { type: 'content_block_delta', index: 2, delta: { type: 'input_json_delta', partial_json: 'th":"a.js"}' } },
+        { type: 'content_block_start', index: 3, content_block: { type: 'tool_use', id: 'toolu_2', name: 'list_directory', input: {} } },
+        { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 7 } },
+        { type: 'message_stop' }
+    ];
+    const sseText = anthropicEvents.map(e => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
+    const sseAgent = new HyperAgentCore();
+    sseAgent.llmRetries = 0;
+    const realFetch = global.fetch;
+    let sentBody = null;
+    try {
+        global.fetch = async (url, init) => {
+            sentBody = JSON.parse(init.body);
+            // deliver in awkward chunk sizes to exercise the line buffer
+            const bytes = new TextEncoder().encode(sseText);
+            const chunks = [];
+            for (let p = 0; p < bytes.length; p += 37) chunks.push(bytes.slice(p, p + 37));
+            let ci = 0;
+            return {
+                ok: true,
+                status: 200,
+                headers: { get: (k) => (k.toLowerCase() === 'content-type' ? 'text/event-stream' : null) },
+                body: { getReader: () => ({ read: async () => (ci < chunks.length ? { done: false, value: chunks[ci++] } : { done: true, value: undefined }) }) }
+            };
+        };
+        const tokens = [];
+        const thoughts = [];
+        const sseMsg = await sseAgent._fetchCompletionWithStreaming('https://api.anthropic.com/v1/messages', {}, {
+            model: 'claude-test', stream: true,
+            messages: [{ role: 'system', content: 'sys' }, { role: 'user', content: 'hi' }]
+        }, { onToken: (c) => tokens.push(c), onThoughtStream: (c) => thoughts.push(c) }, 'anthropic');
+        assert.strictEqual(sentBody.stream, true, 'Anthropic request must ask for a stream');
+        assert.strictEqual(sentBody.system, 'sys', 'System prompt must be sent in Anthropic format');
+        assert.deepStrictEqual(tokens, ['Reading ', 'the file.'], 'Text deltas must be streamed in order');
+        assert.deepStrictEqual(thoughts, ['plan it'], 'Thinking deltas must be streamed');
+        assert.strictEqual(sseMsg.content, 'Reading the file.');
+        assert.strictEqual(sseMsg.tool_calls.length, 2);
+        assert.deepStrictEqual(JSON.parse(sseMsg.tool_calls[0].function.arguments), { file_path: 'a.js' }, 'Tool input JSON must be reassembled from partial deltas');
+        assert.strictEqual(sseMsg.tool_calls[0].id, 'toolu_1');
+        assert.strictEqual(sseMsg.tool_calls[1].function.arguments, '{}', 'A tool call without input must get empty-object arguments');
+        assert.strictEqual(sseMsg.truncated, false);
+        assert.deepStrictEqual(sseAgent.sessionUsage, { promptTokens: 105, completionTokens: 7, cachedTokens: 90, requests: 1 }, 'Streaming usage (incl. cache tokens) must be recorded');
+    } finally {
+        global.fetch = realFetch;
+    }
+    const acc = new rt26.AnthropicStreamAccumulator();
+    acc.feed({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+    acc.feed({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'cut' } });
+    acc.feed({ type: 'message_delta', delta: { stop_reason: 'max_tokens' } });
+    assert.strictEqual(acc.result().truncated, true, 'max_tokens must mark the message as truncated');
+    assert.throws(() => acc.feed({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }), /API error \(529\)/, 'A mid-stream error must surface as a retryable API error');
+    console.log('  ✔ Verified Anthropic streaming (text/thinking deltas, tool-call JSON reassembly, usage, truncation, mid-stream errors).');
+
+    // (3) Background commands: start, incremental read, wait for exit, stop a long runner
+    const quick = await agent.executeTool('run_terminal_command', { command: 'node -e "console.log(\'bg-quick-done\')"', run_in_background: true });
+    // 빠른 기기에서는 "바로 끝남"으로, 느린 기기에서는 "시작됨"으로 보고된다. 두 경우 모두 결과를 확인할 수 있어야 한다.
+    if (/Started background command (bg_\d+)/.test(quick)) {
+        const quickId = /Started background command (bg_\d+)/.exec(quick)[1];
+        const quickEnd = await agent.executeTool('read_command_output', { command_id: quickId, wait_seconds: 30 });
+        assert.ok(quickEnd.includes('exited with code 0') && (quick + quickEnd).includes('bg-quick-done'), `A short background command must report its exit: ${quick}\n${quickEnd}`);
+    } else {
+        assert.ok(/Background command bg_\d+ ended immediately \(exit code 0\)/.test(quick) && quick.includes('bg-quick-done'), `A command that finishes at once must report its result: ${quick}`);
+    }
+    const longCmd = 'node -e "console.log(\'tick-start\');setInterval(()=>console.log(\'tick\'),200)"';
+    const started = await agent.executeTool('run_terminal_command', { command: longCmd, run_in_background: true });
+    const bgId = (/Started background command (bg_\d+)/.exec(started) || [])[1];
+    assert.ok(bgId && started.includes('tick-start'), `Background start failed: ${started}`);
+    await new Promise(r => setTimeout(r, 700));
+    const read1 = await agent.executeTool('read_command_output', { command_id: bgId });
+    assert.ok(read1.includes('still running') && read1.includes('tick') && !read1.includes('tick-start'), `Read must return only new output: ${read1}`);
+    const listed = await agent.executeTool('stop_command', {});
+    assert.ok(listed.includes(`${bgId} [running]`), `stop_command without id must list commands: ${listed}`);
+    const stopped = await agent.executeTool('stop_command', { command_id: bgId });
+    assert.ok(stopped.includes(`Stopped background command ${bgId}`), `Stop failed: ${stopped}`);
+    const afterStop = await agent.executeTool('read_command_output', { command_id: bgId, wait_seconds: 5 });
+    assert.ok(afterStop.includes('stopped') && !afterStop.includes('still running'), `Stopped command must not report running: ${afterStop}`);
+    assert.ok((await agent.executeTool('stop_command', { command_id: bgId })).includes('had already ended'));
+    assert.ok((await agent.executeTool('read_command_output', { command_id: 'bg_999' })).startsWith('Error: no background command'));
+    const waited = new BackgroundShell();
+    const w = waited.start('node -e "setTimeout(()=>{console.log(\'late\');process.exit(3)},400)"', { cwd: workspaceRoot });
+    const tWait = Date.now();
+    const wRes = await waited.read(w.id, { waitMs: 10000 });
+    assert.ok(wRes.status === 'exited' && wRes.exitCode === 3 && wRes.output.includes('late') && Date.now() - tWait < 8000, `Waiting read must return as soon as the command exits: ${JSON.stringify(wRes)}`);
+    agent.setMode('Plan Mode');
+    assert.ok((await agent.executeTool('run_terminal_command', { command: 'node -v', run_in_background: true })).includes('Blocked by Plan Mode'), 'Plan Mode must block background commands');
+    agent.setMode('Act Mode');
+    const dangerousBg = await agent.executeTool('run_terminal_command', { command: 'rm -rf /var/data', run_in_background: true });
+    assert.ok(dangerousBg.includes('SECURITY WARNING'), 'Sandbox guardrail must also apply to background commands');
+    agent.backgroundShell.stopAll();
+
+    fs.rmSync(s26Abs, { recursive: true, force: true });
+    console.log('  ✔ Verified background commands (start, incremental output, wait-for-exit, stop, listing, guardrails).\n');
+
     const totalMs = Date.now() - startTime;
     console.log('╔══════════════════════════════════════════════════════════════════════╗');
-    console.log(`║  🎉 ALL 24 NEXT-GEN SUITES PASSED IN ${String(totalMs + 'ms').padEnd(8)} (100% INTEGRITY)      ║`);
+    console.log(`║  🎉 ALL 26 NEXT-GEN SUITES PASSED IN ${String(totalMs + 'ms').padEnd(8)} (100% INTEGRITY)      ║`);
     console.log('╚══════════════════════════════════════════════════════════════════════╝');
 }
 

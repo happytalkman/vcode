@@ -12,6 +12,8 @@ const { getLocalServerRunner } = require('./localServerRunner');
 
 let statusBarItem;
 let agentInstance = new HyperAgentCore();
+// IDE 는 오래 떠 있으므로 저장소 지도 예열을 실행이 끝난 뒤에도 계속 돌린다.
+agentInstance.keepRepoMapWarmUp = true;
 let inlineProviderInstance = null;
 
 class HyperAgentChatViewProvider {
@@ -259,7 +261,8 @@ class HyperAgentChatViewProvider {
 				}
 
 				case 'clearHistory': {
-					agentInstance.history = [];
+					if (typeof agentInstance.resetSession === 'function') agentInstance.resetSession();
+					else agentInstance.history = [];
 					vscode.window.showInformationMessage('🧹 Conversation history reset.');
 					break;
 				}
@@ -1268,7 +1271,13 @@ function updateStatusBar(mode) {
 	statusBarItem.tooltip = `Current Agent Role: ${mode}. Click to toggle Plan and Act mode.`;
 }
 
-function deactivate() { }
+function deactivate() {
+	// 백그라운드로 띄운 명령(개발 서버 등)과 저장소 지도 예열을 정리한다.
+	try {
+		if (agentInstance && agentInstance.backgroundShell) agentInstance.backgroundShell.stopAll();
+		if (agentInstance && agentInstance.repoMap) agentInstance.repoMap.cancelWarmUp();
+	} catch (e) { /* 종료 중 오류는 무시 */ }
+}
 
 module.exports = {
 	activate,
