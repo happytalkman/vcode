@@ -20,16 +20,16 @@
 
 ## ⬇️ 다운로드 — HyperAgent Studio (Windows 설치 프로그램)
 
-VS Code 없이 실행되는 데스크톱 앱입니다. 설치 파일 하나로 설치하며 Node · 저장소가 필요 없습니다.
+VS Code 없이 실행되는 데스크톱 앱입니다. 설치 파일 하나로 설치하며 Node · 저장소가 필요 없습니다. 소개와 내려받기: **[egov.weaid.ai](https://egov.weaid.ai)**
 
 | 파일 | 대상 | 받기 |
 | --- | --- | --- |
-| `HyperAgent-Studio-Setup-1.0.0-x64.exe` | Windows 10 · 11 (64비트) | [**설치 프로그램 내려받기**](https://github.com/happytalkman/vcode/releases/download/hyperagent-studio-v1.0.0/HyperAgent-Studio-Setup-1.0.0-x64.exe) |
-| `SHA256SUMS.txt` | 내려받은 파일 확인용 | [체크섬](https://github.com/happytalkman/vcode/releases/download/hyperagent-studio-v1.0.0/SHA256SUMS.txt) |
+| `HyperAgent-Studio-Setup-1.0.1-x64.exe` | Windows 10 · 11 (64비트) | [**설치 프로그램 내려받기**](https://egov.weaid.ai/download/HyperAgent-Studio-Setup-1.0.1-x64.exe) |
+| `SHA256SUMS.txt` | 내려받은 파일 확인용 | [체크섬](https://egov.weaid.ai/download/SHA256SUMS.txt) |
 
-- 모든 버전: [Releases](https://github.com/happytalkman/vcode/releases) · 설치와 사용법: [사용 설명서](./hyperagent-desktop/help/manual.ko.md) (앱에서는 **F1**)
+- 항상 최신 버전: [egov.weaid.ai/download/latest](https://egov.weaid.ai/download/latest) · 설치와 사용법: [사용 설명서](./hyperagent-desktop/help/manual.ko.md) (앱에서는 **F1**)
 - 설치 파일에 코드 서명이 없어 Windows SmartScreen 이 "알 수 없는 게시자" 경고를 띄울 수 있습니다. **추가 정보 → 실행** 을 누르면 설치가 진행됩니다.
-- 이 저장소가 비공개인 동안에는 저장소 접근 권한이 있는 GitHub 계정으로 로그인해야 내려받을 수 있습니다.
+- 로그인 없이 받을 수 있습니다. 같은 파일이 GitHub [Releases](https://github.com/happytalkman/vcode/releases) 에도 있지만, 저장소가 비공개인 동안에는 접근 권한이 있는 계정으로만 열립니다.
 
 ---
 ## 🌟 1. 프로젝트 개요

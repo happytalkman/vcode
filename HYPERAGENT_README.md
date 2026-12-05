@@ -222,8 +222,8 @@ VS Code 안에서 바로 봅니다. 서버나 외부 브라우저가 필요 없�
 
 VS Code 없이 실행되는 앱입니다. 한 창의 왼쪽은 스튜디오(기존 사이드바 화면), 오른쪽은 작업대(파일 탐색기 + Monaco 편집기)이고, 진행 다이어그램 같은 패널은 편집기 영역의 탭으로 열립니다. 에이전트가 고친 파일도 앱 안의 편집기에서 열립니다.
 
-> **내려받기**: [HyperAgent-Studio-Setup-1.0.0-x64.exe](https://github.com/happytalkman/vcode/releases/download/hyperagent-studio-v1.0.0/HyperAgent-Studio-Setup-1.0.0-x64.exe) (Windows 10 · 11, 64비트) · [모든 릴리스](https://github.com/happytalkman/vcode/releases) · [사용 설명서](./hyperagent-desktop/help/manual.ko.md)
-> 저장소가 비공개인 동안에는 접근 권한이 있는 GitHub 계정으로 로그인해야 받을 수 있습니다.
+> **내려받기**: [HyperAgent-Studio-Setup-1.0.1-x64.exe](https://egov.weaid.ai/download/HyperAgent-Studio-Setup-1.0.1-x64.exe) (Windows 10 · 11, 64비트) · [소개 쪽](https://egov.weaid.ai) · [체크섬](https://egov.weaid.ai/download/SHA256SUMS.txt) · [사용 설명서](./hyperagent-desktop/help/manual.ko.md)
+> 로그인 없이 받을 수 있습니다. 소개 쪽과 내려받기는 Cloudflare 에 올려 두었고, 올리는 방법은 [landing/README.md](./landing/README.md) 에 있습니다.
 ### 실행
 
 ```
@@ -296,7 +296,7 @@ npm run dist:installer                  (dist/HyperAgent-Studio-Setup-<버전>-x
 gh release create hyperagent-studio-v<버전> "dist/HyperAgent-Studio-Setup-<버전>-x64.exe" dist/SHA256SUMS.txt --title "HyperAgent Studio <버전>" --notes-file <릴리스 노트>
 ```
 
-버전은 `hyperagent-desktop/package.json` 의 `version` 입니다. 올린 뒤 이 문서와 `README.md` 의 내려받기 주소를 새 버전으로 바꿉니다.
+버전은 `hyperagent-desktop/package.json` 의 `version` 입니다. 이어서 설치 파일을 egov.weaid.ai 에도 올리고([landing/README.md](./landing/README.md)), 이 문서와 `README.md` 의 내려받기 주소를 새 버전으로 바꿉니다.
 ### 구조 — 확장 코드를 그대로 쓴다
 
 엔진과 화면은 `hyperagent-data/extensions/hyperagent-core` 의 코드를 고치지 않고 그대로 구동합니다. 그래서 VS Code 확장도 계속 동작하고, 기능을 한 번만 구현하면 양쪽에 반영됩니다.
