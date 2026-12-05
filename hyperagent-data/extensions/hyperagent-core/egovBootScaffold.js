@@ -30,6 +30,7 @@ function writeFileSafe(abs, content) {
 }
 
 const JAVA_KEYWORDS = new Set(['abstract', 'assert', 'boolean', 'break', 'byte', 'case', 'catch', 'char', 'class', 'const', 'continue', 'default', 'do', 'double', 'else', 'enum', 'extends', 'final', 'finally', 'float', 'for', 'goto', 'if', 'implements', 'import', 'instanceof', 'int', 'interface', 'long', 'native', 'new', 'package', 'private', 'protected', 'public', 'return', 'short', 'static', 'strictfp', 'super', 'switch', 'synchronized', 'this', 'throw', 'throws', 'transient', 'try', 'void', 'volatile', 'while', 'record', 'var']);
+const KNOWN_COLUMN_TYPE = /^(string|varchar|varchar2|char|text|clob|longtext|textarea|int|integer|number|numeric|long|bigint|yn|boolean|bool|flag|date|localdate)$/i;
 const RESERVED_FIELDS = new Set(['searchCondition', 'searchKeyword', 'pageIndex', 'pageUnit', 'pageSize', 'firstIndex', 'lastIndex', 'recordCountPerPage']);
 
 const readIf = (abs) => { try { return fs.readFileSync(abs, 'utf8'); } catch (_) { return ''; } };
@@ -88,14 +89,23 @@ function parseColumns(input, domainCamel, koreanTitle) {
 		while (seen.has(javaName)) javaName += '2';
 		seen.add(javaName);
 
-		const typeRaw = (parts[1] || 'String').toLowerCase();
+		// 순서가 바뀌어도("이름:한글명:타입", "이름:한글명") 한글명을 잃지 않도록 토큰을 성격으로 분류한다.
+		const rest = parts.slice(1);
+		const isLength = (p) => /^\d+$/.test(p);
+		const isRequired = (p) => /^(required|필수|notnull|not null)$/i.test(p);
+		const isFree = (p) => p && !isLength(p) && !isRequired(p);
+		let typeAt = rest.findIndex(p => KNOWN_COLUMN_TYPE.test(p));
+		// 모르는 타입("double" 등)이 타입 자리에 있고 뒤에 한글명이 따로 있으면 예전처럼 문자열 타입으로 본다
+		if (typeAt === -1 && isFree(rest[0]) && /^[A-Za-z][A-Za-z0-9_()]*$/.test(rest[0]) && rest.slice(1).some(isFree)) typeAt = 0;
+		const typeRaw = (typeAt === -1 ? 'String' : rest[typeAt]).toLowerCase();
 		let comment = '';
 		let length = 0;
-		for (const p of parts.slice(2)) {
-			if (/^\d+$/.test(p)) length = Number(p);
-			else if (/^(required|필수|notnull|not null)$/i.test(p)) required = true;
+		rest.forEach((p, i) => {
+			if (i === typeAt) return;
+			if (isLength(p)) length = Number(p);
+			else if (isRequired(p)) required = true;
 			else if (p && !comment) comment = p;
-		}
+		});
 		comment = comment || javaName;
 
 		let kind = 'text';

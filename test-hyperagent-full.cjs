@@ -1276,6 +1276,15 @@ async function runTests() {
     assert.ok(!fs.existsSync(path.join(guidePkgAbs, 'blocked')), 'Plan Mode must block egov_add_domain');
     agent.setMode('Act Mode');
     fs.rmSync(guideAbs, { recursive: true, force: true });
+    // 컬럼 정의의 순서가 바뀌어도(이름:한글명:타입, 이름:한글명) 한글명과 타입을 잃지 않아야 한다
+    const colSpec = require('./hyperagent-data/extensions/hyperagent-core/egovBootScaffold').parseColumns(
+        'id:String:ID, title:제목, receiptDate:접수일:date, amount:금액:number:required, noticeSj:String:제목:100:required, price:double:가격', 'x', '엑스');
+    const colOf = (name) => colSpec.find(c => c.javaName === name);
+    assert.ok(colOf('title').comment === '제목' && colOf('title').kind === 'text', 'name:label must keep the label');
+    assert.ok(colOf('receiptDate').comment === '접수일' && colOf('receiptDate').kind === 'date', 'name:label:type must keep label and type');
+    assert.ok(colOf('amount').comment === '금액' && colOf('amount').javaType === 'Integer' && colOf('amount').required === true, 'name:label:type:required must be understood');
+    assert.ok(colOf('noticeSj').comment === '제목' && colOf('noticeSj').length === 100 && colOf('noticeSj').required === true, 'Documented name:type:label:length:required order must still work');
+    assert.ok(colOf('price').comment === '가격' && colOf('price').javaType === 'String', 'An unknown type must fall back to String and keep the label');
     console.log('  ✔ Verified egov_add_domain (base package auto-detect, jakarta), egov_build guardrails & guide system prompt.\n');
 
     // Suite 25: Engine reliability upgrades (apply_patch, edit matching, syntax checks, stuck detection, verification gate)
