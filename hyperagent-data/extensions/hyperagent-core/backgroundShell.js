@@ -10,6 +10,7 @@
  */
 
 const cp = require('child_process');
+const { StringDecoder } = require('string_decoder');
 
 const MAX_BUFFER = 1024 * 1024;
 const MAX_RUNNING = 8;
@@ -77,16 +78,17 @@ class BackgroundShell {
             readOffset: 0, // 지금까지 읽어 간 누적 문자 위치
             waiters: []
         };
-        const onData = (d) => {
-            job.buffer += d.toString('utf8');
+        // 스트림마다 디코더를 따로 둔다: 여러 바이트 문자(한글 등)가 청크 경계에서 잘려도 깨지지 않는다.
+        const onData = (decoder) => (d) => {
+            job.buffer += decoder.write(d);
             if (job.buffer.length > MAX_BUFFER) {
                 const cut = job.buffer.length - MAX_BUFFER;
                 job.buffer = job.buffer.slice(cut);
                 job.dropped += cut;
             }
         };
-        child.stdout.on('data', onData);
-        child.stderr.on('data', onData);
+        child.stdout.on('data', onData(new StringDecoder('utf8')));
+        child.stderr.on('data', onData(new StringDecoder('utf8')));
         const finish = (code, errMsg) => {
             if (job.status !== 'running') return;
             job.status = job.stopRequested ? 'stopped' : 'exited';

@@ -225,8 +225,18 @@ function applyEdit(content, search, replace, options = {}) {
     // 3) 줄 단위 비교 (앞뒤 공백 무시)
     const contentLines = normContent.split('\n');
     const searchLines = normSearch.split('\n').map(l => l.trim());
-    while (searchLines.length > 1 && searchLines[searchLines.length - 1] === '') searchLines.pop();
-    while (searchLines.length > 1 && searchLines[0] === '') searchLines.shift();
+    // 검색 블록 앞뒤에서 떼어 낸 빈 줄 수만큼 치환 블록에서도 떼어 낸다.
+    // (둘 다 개행으로 끝나는 흔한 경우에 치환 뒤에 빈 줄이 하나 더 생기지 않게 한다.)
+    let trimmedTail = 0;
+    let trimmedHead = 0;
+    while (searchLines.length > 1 && searchLines[searchLines.length - 1] === '') { searchLines.pop(); trimmedTail++; }
+    while (searchLines.length > 1 && searchLines[0] === '') { searchLines.shift(); trimmedHead++; }
+    const replacementFor = (rawFirst, fileFirstLine) => {
+        const lines = normReplace.split('\n');
+        for (let k = 0; k < trimmedHead && lines.length > 0 && lines[0].trim() === ''; k++) lines.shift();
+        for (let k = 0; k < trimmedTail && lines.length > 0 && lines[lines.length - 1].trim() === ''; k++) lines.pop();
+        return lines.length === 0 ? [] : [reindentReplacement(lines.join('\n'), rawFirst, fileFirstLine)];
+    };
 
     if (searchLines.some(l => l !== '') && searchLines.length <= contentLines.length) {
         const starts = [];
@@ -245,7 +255,7 @@ function applyEdit(content, search, replace, options = {}) {
             const outLines = contentLines.slice();
             const rawFirst = normSearch.split('\n').find(l => l.trim() !== '') || '';
             for (const start of starts.slice().reverse()) {
-                outLines.splice(start, searchLines.length, reindentReplacement(normReplace, rawFirst, contentLines[start]));
+                outLines.splice(start, searchLines.length, ...replacementFor(rawFirst, contentLines[start]));
             }
             return { matched: true, newContent: restore(outLines.join('\n')), strategy: 'whitespace-fuzzy', count: starts.length };
         }
@@ -256,7 +266,7 @@ function applyEdit(content, search, replace, options = {}) {
             const start = anchored[0];
             const rawFirst = normSearch.split('\n').find(l => l.trim() !== '') || '';
             const outLines = contentLines.slice();
-            outLines.splice(start, searchLines.length, reindentReplacement(normReplace, rawFirst, contentLines[start]));
+            outLines.splice(start, searchLines.length, ...replacementFor(rawFirst, contentLines[start]));
             return { matched: true, newContent: restore(outLines.join('\n')), strategy: 'block-anchor', count: 1, approximate: true };
         }
     }
@@ -1001,7 +1011,11 @@ function applyPatch(patchText, readFile) {
     const order = [];
     const touch = (p) => { if (!order.includes(p)) order.push(p); };
 
+    // 같은 파일을 "a.txt" 와 "./a.txt" 처럼 다르게 적어도 한 파일로 다룬다 (아니면 뒤 수정이 앞 수정을 덮어쓴다).
+    const normPath = (p) => String(p || '').replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
     for (const op of parsed.ops) {
+        op.path = normPath(op.path);
+        if (op.moveTo) op.moveTo = normPath(op.moveTo);
         const current = read(op.path);
         if (op.type === 'add') {
             if (current !== null) return { ok: false, error: `Cannot add ${op.path}: the file already exists. Use "*** Update File:" to change it.`, changes: [] };

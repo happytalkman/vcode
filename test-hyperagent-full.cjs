@@ -1328,6 +1328,14 @@ async function runTests() {
     assert.ok((await agent.executeTool('apply_patch', { patch: 'x' })).includes('Blocked by Plan Mode'), 'Plan Mode must block apply_patch');
     agent.setMode('Act Mode');
     assert.strictEqual(rt.parsePatch('*** Begin Patch\n*** Update File: a\nno prefix\n*** End Patch').ok, false, 'Unprefixed hunk lines must be rejected');
+    // 같은 파일을 다른 표기로 두 번 고쳐도 두 수정이 모두 남아야 한다
+    const twoSpellings = rt.applyPatch('*** Begin Patch\n*** Update File: a.txt\n@@\n-one\n+ONE\n*** Update File: ./a.txt\n@@\n-three\n+THREE\n*** End Patch', (p) => (p === 'a.txt' ? 'one\ntwo\nthree\n' : null));
+    assert.ok(twoSpellings.ok && twoSpellings.changes.length === 1 && twoSpellings.changes[0].newContent === 'ONE\ntwo\nTHREE\n', `"a.txt" and "./a.txt" must be one file: ${JSON.stringify(twoSpellings)}`);
+    // 디스크 기록이 중간에 실패하면 이미 기록한 파일을 되돌린다 (두 번째 대상의 상위 경로가 파일이라 생성 실패)
+    await agent.executeTool('write_file', { file_path: `${s25Dir}/rb.js`, content: 'const keep = 1;\n' });
+    const rollback = await agent.executeTool('apply_patch', { patch: `*** Begin Patch\n*** Update File: ${s25Dir}/rb.js\n@@\n-const keep = 1;\n+const keep = 2;\n*** Add File: ${s25Dir}/rb.js/child.txt\n+x\n*** End Patch` });
+    assert.ok(rollback.startsWith('Error: patch not applied.') && rollback.includes('restored'), `A write failure must be reported: ${rollback}`);
+    assert.strictEqual(fs.readFileSync(path.join(s25Abs, 'rb.js'), 'utf8'), 'const keep = 1;\n', 'A write failure must roll back files already written');
     console.log('  ✔ Verified apply_patch (multi-file add/update/delete/move, @@ anchors, CRLF, atomic rollback, sandbox, Plan Mode).');
 
     // (2) Edit matching: indentation correction, block-anchor, result snippet, failure escalation
@@ -1338,6 +1346,13 @@ async function runTests() {
     assert.ok(anchored.matched && anchored.strategy === 'block-anchor' && anchored.newContent === 'function calc(a, b) {\n    return a + b;\n}\n', 'Block-anchor must rescue a slightly misquoted middle line');
     const notAnchored = rt.applyEdit(anchorSrc, 'function calc(a, b) {\n    totally different\n    unrelated line here\n    return sum;\n}', 'x');
     assert.strictEqual(notAnchored.matched, false, 'Block-anchor must not replace a dissimilar block');
+    // 검색·치환이 모두 개행으로 끝나도 빈 줄이 더 생기지 않아야 한다 (들여쓰기 무시 / 블록 앵커 경로)
+    const nlFuzzy = rt.applyEdit('a\n  foo\nbaz\n', '\tfoo\n', '\tbar\n');
+    assert.ok(nlFuzzy.strategy === 'whitespace-fuzzy' && nlFuzzy.newContent === 'a\n\tbar\nbaz\n', `Trailing newline must not add a blank line: ${JSON.stringify(nlFuzzy)}`);
+    const nlAnchor = rt.applyEdit('x\n  if (a) {\n    doIt(1);\n  }\ny\n', '\tif (a) {\n\t\tdoIt(2);\n\t}\n', '\tif (b) {\n\t\tdoIt(2);\n\t}\n');
+    assert.ok(nlAnchor.strategy === 'block-anchor' && nlAnchor.newContent === 'x\n\tif (b) {\n\t\tdoIt(2);\n\t}\ny\n', `Block-anchor must not add a blank line: ${JSON.stringify(nlAnchor)}`);
+    const nlDelete = rt.applyEdit('a\n  foo\nbaz\n', '\tfoo\n', '');
+    assert.strictEqual(nlDelete.newContent, 'a\nbaz\n', 'Deleting a fuzzy-matched block must remove its line');
     await agent.executeTool('write_file', { file_path: `${s25Dir}/e.js`, content: 'const a = 1;\nconst b = 2;\nconst c = 3;\n' });
     const snippetEdit = await agent.executeTool('edit_file', { file_path: `${s25Dir}/e.js`, search: 'const b = 2;', replace: 'const b = 20;' });
     assert.ok(snippetEdit.includes('2| const b = 20;') && snippetEdit.includes('1| const a = 1;'), `Edit result must show the changed lines: ${snippetEdit}`);
@@ -1544,6 +1559,10 @@ async function runTests() {
     const tWait = Date.now();
     const wRes = await waited.read(w.id, { waitMs: 10000 });
     assert.ok(wRes.status === 'exited' && wRes.exitCode === 3 && wRes.output.includes('late') && Date.now() - tWait < 8000, `Waiting read must return as soon as the command exits: ${JSON.stringify(wRes)}`);
+    // 여러 바이트 문자가 출력 청크 경계에서 잘려도 깨지지 않아야 한다
+    const split = waited.start('node -e "const b=Buffer.from([0xED,0x95,0x9C,0xEA,0xB8,0x80]);process.stdout.write(b.subarray(0,2));setTimeout(()=>process.stdout.write(b.subarray(2)),300)"', { cwd: workspaceRoot });
+    const splitRes = await waited.read(split.id, { waitMs: 10000 });
+    assert.ok(splitRes.output.includes('한글') && !splitRes.output.includes('�'), `Split UTF-8 output must decode intact: ${JSON.stringify(splitRes.output)}`);
     agent.setMode('Plan Mode');
     assert.ok((await agent.executeTool('run_terminal_command', { command: 'node -v', run_in_background: true })).includes('Blocked by Plan Mode'), 'Plan Mode must block background commands');
     agent.setMode('Act Mode');

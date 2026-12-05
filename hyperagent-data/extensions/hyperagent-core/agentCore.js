@@ -932,17 +932,34 @@ class HyperAgentCore {
                 }
 
                 const report = [];
-                for (const ch of res.changes) {
-                    const check = checks.get(ch.path);
-                    if (ch.type === 'delete') {
-                        shadowGit.recordFileBeforeEdit(this.workspaceRoot, check.relativePath);
-                        fs.unlinkSync(check.resolvedPath);
-                        this.fileState.mark(check.resolvedPath);
-                        report.push(`D ${ch.path}`);
-                    } else {
-                        const suffix = await this._commitFileChange(check, ch.newContent, ch.type === 'update' ? ch.oldContent : undefined);
-                        report.push(`${ch.type === 'add' ? 'A' : 'M'} ${ch.path}${suffix}`);
+                const done = [];
+                try {
+                    for (const ch of res.changes) {
+                        const check = checks.get(ch.path);
+                        done.push(ch);
+                        if (ch.type === 'delete') {
+                            shadowGit.recordFileBeforeEdit(this.workspaceRoot, check.relativePath);
+                            fs.unlinkSync(check.resolvedPath);
+                            this.fileState.mark(check.resolvedPath);
+                            report.push(`D ${ch.path}`);
+                        } else {
+                            const suffix = await this._commitFileChange(check, ch.newContent, ch.type === 'update' ? ch.oldContent : undefined);
+                            report.push(`${ch.type === 'add' ? 'A' : 'M'} ${ch.path}${suffix}`);
+                        }
                     }
+                } catch (err) {
+                    // 디스크 기록이 중간에 실패하면(권한·잠금) 이미 기록한 파일을 되돌려 "전부 아니면 전무"를 지킨다
+                    const notRestored = [];
+                    for (const ch of done.reverse()) {
+                        const check = checks.get(ch.path);
+                        try {
+                            if (ch.oldContent === null) { if (fs.existsSync(check.resolvedPath)) fs.unlinkSync(check.resolvedPath); }
+                            else if (!fs.existsSync(check.resolvedPath) || fs.readFileSync(check.resolvedPath, 'utf8') !== ch.oldContent) fs.writeFileSync(check.resolvedPath, ch.oldContent, 'utf8');
+                            this.fileState.mark(check.resolvedPath);
+                        } catch (e) { notRestored.push(ch.path); }
+                    }
+                    const tail = notRestored.length > 0 ? ` Could not restore: ${notRestored.join(', ')}; re-read these files before editing them.` : ' All files were restored to their previous content.';
+                    return `Error: patch not applied. Writing failed (${err && err.message ? err.message : String(err)}).${tail}`;
                 }
                 return `Successfully applied patch to ${res.changes.length} file(s):\n${report.join('\n')}`;
             }
