@@ -1,5 +1,5 @@
 -- Base44 <-> eGovFrame 4.x Synchronized DDL Schema
--- Generated at 2026-12-05T02:31:40.820Z
+-- Generated at 2026-12-05T06:19:06.135Z
 
 CREATE TABLE IF NOT EXISTS TB_POLICY_FUND_APPLY (
     ID VARCHAR(64) PRIMARY KEY,
