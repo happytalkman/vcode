@@ -1,10 +1,25 @@
 {
   "name": "hyperagent-desktop",
   "productName": "HyperAgent Studio",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "HyperAgent coding engine as a standalone Electron app (studio UI + built-in editor)",
   "private": true,
   "main": "main.cjs",
+  "license": "Apache-2.0",
+  "author": "HyperAgent Studio contributors",
+  "homepage": "https://github.com/happytalkman/vcode",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/happytalkman/vcode.git"
+  },
+  "bugs": {
+    "url": "https://github.com/happytalkman/vcode/issues"
+  },
+  "hyperagent": {
+    "publisher": "HyperAgent",
+    "copyright": "Copyright © 2026 HyperAgent Studio contributors",
+    "releasesUrl": "https://github.com/happytalkman/vcode/releases"
+  },
   "scripts": {
     "start": "node launch.cjs",
     "test": "node test-desktop.cjs",

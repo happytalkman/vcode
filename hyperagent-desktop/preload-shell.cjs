@@ -3,7 +3,7 @@
  */
 const { contextBridge, ipcRenderer } = require('electron');
 
-const EVENTS = new Set(['layout', 'toast', 'ui-request', 'open-file', 'open-virtual', 'set-text', 'status', 'output', 'file-changed', 'command', 'panel', 'fs-changed', 'agent']);
+const EVENTS = new Set(['layout', 'toast', 'ui-request', 'open-file', 'open-virtual', 'set-text', 'status', 'output', 'file-changed', 'command', 'panel', 'fs-changed', 'agent', 'help']);
 
 contextBridge.exposeInMainWorld('desktop', {
     info: () => ipcRenderer.invoke('workbench:info'),

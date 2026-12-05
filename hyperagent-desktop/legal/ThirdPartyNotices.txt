@@ -1,0 +1,78 @@
+HyperAgent Studio — Third-Party Notices
+=======================================
+
+HyperAgent Studio itself is licensed under the Apache License, Version 2.0 (see LICENSE.txt).
+It includes or uses the third-party components listed below. Each component remains under its own license.
+
+------------------------------------------------------------------------------
+1. Electron  (bundled runtime)
+   https://github.com/electron/electron
+   License: MIT
+   Copyright (c) Electron contributors
+   Copyright (c) 2013-2020 GitHub Inc.
+   The full license text is installed next to the program as "LICENSE".
+
+2. Chromium and its bundled components  (part of the Electron runtime)
+   https://www.chromium.org
+   License: BSD-3-Clause and others
+   The full list of components and license texts is installed next to the program as
+   "LICENSES.chromium.html".
+
+3. Node.js  (part of the Electron runtime)
+   https://nodejs.org
+   License: MIT and others (see LICENSES.chromium.html / Node.js LICENSE)
+
+4. Monaco Editor  (bundled editor component)
+   https://github.com/microsoft/monaco-editor
+   License: MIT
+   Copyright (c) 2016 - present Microsoft Corporation
+   License and notices are installed under
+   "resources/app/node_modules/monaco-editor/" (LICENSE, ThirdPartyNotices.txt).
+
+5. FFmpeg  (ffmpeg.dll, part of the Electron runtime)
+   https://ffmpeg.org
+   License: LGPL-2.1-or-later
+   The library is shipped as a separate, replaceable DLL as distributed with Electron.
+
+6. Visual Studio Code extension API  (interface only)
+   https://github.com/microsoft/vscode
+   License: MIT
+   Copyright (c) 2015 - present Microsoft Corporation
+   HyperAgent Studio contains its own small implementation of parts of this API surface so that
+   the HyperAgent extension can run without Visual Studio Code. No Visual Studio Code program
+   code is included in the installed application.
+
+------------------------------------------------------------------------------
+Components downloaded at run time (NOT included in the installer)
+
+7. Archify  (engine progress diagrams)
+   https://github.com/tt-a1i/archify
+   License: Apache-2.0
+   Downloaded to the user's profile folder the first time a diagram is shown.
+
+------------------------------------------------------------------------------
+Tools used to build the installer (NOT included in the installed application)
+
+8. Inno Setup  — https://jrsoftware.org/isinfo.php — Inno Setup License
+   The setup program and uninstaller are built with Inno Setup.
+   Copyright (C) 1997-2025 Jordan Russell. Portions Copyright (C) 2000-2025 Martijn Laan.
+
+9. rcedit  — https://github.com/electron/rcedit — MIT
+
+------------------------------------------------------------------------------
+MIT License (applies to the MIT-licensed components above)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge, publish, distribute,
+sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or
+substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

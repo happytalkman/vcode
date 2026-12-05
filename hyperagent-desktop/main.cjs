@@ -35,6 +35,7 @@ const DATA_DIR = process.env.HYPERAGENT_DESKTOP_DATA || (fs.existsSync(repoData)
 fs.mkdirSync(DATA_DIR, { recursive: true });
 app.setPath('userData', DATA_DIR);
 app.setName('HyperAgent Studio');
+if (process.platform === 'win32') app.setAppUserModelId('HyperAgent.Studio');
 if (process.env.HYPERAGENT_DESKTOP_DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', String(process.env.HYPERAGENT_DESKTOP_DEBUG_PORT));
 
 const logFile = path.join(DATA_DIR, 'desktop.log');
@@ -261,6 +262,98 @@ function layout() {
     toShell('workbench:layout', { studioWidth });
 }
 
+// ── 앱 정보 · 도움말 ──
+const APP_PKG = (() => { try { return JSON.parse(fs.readFileSync(path.join(APP_DIR, 'package.json'), 'utf8')); } catch (e) { return {}; } })();
+const APP_META = {
+    name: APP_PKG.productName || 'HyperAgent Studio',
+    version: APP_PKG.version || '0.0.0',
+    copyright: (APP_PKG.hyperagent && APP_PKG.hyperagent.copyright) || '',
+    license: APP_PKG.license || '',
+    homepage: APP_PKG.homepage || '',
+    issues: (APP_PKG.bugs && APP_PKG.bugs.url) || '',
+    releases: (APP_PKG.hyperagent && APP_PKG.hyperagent.releasesUrl) || ''
+};
+const readFirst = (...candidates) => { for (const p of candidates) { try { return fs.readFileSync(p, 'utf8'); } catch (e) { /* 다음 후보 */ } } return ''; };
+const extensionVersion = () => { try { return JSON.parse(fs.readFileSync(path.join(EXTENSION_DIR, 'package.json'), 'utf8')).version; } catch (e) { return '?'; } };
+
+/** 사용 설명서를 편집기 영역의 탭으로 연다. */
+function showManual() {
+    const text = readFirst(path.join(APP_DIR, 'help', 'manual.ko.md'));
+    if (!text) { toShell('workbench:toast', { type: 'warning', message: '사용 설명서 파일을 찾지 못했습니다.' }); return; }
+    toShell('workbench:help', { title: '사용 설명서', text });
+}
+
+/** 사용권 전문과 포함된 오픈 소스 고지를 읽기 전용 문서로 연다. */
+function showLicenses() {
+    const license = readFirst(path.join(APP_DIR, 'legal', 'LICENSE.txt'), path.join(APP_DIR, '..', 'LICENSE.txt'));
+    const notices = readFirst(path.join(APP_DIR, 'legal', 'ThirdPartyNotices.txt'));
+    const line = '='.repeat(78);
+    toShell('workbench:open-virtual', {
+        title: '오픈 소스 라이선스',
+        language: 'plaintext',
+        content: [`${APP_META.name} ${APP_META.version}`, APP_META.copyright, '', line, 'LICENSE (Apache License 2.0)', line, '', license || '(사용권 파일을 찾지 못했습니다)', '', line, 'THIRD-PARTY NOTICES', line, '', notices || '(고지 파일을 찾지 못했습니다)', ''].join('\n')
+    });
+}
+
+const escapeHtml = (value) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+let aboutWin = null;
+/** 정보 창: 로고, 버전, 저작권, 구성 요소 버전. */
+function showAbout() {
+    if (aboutWin && !aboutWin.isDestroyed()) { aboutWin.focus(); return; }
+    const rows = [
+        ['버전', APP_META.version],
+        ['에이전트 엔진', `hyperagent-core ${extensionVersion()}`],
+        ['Electron', process.versions.electron],
+        ['Chromium', process.versions.chrome],
+        ['Node.js', process.versions.node],
+        ['운영체제', `${os.type()} ${os.release()} (${process.arch})`]
+    ];
+    const info = `${APP_META.name} ${APP_META.version}\n` + rows.slice(1).map(r => `${r[0]}: ${r[1]}`).join('\n');
+    const link = (url, text) => (url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noreferrer">${escapeHtml(text)}</a>` : '');
+    const html = `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>${escapeHtml(APP_META.name)} 정보</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>
+  html, body { margin: 0; height: 100%; background: #0f172b; color: #d7e0ee; font: 13px/1.5 "Segoe UI", "Malgun Gothic", sans-serif; user-select: none; }
+  .wrap { padding: 26px 30px 20px; display: flex; flex-direction: column; align-items: center; text-align: center; height: 100%; box-sizing: border-box; }
+  img { width: 88px; height: 88px; }
+  h1 { margin: 12px 0 2px; font-size: 21px; font-weight: 600; color: #fff; }
+  .tag { color: #8496b3; margin-bottom: 14px; }
+  table { border-collapse: collapse; margin: 4px 0 14px; text-align: left; user-select: text; }
+  td { padding: 2px 10px; } td:first-child { color: #8496b3; text-align: right; }
+  .legal { color: #8496b3; font-size: 12px; margin-top: auto; }
+  .links { margin: 8px 0 12px; display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
+  a { color: #7fb0ff; text-decoration: none; } a:hover { text-decoration: underline; }
+  button { background: #22335a; color: #fff; border: 1px solid #34487a; border-radius: 5px; padding: 5px 14px; font: inherit; cursor: pointer; }
+  button:hover { background: #2b4070; }
+</style></head><body><div class="wrap">
+  <img alt="" src="data:image/png;base64,${makeIconPng(176).toString('base64')}">
+  <h1>${escapeHtml(APP_META.name)}</h1>
+  <div class="tag">AI 코딩 에이전트 + 코드 편집기</div>
+  <table id="info">${rows.map(r => `<tr><td>${escapeHtml(r[0])}</td><td>${escapeHtml(r[1])}</td></tr>`).join('')}</table>
+  <button id="copy">버전 정보 복사</button>
+  <div class="links">${link(APP_META.homepage, '홈페이지')}${link(APP_META.releases, '릴리스 · 업데이트')}${link(APP_META.issues, '문제 신고')}</div>
+  <div class="legal">${escapeHtml(APP_META.copyright)}<br>${escapeHtml(APP_META.license)} 사용권으로 배포되며 보증 없이 제공됩니다.<br>포함된 오픈 소스의 사용권은 도움말 → 오픈 소스 라이선스 에서 볼 수 있습니다.</div>
+</div><script>
+  const text = ${JSON.stringify(info)};
+  const button = document.getElementById('copy');
+  button.onclick = async () => { try { await navigator.clipboard.writeText(text); button.textContent = '복사했습니다'; } catch (e) { button.textContent = '복사하지 못했습니다'; } setTimeout(() => { button.textContent = '버전 정보 복사'; }, 1500); };
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') window.close(); });
+</script></body></html>`;
+    const file = path.join(DATA_DIR, 'webviews', 'about.html');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, html, 'utf8');
+    aboutWin = new BrowserWindow({
+        width: 460, height: 560, resizable: false, minimizable: false, maximizable: false, parent: win || undefined, modal: false,
+        title: `${APP_META.name} 정보`, backgroundColor: '#0f172b', autoHideMenuBar: true,
+        icon: (() => { try { return nativeImage.createFromBuffer(makeIconPng(256)); } catch (e) { return undefined; } })(),
+        webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
+    });
+    aboutWin.setMenuBarVisibility(false);
+    aboutWin.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+    aboutWin.webContents.on('will-navigate', (e) => e.preventDefault());
+    aboutWin.on('closed', () => { aboutWin = null; });
+    aboutWin.loadFile(file);
+}
 function buildMenu(pkg) {
     const toAccelerator = (key) => String(key || '').split('+').map(p => ({ ctrl: 'Ctrl', alt: 'Alt', shift: 'Shift', cmd: 'Cmd', meta: 'Super' }[p.toLowerCase()] || p.toUpperCase())).join('+');
     const keys = new Map(((pkg.contributes && pkg.contributes.keybindings) || []).map(k => [k.command, toAccelerator(k.key)]));
@@ -298,6 +391,20 @@ function buildMenu(pkg) {
                 { label: '개발자 도구 (작업대)', click: () => win.webContents.openDevTools({ mode: 'detach' }) },
                 { label: '개발자 도구 (스튜디오)', click: () => studioView.webContents.openDevTools({ mode: 'detach' }) },
                 { label: '로그 파일 열기', click: () => shell.openPath(logFile) }
+            ]
+        },
+        {
+            label: '도움말', submenu: [
+                { label: '사용 설명서', accelerator: 'F1', click: showManual },
+                { label: '오픈 소스 라이선스', click: showLicenses },
+                { type: 'separator' },
+                { label: '릴리스 · 업데이트 확인', enabled: Boolean(APP_META.releases), click: () => shell.openExternal(APP_META.releases) },
+                { label: '문제 신고', enabled: Boolean(APP_META.issues), click: () => shell.openExternal(APP_META.issues) },
+                { type: 'separator' },
+                { label: '로그 파일 열기', click: () => shell.openPath(logFile) },
+                { label: '앱 데이터 폴더 열기', click: () => shell.openPath(DATA_DIR) },
+                { type: 'separator' },
+                { label: `${APP_META.name} 정보`, click: showAbout }
             ]
         }
     ]));
@@ -402,7 +509,8 @@ function registerIpc() {
         if ((editorState && editorState.fsPath) !== prevPath) hostEvents.emit('activeEditor'); else hostEvents.emit('selection');
     });
     ipcMain.on('workbench:ui-response', (e, { id, value }) => { const resolve = uiRequests.get(id); if (resolve) { uiRequests.delete(id); resolve(value === null ? undefined : value); } });
-    ipcMain.on('workbench:command', (e, id) => { if (shim && id) shim.api.commands.executeCommand(id).then(() => {}, err => log(`command ${id} failed: ${err && err.message}`)); });
+    const APP_COMMANDS = { 'app.manual': showManual, 'app.licenses': showLicenses, 'app.about': showAbout };
+    ipcMain.on('workbench:command', (e, id) => { if (APP_COMMANDS[id]) { APP_COMMANDS[id](); return; } if (shim && id) shim.api.commands.executeCommand(id).then(() => {}, err => log(`command ${id} failed: ${err && err.message}`)); });
     ipcMain.on('workbench:resize-studio', (e, width) => { studioWidth = Number(width) || studioWidth; state.set('studioWidth', studioWidth); layout(); });
     ipcMain.on('workbench:open-folder', () => { openFolder(); });
 
