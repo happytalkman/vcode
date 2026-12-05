@@ -236,6 +236,15 @@ async function shimTests() {
         const site = 'https://site.example/version.json';
         const s1 = up.evaluateSite('1.0.1', 200, { version: '1.0.2', installer: 'Setup.exe' }, site), s2 = up.evaluateSite('1.0.2', 200, { version: '1.0.2', page: 'https://evil.example/x' }, site), s3 = up.evaluateSite('1.0.0', 200, { version: '1.2.0', page: '/get' }, site);
         check('업데이트 확인: 배포 사이트의 version.json 으로 판정하고, 내려받기 주소는 같은 사이트 것만 쓴다', s1.status === 'newer' && s1.latest.url === 'https://site.example/#download' && s1.latest.installer === 'Setup.exe' && s2.status === 'current' && s2.latest.url === 'https://site.example/#download' && s3.latest.url === 'https://site.example/get' && up.evaluateSite('1.0.0', 200, { version: 'latest' }, site).reason === 'bad-response' && up.evaluateSite('1.0.0', 200, null, site).status === 'unknown' && up.evaluateSite('1.0.0', 503, null, site).status === 'unknown' && up.isAllowedUpdateUrl('https://a.example/v.json') && up.isAllowedUpdateUrl('http://127.0.0.1:9/v.json') && !up.isAllowedUpdateUrl('http://a.example/v.json') && !up.isAllowedUpdateUrl('file:///c:/v.json') && !up.isAllowedUpdateUrl(''), [s1, s2, s3]);
+        // 시작하기 화면 (환경 점검)
+        const ec = require('./env-check.cjs');
+        check('환경 점검: java · mvn · git 버전 읽기', ec.parseJavaVersion('openjdk version "17.0.9" 2023-10-17').major === 17 && ec.parseJavaVersion('java version "1.8.0_392"').major === 8 && ec.parseJavaVersion('openjdk 21.0.2 2024-01-16').major === 21 && ec.parseJavaVersion("'java' is not recognized").major === 0 && ec.parseMavenVersion('Apache Maven 3.9.6 (bc0240f)') === '3.9.6' && ec.parseMavenVersion('') === '' && ec.parseGitVersion('git version 2.43.0.windows.1') === '2.43.0');
+        const mdOk = ec.buildWelcome({ product: 'HyperAgent Studio', version: '9.9.9', firstRun: true, env: { java: { major: 17, raw: '17.0.9' }, maven: '3.9.6', mavenSource: 'PATH', git: '2.43.0' } });
+        const mdBad = ec.buildWelcome({ product: 'HyperAgent Studio', version: '9.9.9', firstRun: false, env: { java: { major: 8, raw: '1.8.0_392' }, maven: '', mavenSource: '', git: '' } });
+        const mdWrap = ec.buildWelcome({ product: 'HyperAgent Studio', version: '9.9.9', firstRun: false, env: { java: { major: 0, raw: '' }, maven: '', mavenSource: 'mvnw', git: '2.43.0' } });
+        check('시작하기: 준비됐으면 설치 안내가 없고, 없으면 무엇을 설치할지 알려 준다', mdOk.includes('✅ 17.0.9') && mdOk.includes('준비가 되어 있습니다') && !mdOk.includes('adoptium') && mdOk.includes('설치해 주셔서') && mdBad.includes('⚠️ 1.8.0_392 (17 이상이 필요합니다)') && mdBad.includes('adoptium.net') && mdBad.includes('HYPERAGENT_MVN') && mdBad.includes('git-scm.com') && !mdBad.includes('설치해 주셔서') && mdWrap.includes('이 폴더의 mvnw') && !mdWrap.includes('maven.apache.org') && mdWrap.includes('adoptium.net'));
+        const welcomeHtml = require('./markdown.js').renderMarkdown(mdBad);
+        check('시작하기: 표 · 요청 예시(코드 블록) · 링크로 그려진다', (welcomeHtml.match(/<pre>/g) || []).length === ec.EXAMPLES.length && /<table>/.test(welcomeHtml) && /<a href="https:\/\/adoptium\.net"/.test(welcomeHtml) && welcomeHtml.includes('공지사항 게시판 만들어서 실행해줘'), welcomeHtml.slice(0, 300));
         // 릴리스 올리기 도구 (순수 함수)
         const rel2 = require('./release.cjs');
         const A = 'a'.repeat(64), B = 'b'.repeat(64), C = 'c'.repeat(64);
@@ -340,6 +349,7 @@ async function appTests() {
         check('앱이 뜨고 확장이 구동된다', started && readLog().includes('studio view resolved'), readLog().slice(-600));
         if (!readLog().includes('studio view resolved')) return;
         check('로그: 이전 실행의 기록이 desktop.log.1 로 남는다', (() => { try { return fs.readFileSync(`${logFile}.1`, 'utf8').includes('previous-session-marker') && !readLog().includes('previous-session-marker'); } catch (e) { return false; } })());
+        // (창이 뜬 뒤) 처음 켠 것이므로 시작하기 화면이 한 번 열려야 한다 — 아래 작업대 점검에서 확인한다
         if (packagedExe) check('배포 패키지: 패키지 안의 확장으로 구동된다', /extension: .*resources[\\/]app[\\/]extension/.test(readLog()), readLog().slice(0, 300));
 
         const targets = async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).filter(t => t.type === 'page');
@@ -357,13 +367,21 @@ async function appTests() {
         const fileJs = JSON.stringify(file);
 
         check('작업대: Monaco 편집기가 준비된다', await waitFor(() => evaluate('workbench.html', 'Boolean(window.__workbench && window.__workbench.ready)'), 60000, 500));
+        // 처음 켰을 때의 시작하기 화면: 준비 상태 표, 요청 예시, 복사 단추
+        const welcome = await waitFor(() => evaluate('workbench.html', "(() => { const t = [...window.__workbench.tabs.values()].find(x => x.path === 'view:help:시작하기'); if (!t) return null; const v = document.getElementById('viewer'); const pres = v.querySelectorAll('.md pre'); return pres.length ? { active: document.querySelector('#tabs .tab.active .nm').textContent === t.title, rows: v.querySelectorAll('table tr').length, examples: pres.length, buttons: v.querySelectorAll('.md pre .copyBtn').length, first: pres[0].querySelector('code').textContent, text: v.innerText.slice(0, 80) } : null; })()"), 60000, 500);
+        check('시작하기: 처음 켜면 준비 상태와 요청 예시가 탭으로 열린다', welcome && welcome.active && welcome.rows === 4 && welcome.examples >= 3 && welcome.buttons === welcome.examples && welcome.first === '공지사항 게시판 만들어서 실행해줘', welcome);
+        check('시작하기: 환경 점검 결과가 로그에 남고, 다시 켜도 뜨지 않도록 기록된다', /environment: java /.test(readLog()) && await waitFor(() => { try { return JSON.parse(fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8')).welcomed === true; } catch (e) { return false; } }, 10000, 500), readLog().split('\n').filter(l => l.includes('environment')));
+        if (welcome) {
+            const copied = await evaluate('workbench.html', "(async () => { const b = document.querySelector('#viewer .md pre .copyBtn'); let text = null; const orig = navigator.clipboard.writeText.bind(navigator.clipboard); navigator.clipboard.writeText = (t) => { text = t; return Promise.resolve(); }; b.click(); await new Promise(r => setTimeout(r, 100)); navigator.clipboard.writeText = orig; return { text, label: b.textContent }; })()");
+            check('시작하기: 복사 단추가 요청 문장을 복사한다', copied && copied.text === '공지사항 게시판 만들어서 실행해줘' && copied.label === '복사됨', copied);
+        }
         const tree = await waitFor(async () => { const t = await evaluate('workbench.html', "[...document.querySelectorAll('#tree .node')].map(n => n.textContent)"); return t.length >= 2 ? t : null; }, 15000);
         check('작업대: 파일 탐색기에 작업 폴더가 보인다', tree && tree.some(t => t.includes('src')) && tree.some(t => t.includes('README.md')), tree);
-        const openedTab = await evaluate('workbench.html', `(async () => { await window.__workbench.openFile(${fileJs}, { line: 1 }); const t = [...window.__workbench.tabs.values()][0]; return t ? { title: t.title, lang: t.model.getLanguageId(), text: t.model.getValue() } : null; })()`);
+        const openedTab = await evaluate('workbench.html', `(async () => { await window.__workbench.openFile(${fileJs}, { line: 1 }); const t = [...window.__workbench.tabs.values()].find(x => x.model && !x.virtual); return t ? { title: t.title, lang: t.model.getLanguageId(), text: t.model.getValue() } : null; })()`);
         check('작업대: 파일이 편집기 탭으로 열리고 언어를 알아본다', openedTab && openedTab.title === 'math.js' && openedTab.lang === 'javascript' && openedTab.text.includes('return a + b'), openedTab);
 
         fs.writeFileSync(file, 'export function add(a, b) {\n  return a + b; // 에이전트가 고침\n}\n');
-        check('작업대: 디스크에서 바뀐 파일이 편집기에 반영된다', await waitFor(() => evaluate('workbench.html', "[...window.__workbench.tabs.values()][0].model.getValue().includes('에이전트가 고침')"), 15000, 500));
+        check('작업대: 디스크에서 바뀐 파일이 편집기에 반영된다', await waitFor(() => evaluate('workbench.html', "[...window.__workbench.tabs.values()].find(x => x.model && !x.virtual).model.getValue().includes('에이전트가 고침')"), 15000, 500));
         const saved = await evaluate('workbench.html', `window.desktop.write(${fileJs}, 'export const saved = true;\\n')`);
         check('작업대: 저장이 디스크에 쓰인다', saved && saved.ok && fs.readFileSync(file, 'utf8') === 'export const saved = true;\n', saved);
         const outside = await evaluate('workbench.html', `window.desktop.read(${JSON.stringify(path.join(os.homedir(), 'no-such-file.txt'))})`);
@@ -478,7 +496,7 @@ async function appTests() {
         }
         // 도움말: 사용 설명서 탭, 오픈 소스 라이선스, 정보 창
         await evaluate('workbench.html', "window.desktop.command('app.manual')");
-        const helpTab = await waitFor(() => evaluate('workbench.html', "(() => { const t = [...window.__workbench.tabs.values()].find(x => String(x.path).startsWith('view:help:')); if (!t) return null; const v = document.getElementById('viewer'); const h = v.querySelectorAll('h2').length; return h ? { title: t.title, active: document.querySelector('#tabs .tab.active .nm').textContent === t.title, h2: h, tables: v.querySelectorAll('table').length, visible: v.offsetHeight > 0 } : null; })()"), 15000, 500);
+        const helpTab = await waitFor(() => evaluate('workbench.html', "(() => { const t = [...window.__workbench.tabs.values()].find(x => x.path === 'view:help:사용 설명서'); if (!t) return null; const v = document.getElementById('viewer'); const h = v.querySelectorAll('h2').length; return h ? { title: t.title, active: document.querySelector('#tabs .tab.active .nm').textContent === t.title, h2: h, tables: v.querySelectorAll('table').length, visible: v.offsetHeight > 0 } : null; })()"), 15000, 500);
         check('도움말: 사용 설명서가 탭으로 열리고 본문이 보인다', helpTab && helpTab.active && helpTab.visible && helpTab.h2 >= 8 && helpTab.tables >= 1, helpTab);
         await evaluate('workbench.html', "window.desktop.command('app.licenses')");
         const licTab = await waitFor(() => evaluate('workbench.html', "(() => { const t = [...window.__workbench.tabs.values()].find(x => x.title && x.title.includes('오픈 소스 라이선스') && x.model); if (!t) return null; const s = t.model.getValue(); return { apache: s.includes('Apache License'), notices: s.includes('THIRD-PARTY NOTICES') && s.includes('Electron'), missing: s.includes('찾지 못했습니다') }; })()"), 15000, 500);
