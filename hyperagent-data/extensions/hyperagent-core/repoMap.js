@@ -162,8 +162,11 @@ class RepoMap {
      */
     _scan(rootDir, options, focusTerms) {
         const maxFiles = options.maxFiles || 2500;
-        const deadline = Date.now() + (options.timeBudgetMs || 1500);
-        const listing = this._listSourceFiles(rootDir, deadline);
+        const budget = options.timeBudgetMs || 1500;
+        const listing = this._listSourceFiles(rootDir, Date.now() + budget);
+        // 파일 목록을 얻는 데(git ls-files) 시간을 다 써도, 분석할 시간은 따로 남겨 둔다.
+        // 그러지 않으면 목록이 느린 날에는 파일을 하나도 읽지 못해 빈 지도가 나온다.
+        const deadline = Date.now() + budget;
         const extra = (options.extraFiles || [])
             .map(f => path.relative(rootDir, path.resolve(rootDir, f)).replace(/\\/g, '/'))
             .filter(rel => rel && !rel.startsWith('..') && SOURCE_EXT.test(rel) && !SKIP_FILE.test(rel));

@@ -101,6 +101,13 @@ class BackgroundShell {
         };
         child.on('error', (err) => finish(1, err.message));
         child.on('close', (code) => finish(code));
+        // 'close' 는 출력 파이프까지 닫혀야 온다. 명령은 끝났는데 파이프가 늦게 닫히거나
+        // (바쁜 PC, 파이프를 물려받은 손자 프로세스) 안 닫히면 계속 "실행 중"으로 보인다.
+        // 프로세스가 끝나면 남은 출력을 잠깐 기다린 뒤 끝난 것으로 처리한다.
+        child.on('exit', (code) => {
+            const t = setTimeout(() => finish(code), 1000);
+            if (t.unref) t.unref();
+        });
         this.jobs.set(id, job);
         this._installExitHook();
         this._prune();
