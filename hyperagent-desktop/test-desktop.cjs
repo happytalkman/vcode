@@ -200,10 +200,34 @@ async function shimTests() {
         const last = entries[entries.length - 1];
         check('아이콘(.ico): 16 · 32 · 48 · 256 이 들어 있고 크기 · 위치가 맞는다', ico.readUInt16LE(2) === 1 && entries.map(e => e.w).join(',') === '16,32,48,256' && last.offset + last.size === ico.length && ico.subarray(last.offset, last.offset + 4).toString('hex') === '89504e47' && ico.readUInt32LE(entries[0].offset) === 40, entries);
         const inst = require('./build-installer.cjs');
-        const iss = inst.issScript({ product: 'HyperAgent Studio', version: '1.2.3', exeName: 'HyperAgent Studio.exe', sourceDir: 'C:\\pkg dir', outDir: 'C:\\out', baseName: 'Setup', iconFile: 'C:\\out\\i.ico', compression: 'lzma2/normal' });
+        const iss = inst.issScript({
+            product: 'HyperAgent Studio', version: '1.2.3', exeName: 'HyperAgent Studio.exe', manualName: 'Manual.html', sourceDir: 'C:\\pkg dir', outDir: 'C:\\out', baseName: 'Setup', compression: 'lzma2/normal',
+            files: { icon: 'C:\\w\\i.ico', wizardImages: ['C:\\w\\a.bmp', 'C:\\w\\b.bmp'], wizardSmallImages: ['C:\\w\\c.bmp'], licenseKo: 'C:\\w\\l.ko.txt', licenseEn: 'C:\\w\\l.en.txt', infoKo: 'C:\\w\\b.ko.txt', infoEn: 'C:\\w\\b.en.txt' },
+            publisher: 'HyperAgent', copyright: 'Copyright © 2026 Test', homepage: 'https://example.com/home', issues: 'https://example.com/issues', releases: 'https://example.com/releases'
+        });
         check('설치 스크립트: 현재 사용자 설치 · 한국어 · 제거 등록 · 폴더 메뉴가 들어 있다', iss.includes(`AppId=${inst.APP_ID}`) && iss.includes('PrivilegesRequired=lowest') && iss.includes('Languages\\Korean.isl') && iss.includes('Source: "C:\\pkg dir\\*"') && iss.includes('VersionInfoVersion=1.2.3.0') && iss.includes('""{app}\\HyperAgent Studio.exe"" ""%V""') && iss.includes('uninsdeletekey') && iss.includes('skipifsilent'));
-    }
+        check('설치 스크립트: 게시자 · 저작권 · 지원 주소 · 사용권 · 안내 쪽 · 마법사 그림이 들어 있다', iss.includes('AppPublisher=HyperAgent') && iss.includes('AppCopyright=Copyright © 2026 Test') && iss.includes('VersionInfoCopyright=Copyright © 2026 Test') && iss.includes('AppSupportURL=https://example.com/issues') && iss.includes('AppUpdatesURL=https://example.com/releases') && iss.includes('LicenseFile: "C:\\w\\l.ko.txt"') && iss.includes('InfoBeforeFile: "C:\\w\\b.en.txt"') && iss.includes('WizardImageFile=C:\\w\\a.bmp,C:\\w\\b.bmp') && iss.includes('WizardSmallImageFile=C:\\w\\c.bmp') && iss.includes('MinVersion=10.0'));
+        check('설치 스크립트: 시작 메뉴에 프로그램 · 사용 설명서 · 제거가 있고, 제거할 때 설정 삭제는 묻기만 한다', iss.includes('Name: "{group}\\HyperAgent Studio"') && iss.includes('Name: "{group}\\{cm:ManualShortcut}"; Filename: "{app}\\Manual.html"') && iss.includes('Filename: "{uninstallexe}"') && iss.includes('not UninstallSilent') && iss.includes('MB_DEFBUTTON2') && iss.includes("'\\.hyperagent\\desktop'"));
+        const icons = require('./app-icon.cjs');
+        const bmpOk = (buf, w, h) => buf.toString('ascii', 0, 2) === 'BM' && buf.readUInt32LE(2) === buf.length && buf.readInt32LE(18) === w && buf.readInt32LE(22) === h && buf.readUInt16LE(28) === 24 && buf.length === 54 + Math.ceil(w * 3 / 4) * 4 * h;
+        const big = icons.makeWizardImageBmp(1), small = icons.makeWizardSmallImageBmp(2);
+        check('설치 마법사 그림: 164×314 · 110×110 의 24비트 BMP', bmpOk(big, 164, 314) && bmpOk(small, 110, 110), [big.length, small.length]);
+        // 작은 그림의 모서리는 흰 바탕, 큰 그림 가운데쯤에는 번개(노란색)가 있다
+        const smallCorner = [small[54], small[55], small[56]];
+        const rowSize = Math.ceil(164 * 3 / 4) * 4, at = (x, y) => { const o = 54 + (314 - 1 - y) * rowSize + x * 3; return [big[o + 2], big[o + 1], big[o]]; };
+        check('설치 마법사 그림: 작은 그림은 흰 바탕, 큰 그림은 어두운 바탕에 번개', smallCorner.join(',') === '255,255,255' && at(82, 100)[0] === 255 && at(82, 100)[2] === 60 && at(5, 5)[0] < 80, [smallCorner, at(82, 100), at(5, 5)]);
 
+        // 사용 설명서 · 사용권 · 앱 정보
+        const manualMd = fs.readFileSync(path.join(__dirname, 'help', 'manual.ko.md'), 'utf8');
+        const manual = require('./manual-html.cjs').manualHtml({ markdown: manualMd, product: 'HyperAgent Studio', version: '9.9.9', copyright: 'Copyright © Test', logoPng: icons.makeIconPng(32) });
+        const sections = (manualMd.match(/^## /gm) || []).length;
+        check('사용 설명서: HTML 로 바뀌고 장마다 목차 항목이 있다', sections >= 8 && (manual.match(/<nav>[\s\S]*<\/nav>/)[0].match(/<a href="#s\d+">/g) || []).length === sections && (manual.match(/<h2 id="s\d+">/g) || []).length === sections && manual.includes('버전 9.9.9') && manual.includes('data:image/png;base64,') && !/<script/i.test(manual), sections);
+        check('사용 설명서: 표 · 코드가 깨지지 않고, 원문의 꺾쇠는 태그가 되지 않는다', /<table>/.test(manual) && /<code>/.test(manual) && !/\*\*[^\s*]/.test(manual.replace(/<code>[\s\S]*?<\/code>/g, '').replace(/<pre>[\s\S]*?<\/pre>/g, '')), (manual.replace(/<code>[\s\S]*?<\/code>/g, '').match(/.{20}\*\*[^\s*].{20}/) || [''])[0]);
+        const appPkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
+        check('앱 정보: 버전 · 사용권 · 저작권 · 주소가 package.json 에 있다', /^\d+\.\d+\.\d+$/.test(appPkg.version) && appPkg.license === 'Apache-2.0' && /^Copyright © \d{4} /.test(appPkg.hyperagent.copyright) && /^https:\/\//.test(appPkg.homepage) && /^https:\/\//.test(appPkg.bugs.url) && /\/releases$/.test(appPkg.hyperagent.releasesUrl));
+        const legalDir = path.join(__dirname, 'legal');
+        check('사용권 문서: 설치 마법사용 안내 · 고지 파일이 있고 자리 표시가 맞다', ['license-intro.ko.txt', 'license-intro.en.txt'].every(f => fs.readFileSync(path.join(legalDir, f), 'utf8').includes('{COPYRIGHT}')) && ['before-install.ko.txt', 'before-install.en.txt'].every(f => fs.readFileSync(path.join(legalDir, f), 'utf8').includes('{VERSION}')) && /Electron/.test(fs.readFileSync(path.join(legalDir, 'ThirdPartyNotices.txt'), 'utf8')) && /Monaco/.test(fs.readFileSync(path.join(legalDir, 'ThirdPartyNotices.txt'), 'utf8')));
+    }
     // 실제 확장을 대역 위에서 구동
     console.log('\n[2] 실제 확장(hyperagent-core)을 대역 위에서 구동');
     const before = logs.length;
@@ -301,7 +325,7 @@ async function appTests() {
             if (!target) throw new Error(`대상 없음: ${urlPart}`);
             const ws = new WebSocket(target.webSocketDebuggerUrl);
             await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
-            const result = await new Promise((resolve) => { ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id === 1) resolve(m.result); }; ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } })); });
+            const result = await new Promise((resolve, reject) => { const timer = setTimeout(() => { try { ws.close(); } catch (e) { /* 이미 닫힘 */ } reject(new Error(`응답 없음: ${urlPart}`)); }, 60000); ws.onclose = () => { clearTimeout(timer); reject(new Error(`연결 끊김: ${urlPart}`)); }; ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id === 1) resolve(m.result); }; ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } })); });
             ws.close();
             if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception ? result.exceptionDetails.exception.description : result.exceptionDetails.text);
             return result.result.value;
@@ -427,8 +451,20 @@ async function appTests() {
             const panel = await waitFor(() => evaluate('panel-', "({ api: typeof acquireVsCodeApi, text: document.body.innerText.length })"), 15000, 500);
             check('패널에서도 확장과 메시지를 주고받을 수 있다', panel && panel.api === 'function', panel);
             await evaluate('workbench.html', "(() => { const t = [...window.__workbench.tabs.values()].find(x => x.panel); [...document.querySelectorAll('#tabs .tab')].find(el => el.querySelector('.nm').textContent === t.title).querySelector('.x').click(); })()");
-            check('패널 탭을 닫으면 패널이 정리된다', await waitFor(async () => !(await targets()).some(t => /panel-d+.html/.test(t.url)), 10000, 500));
+            check('패널 탭을 닫으면 패널이 정리된다', await waitFor(async () => !(await targets()).some(t => /panel-\d+\.html/.test(t.url)), 10000, 500));
         }
+        // 도움말: 사용 설명서 탭, 오픈 소스 라이선스, 정보 창
+        await evaluate('workbench.html', "window.desktop.command('app.manual')");
+        const helpTab = await waitFor(() => evaluate('workbench.html', "(() => { const t = [...window.__workbench.tabs.values()].find(x => String(x.path).startsWith('view:help:')); if (!t) return null; const v = document.getElementById('viewer'); const h = v.querySelectorAll('h2').length; return h ? { title: t.title, active: document.querySelector('#tabs .tab.active .nm').textContent === t.title, h2: h, tables: v.querySelectorAll('table').length, visible: v.offsetHeight > 0 } : null; })()"), 15000, 500);
+        check('도움말: 사용 설명서가 탭으로 열리고 본문이 보인다', helpTab && helpTab.active && helpTab.visible && helpTab.h2 >= 8 && helpTab.tables >= 1, helpTab);
+        await evaluate('workbench.html', "window.desktop.command('app.licenses')");
+        const licTab = await waitFor(() => evaluate('workbench.html', "(() => { const t = [...window.__workbench.tabs.values()].find(x => x.title && x.title.includes('오픈 소스 라이선스') && x.model); if (!t) return null; const s = t.model.getValue(); return { apache: s.includes('Apache License'), notices: s.includes('THIRD-PARTY NOTICES') && s.includes('Electron'), missing: s.includes('찾지 못했습니다') }; })()"), 15000, 500);
+        check('도움말: 오픈 소스 라이선스 문서에 사용권 전문과 고지가 들어 있다', licTab && licTab.apache && licTab.notices && !licTab.missing, licTab);
+        await evaluate('workbench.html', "window.desktop.command('app.about')");
+        const about = await waitFor(async () => { if (!(await targets()).some(t => t.url.includes('about.html'))) return null; return evaluate('about.html', "({ title: document.title, text: document.body.innerText, img: document.querySelector('img').naturalWidth, links: [...document.querySelectorAll('a')].map(a => a.href) })"); }, 15000, 500);
+        const appVersion = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version;
+        check('정보 창: 이름 · 버전 · 구성 요소 · 저작권 · 로고 · 링크가 보인다', about && about.title.includes('HyperAgent Studio') && about.text.includes(appVersion) && about.text.includes('hyperagent-core') && about.text.includes('Electron') && about.text.includes('Copyright ©') && about.text.includes('Apache-2.0') && about.img === 176 && about.links.some(l => l.endsWith('/releases')), about);
+        if (about) { await evaluate('about.html', 'window.close()').catch(() => {}); check('정보 창을 닫을 수 있다', await waitFor(async () => !(await targets()).some(t => t.url.includes('about.html')), 10000, 500)); }
         const log = readLog();
         check('앱 로그에 오류 · 미구현 API 가 없다', !/uncaughtException|unhandledRejection|구현하지 않은 API|failed/.test(log), log.split('\n').filter(l => /uncaught|unhandled|구현하지 않은|failed/.test(l)).slice(0, 5));
     } finally {
