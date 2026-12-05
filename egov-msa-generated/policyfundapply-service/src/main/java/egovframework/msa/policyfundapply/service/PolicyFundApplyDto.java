@@ -83,4 +83,9 @@ public class PolicyFundApplyDto implements Serializable {
     public void setRecordCountPerPage(int recordCountPerPage) { this.recordCountPerPage = recordCountPerPage; }
     public String getSearchKeyword() { return searchKeyword; }
     public void setSearchKeyword(String searchKeyword) { this.searchKeyword = searchKeyword; }
+
+    /** [Click-to-Vibe] 부가세(10%) (자동계산 및 @Max(100000000) 검증 연동) */
+    private int vatAmount;
+    public int getVatAmount() { return this.vatAmount; }
+    public void setVatAmount(int vatAmount) { this.vatAmount = vatAmount; }
 }

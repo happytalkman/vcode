@@ -1,6 +1,6 @@
 # 🏛️ 전자정부 표준프레임워크 4.x & 클라우드 MSA 공공 SI 표준 산출물 (감리 제출용)
 
-- **생성 일시**: 2026-11-10T20:15:04.170Z
+- **생성 일시**: 2026-12-05T02:31:40.876Z
 - **대상 경로**: `egov-msa-generated/policyfundapply-service`
 - **생성 엔진**: HyperAgent IDE 2.0 eGovFrame 4.x & K-PaaS Cloud MSA Engine
 
@@ -14,7 +14,7 @@
 | `PGM-002` | **gateway-route-policyfundapply** | 클라우드/K-PaaS 매니페스트 | `egov-msa-generated/policyfundapply-service/gateway-route-policyfundapply.yml` | 16 |
 | `PGM-003` | **k8s-kpaas-deployment** | 클라우드/K-PaaS 매니페스트 | `egov-msa-generated/policyfundapply-service/k8s-kpaas-deployment.yaml` | 81 |
 | `PGM-004` | **application-msa** | 클라우드/K-PaaS 매니페스트 | `egov-msa-generated/policyfundapply-service/src/main/resources/application-msa.yml` | 48 |
-| `PGM-005` | **PolicyFundApply_MSA_SQL_Mapper** | MyBatis SQL 매퍼 | `egov-msa-generated/policyfundapply-service/src/main/resources/egovframework/mapper/policyfundapply/PolicyFundApply_MSA_SQL_Mapper.xml` | 57 |
+| `PGM-005` | **PolicyFundApply_MSA_SQL_Mapper** | MyBatis SQL 매퍼 | `egov-msa-generated/policyfundapply-service/src/main/resources/egovframework/mapper/policyfundapply/PolicyFundApply_MSA_SQL_Mapper.xml` | 58 |
 
 ---
 

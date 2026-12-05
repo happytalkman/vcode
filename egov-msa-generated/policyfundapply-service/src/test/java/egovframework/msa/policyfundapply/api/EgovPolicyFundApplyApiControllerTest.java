@@ -21,7 +21,7 @@ import egovframework.msa.policyfundapply.service.EgovPolicyFundApplyMsaService;
 
 /**
  * @Class Name : EgovPolicyFundApplyApiControllerTest.java
- * @Description : 소상공인 정책자금 신청·심사 REST API 컨트롤러 JUnit 5 + MockMvc 슬라이스 테스트
+ * @Description : PolicyFundApply 전자정부 서비스 REST API 컨트롤러 JUnit 5 + MockMvc 슬라이스 테스트
  */
 @WebMvcTest(EgovPolicyFundApplyApiController.class)
 public class EgovPolicyFundApplyApiControllerTest {
@@ -33,7 +33,7 @@ public class EgovPolicyFundApplyApiControllerTest {
     private EgovPolicyFundApplyMsaService policyFundApplyMsaService;
 
     @Test
-    @DisplayName("[TC-API-01] 소상공인 정책자금 신청·심사 페이징 목록 조회 API (GET /api/v1/policyfundapplys) 정상 응답 검증")
+    @DisplayName("[TC-API-01] PolicyFundApply 전자정부 서비스 페이징 목록 조회 API (GET /api/v1/policyfundapplys) 정상 응답 검증")
     public void shouldReturnPaginatedList() throws Exception {
         PolicyFundApplyDto sample = new PolicyFundApplyDto();
         given(policyFundApplyMsaService.selectPolicyFundApplyList(any(PolicyFundApplyDto.class)))
@@ -50,7 +50,7 @@ public class EgovPolicyFundApplyApiControllerTest {
     }
 
     @Test
-    @DisplayName("[TC-API-02] 소상공인 정책자금 신청·심사 신규 등록 및 Kafka Saga 이벤트 트리거 검증 (POST /api/v1/policyfundapplys)")
+    @DisplayName("[TC-API-02] PolicyFundApply 전자정부 서비스 신규 등록 및 Kafka Saga 이벤트 트리거 검증 (POST /api/v1/policyfundapplys)")
     public void shouldCreateResourceAndTriggerSaga() throws Exception {
         String payload = "{\"pageIndex\":1}";
         mockMvc.perform(post("/api/v1/policyfundapplys")
@@ -61,7 +61,7 @@ public class EgovPolicyFundApplyApiControllerTest {
     }
 
     @Test
-    @DisplayName("[TC-API-03] 소상공인 정책자금 신청·심사 삭제 API (DELETE /api/v1/policyfundapplys/{id}) 정상 처리 검증")
+    @DisplayName("[TC-API-03] PolicyFundApply 전자정부 서비스 삭제 API (DELETE /api/v1/policyfundapplys/{id}) 정상 처리 검증")
     public void shouldDeleteResource() throws Exception {
         mockMvc.perform(delete("/api/v1/policyfundapplys/ID-0001"))
             .andExpect(status().isOk())

@@ -1,8 +1,8 @@
-# 🧪 [공공 SI 감리 제출용] 소상공인 정책자금 신청·심사 (PolicyFundApply) 단위·통합 테스트 시나리오 및 결과서
+# 🧪 [공공 SI 감리 제출용] PolicyFundApply 전자정부 서비스 (PolicyFundApply) 단위·통합 테스트 시나리오 및 결과서
 
 - **대상 마이크로서비스**: `policyfundapply-service` (`egovframework.msa.policyfundapply`)
 - **테스트 프레임워크**: JUnit 5 (Jupiter) · Spring Boot 3 `@WebMvcTest` (`MockMvc`) · Mockito (`@ExtendWith(MockitoExtension.class)`)
-- **검증 일시**: 2026-11-10T20:15:04.024Z
+- **검증 일시**: 2026-12-05T02:31:40.863Z
 
 ---
 

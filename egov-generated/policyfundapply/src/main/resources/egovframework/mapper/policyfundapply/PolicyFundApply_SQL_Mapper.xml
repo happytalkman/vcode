@@ -103,4 +103,5 @@
         </if>
     </select>
 
+    <!-- [Click-to-Vibe Synced Column] VAT_AMOUNT -> #{vatAmount} -->
 </mapper>

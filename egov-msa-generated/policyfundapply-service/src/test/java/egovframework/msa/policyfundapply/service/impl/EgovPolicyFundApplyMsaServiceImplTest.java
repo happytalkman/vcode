@@ -20,7 +20,7 @@ import egovframework.msa.policyfundapply.service.PolicyFundApplyDto;
 
 /**
  * @Class Name : EgovPolicyFundApplyMsaServiceImplTest.java
- * @Description : 소상공인 정책자금 신청·심사 비즈니스 서비스(EgovAbstractServiceImpl) + Kafka Saga + Feign 단위 테스트
+ * @Description : PolicyFundApply 전자정부 서비스 비즈니스 서비스(EgovAbstractServiceImpl) + Kafka Saga + Feign 단위 테스트
  */
 @ExtendWith(MockitoExtension.class)
 public class EgovPolicyFundApplyMsaServiceImplTest {
@@ -38,7 +38,7 @@ public class EgovPolicyFundApplyMsaServiceImplTest {
     private EgovPolicyFundApplyMsaServiceImpl policyFundApplyMsaService;
 
     @Test
-    @DisplayName("[TC-SVC-01] 소상공인 정책자금 신청·심사 목록 조회 비즈니스 로직 및 Mapper 위임 검증")
+    @DisplayName("[TC-SVC-01] PolicyFundApply 전자정부 서비스 목록 조회 비즈니스 로직 및 Mapper 위임 검증")
     public void shouldSelectListViaMapper() throws Exception {
         PolicyFundApplyDto dto = new PolicyFundApplyDto();
         when(policyFundApplyMsaMapper.selectPolicyFundApplyList(any(PolicyFundApplyDto.class)))
@@ -50,7 +50,7 @@ public class EgovPolicyFundApplyMsaServiceImplTest {
     }
 
     @Test
-    @DisplayName("[TC-SVC-02] 소상공인 정책자금 신청·심사 등록 시 Mapper 저장 및 Kafka Saga 이벤트(CREATED) 발행 검증")
+    @DisplayName("[TC-SVC-02] PolicyFundApply 전자정부 서비스 등록 시 Mapper 저장 및 Kafka Saga 이벤트(CREATED) 발행 검증")
     public void shouldInsertAndPublishKafkaSagaEvent() throws Exception {
         PolicyFundApplyDto dto = new PolicyFundApplyDto();
         policyFundApplyMsaService.insertPolicyFundApply(dto);

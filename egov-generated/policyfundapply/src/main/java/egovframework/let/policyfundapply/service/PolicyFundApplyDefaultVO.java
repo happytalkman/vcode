@@ -10,7 +10,7 @@ import org.apache.commons.lang3.builder.ToStringBuilder;
  * @
  * @  수정일         수정자                   수정내용
  * @ -------    --------    ---------------------------
- * @ 2026-11-10   HyperAgent   전자정부 표준프레임워크 4.x 최초 생성
+ * @ 2026-12-05   HyperAgent   전자정부 표준프레임워크 4.x 최초 생성
  */
 public class PolicyFundApplyDefaultVO implements Serializable {
 

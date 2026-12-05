@@ -37,7 +37,11 @@
     "applyAmount": {
       "type": "number",
       "description": "신청금액(원)",
-      "validation": null,
+      "validation": {
+        "max": 100000000,
+        "required": true,
+        "ruleDescription": "최대 한도 100,000,000원 이하"
+      },
       "computedExpr": null,
       "codeGroup": null
     },
@@ -54,6 +58,11 @@
       "validation": null,
       "computedExpr": null,
       "codeGroup": "COM001"
+    },
+    "vatAmount": {
+      "type": "number",
+      "description": "부가세(10%)",
+      "computedExpr": "Math.round((Number(record.applyAmount) || 0) * 0.1)"
     }
   },
   "required": [],
@@ -63,5 +72,5 @@
     "update": "$user.id == created_by || $user.role == \"ADMIN\"",
     "delete": "$user.role == \"ADMIN\" || $user.id == created_by"
   },
-  "updatedAt": "2026-11-10T20:15:03.533Z"
+  "updatedAt": "2026-12-05T02:31:37.799Z"
 }

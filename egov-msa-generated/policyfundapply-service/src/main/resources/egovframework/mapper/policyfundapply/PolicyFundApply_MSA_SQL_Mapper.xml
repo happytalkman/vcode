@@ -53,4 +53,5 @@
             AND APPLICANT_NM LIKE CONCAT('%', #{searchKeyword}, '%')
         </if>
     </select>
+    <!-- [Click-to-Vibe Synced Column] VAT_AMOUNT -> #{vatAmount} -->
 </mapper>
