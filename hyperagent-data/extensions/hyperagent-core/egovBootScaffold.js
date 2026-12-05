@@ -1195,6 +1195,41 @@ function writeDomainMeta(projectAbs, meta) {
 	writeFileSafe(abs, JSON.stringify(meta, null, 2) + '\n');
 }
 
+const ID_KEY_MAX = 12;
+
+/**
+ * ID 채번 키(IDS.TABLE_NAME 겸 ID 접두어)를 만든다. PK 가 20자라 12자까지만 쓴다.
+ * 이름이 길면 중간에서 자르지 않고 낱말별로 줄인다 (ParkingPermit → PRKNGPRMT).
+ * 다른 업무가 이미 쓰는 키와 겹치면 끝에 숫자를 붙인다.
+ */
+function makeIdKey(domainName, taken = []) {
+	const full = String(domainName).toUpperCase();
+	let key = full;
+	if (key.length > ID_KEY_MAX) {
+		const words = String(domainName).match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+/g) || [full];
+		const devowel = (w) => w.charAt(0) + w.slice(1).replace(/[aeiouAEIOU]/g, '');
+		// 1) 필요한 만큼만 줄인다: 뒤 낱말부터 첫 글자 뒤의 모음을 뺀다
+		const parts = words.slice();
+		for (let i = parts.length - 1; i >= 0 && parts.join('').length > ID_KEY_MAX; i--) parts[i] = devowel(parts[i]);
+		key = parts.join('').toUpperCase();
+		// 2) 그래도 길면 낱말을 고르게 줄인다
+		if (key.length > ID_KEY_MAX) {
+			const per = Math.max(1, Math.floor(ID_KEY_MAX / parts.length));
+			key = parts.map(w => w.slice(0, per)).join('').toUpperCase().slice(0, ID_KEY_MAX);
+		}
+		// 줄인 결과가 너무 짧으면(모음뿐인 이름 등) 앞에서 자른 이름을 쓴다
+		if (key.length < 3) key = full.slice(0, ID_KEY_MAX);
+	}
+	const used = new Set(taken.map(k => String(k).toUpperCase()));
+	if (!used.has(key)) return key;
+	for (let n = 2; n < 1000; n++) {
+		const suffix = String(n);
+		const candidate = key.slice(0, ID_KEY_MAX - suffix.length) + suffix;
+		if (!used.has(candidate)) return candidate;
+	}
+	return key;
+}
+
 /** 컬럼을 다시 해석할 수 있는 정의 문자열로 되돌린다 */
 function columnToDef(c) {
 	const type = c.kind === 'longtext' ? 'text' : c.kind === 'yn' ? 'yn' : c.kind === 'date' ? 'date' : c.kind === 'number' ? (c.javaType === 'Long' ? 'long' : 'int') : 'String';
@@ -1246,13 +1281,17 @@ function scaffoldBootDomain(workspaceRoot, projectRelDir, options = {}, shadowGi
 	// 기본 테이블명은 예약어(ORDER, USER 등) 충돌을 피하도록 TB_ 접두어를 붙인다
 	const tableName = (String(options.tableName || `TB_${snake(D)}`).trim().toUpperCase().replace(/[^A-Z0-9_]/g, '').replace(/^[^A-Z]+/, '')) || `TB_${snake(D)}`;
 	const columns = parseColumns(options.columns, d, koreanTitle);
-	const idKey = D.toUpperCase().slice(0, 12);
 	const idBean = `egov${D}IdGnrService`;
 	const withApi = options.api !== false;
 	const withTest = options.test !== false && info.hasTestStarter;
 
 	const meta = readDomainMeta(projectAbs);
 	const previous = meta.domains[D];
+	// ID 채번 키: 이미 만든 업무는 처음 정한 키를 그대로 쓴다 (바꾸면 운영 DB 의 IDS 행과 어긋난다).
+	// 기록이 없는 예전 업무는 당시 규칙(앞 12자)으로 본다.
+	const idKeyOf = (name, dm) => (dm && dm.idKey) || name.toUpperCase().slice(0, ID_KEY_MAX);
+	const takenIdKeys = Object.keys(meta.domains).filter(name => name !== D).map(name => idKeyOf(name, meta.domains[name]));
+	const idKey = previous ? idKeyOf(D, previous) : makeIdKey(D, takenIdKeys);
 	const existing = path.join(projectAbs, 'src', 'main', 'java', ...pkg.split('.'), 'web', `Egov${D}Controller.java`);
 	if (fs.existsSync(existing) && !options.overwrite) {
 		throw new Error(`이미 ${pkg} 업무가 있습니다 (Egov${D}Controller.java). 항목을 바꾸려면 egov_modify_domain 을 쓰세요.`);
@@ -1376,6 +1415,7 @@ function scaffoldBootDomain(workspaceRoot, projectRelDir, options = {}, shadowGi
 	meta.domains[D] = {
 		koreanTitle, basePackage, subPackage: sub, tableName,
 		columns: columns.map(columnToDef),
+		idKey,
 		labels,
 		api: withApi,
 		test: withTest,
@@ -1504,4 +1544,4 @@ function modifyBootDomain(workspaceRoot, projectRelDir, options = {}, shadowGit 
 	return { ...res, changed: true, changes, overwrittenEdits: edited };
 }
 
-module.exports = { scaffoldBootDomain, modifyBootDomain, listBootDomains, inspectProject, parseColumns };
+module.exports = { scaffoldBootDomain, modifyBootDomain, listBootDomains, inspectProject, parseColumns, makeIdKey, META_REL };

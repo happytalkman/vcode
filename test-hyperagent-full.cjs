@@ -1198,6 +1198,25 @@ async function runTests() {
     const listOut = await agent.executeTool('egov_list_domains', { project_dir: guideDir });
     assert.ok(listOut.includes('Board (게시판<관리>)') && listOut.includes('/api/v1/board') && listOut.includes('memo:String:메모'), 'egov_list_domains must show the current definition');
 
+    // ID 채번 키: 긴 업무명은 낱말 단위로 줄이고, 한번 정한 키는 업무를 바꿔도 유지한다
+    const bootScaffold = require('./hyperagent-data/extensions/hyperagent-core/egovBootScaffold');
+    assert.strictEqual(bootScaffold.makeIdKey('Board'), 'BOARD', 'Short names are used as they are');
+    assert.strictEqual(bootScaffold.makeIdKey('ParkingPermit'), 'PARKINGPRMT', 'Long names are shortened by word, not cut mid-word');
+    assert.ok(bootScaffold.makeIdKey('ResidentRegistrationCertificateIssue').length <= 12, 'ID key must fit in 12 characters');
+    assert.strictEqual(bootScaffold.makeIdKey('ParkingPermit', ['PARKINGPRMT']), 'PARKINGPRMT2', 'A key used by another domain must not be reused');
+    agent.egovEngine.addDomain({ projectDir: guideDir, domainName: 'ParkingPermit', koreanTitle: '주차허가', columns: 'permitId:String:허가번호, carNo:String:차량번호' });
+    const idConfigPath = path.join(guidePkgAbs, 'config/EgovConfigParkingPermitIdGnr.java');
+    assert.ok(fs.readFileSync(idConfigPath, 'utf8').includes('setPrefix("PARKINGPRMT-")') && fs.readFileSync(path.join(guideAbs, 'src/main/resources/db/guide_data.sql'), 'utf8').includes("INSERT INTO IDS VALUES('PARKINGPRMT', 1);"), 'Generated ID config and IDS row must use the shortened key');
+    agent.egovEngine.modifyDomain({ projectDir: guideDir, domainName: 'ParkingPermit', addColumns: 'issueDe:date:발급일' });
+    assert.ok(fs.readFileSync(idConfigPath, 'utf8').includes('setPrefix("PARKINGPRMT-")'), 'Modifying a domain must keep its ID key');
+    // 키 기록이 없는 예전 업무는 당시 규칙(앞 12자)의 키를 그대로 쓴다
+    const metaPath = path.join(guideAbs, bootScaffold.META_REL);
+    const legacyMeta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+    delete legacyMeta.domains.ParkingPermit.idKey;
+    fs.writeFileSync(metaPath, JSON.stringify(legacyMeta, null, 2), 'utf8');
+    agent.egovEngine.modifyDomain({ projectDir: guideDir, domainName: 'ParkingPermit', addColumns: 'feeAmt:int:수수료' });
+    assert.ok(fs.readFileSync(idConfigPath, 'utf8').includes('setPrefix("PARKINGPERMI-")'), 'A domain created before keys were recorded must keep its original key');
+
     // 수정 요청 해석
     const { parseModifyIntent, toColumns } = require('./hyperagent-data/extensions/hyperagent-core/egovVibeIntent.js');
     assert.deepStrictEqual(parseModifyIntent('공지사항에 첨부파일, 종료일 항목 추가해줘'), { target: '공지사항', addText: '첨부파일, 종료일', removeText: '' });
@@ -1209,7 +1228,7 @@ async function runTests() {
     fs.writeFileSync(guideDdlPath, 'DROP TABLE IF EXISTS IDS CASCADE;\n' + fs.readFileSync(guideDdlPath, 'utf8'), 'utf8');
     const dropOut = await agent.executeTool('egov_modify_domain', { project_dir: guideDir, domain_name: 'Board', add_columns: 'rm:String:비고:200' });
     const guideDdl3 = fs.readFileSync(guideDdlPath, 'utf8');
-    assert.ok(dropOut.includes('추가: rm') && (guideDdl3.match(/DROP TABLE IF EXISTS TB_BOARD CASCADE;/g) || []).length === 1 && guideDdl3.indexOf('DROP TABLE IF EXISTS TB_BOARD') < guideDdl3.indexOf('CREATE TABLE TB_BOARD'), 'Re-runnable init scripts must drop the generated table before creating it');
+    assert.ok(dropOut.includes('추가: rm') && (guideDdl3.match(/DROP TABLE IF EXISTS TB_BOARD CASCADE;/g) || []).length === 1 && guideDdl3.indexOf('DROP TABLE IF EXISTS TB_BOARD') < guideDdl3.indexOf('CREATE TABLE TB_BOARD'), `Re-runnable init scripts must drop the generated table before creating it: ${dropOut}`);
 
     // 테스트 실패 보고서에서 근본 원인 추리기
     const sfDir = path.join(guideAbs, 'target/surefire-reports');
