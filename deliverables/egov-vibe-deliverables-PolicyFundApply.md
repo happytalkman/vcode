@@ -1,6 +1,6 @@
 # 🏛️ 전자정부 표준프레임워크 4.x & 클라우드 MSA 공공 SI 표준 산출물 (감리 제출용)
 
-- **생성 일시**: 2026-12-05T06:34:10.022Z
+- **생성 일시**: 2026-12-05T07:08:13.671Z
 - **대상 경로**: `egov-msa-generated/policyfundapply-service`
 - **생성 엔진**: HyperAgent IDE 2.0 eGovFrame 4.x & K-PaaS Cloud MSA Engine
 

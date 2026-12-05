@@ -2,7 +2,7 @@
 
 - **대상 마이크로서비스**: `policyfundapply-service` (`egovframework.msa.policyfundapply`)
 - **테스트 프레임워크**: JUnit 5 (Jupiter) · Spring Boot 3 `@WebMvcTest` (`MockMvc`) · Mockito (`@ExtendWith(MockitoExtension.class)`)
-- **검증 일시**: 2026-12-05T06:34:10.008Z
+- **검증 일시**: 2026-12-05T07:08:13.611Z
 
 ---
 
