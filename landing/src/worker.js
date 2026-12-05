@@ -3,7 +3,7 @@
  *
  *   /download/latest                → 최신 설치 파일로 넘긴다 (LATEST_VERSION)
  *   /download/<파일 이름>            → R2 버킷(RELEASES)의 같은 이름 파일을 내려준다 (이어받기 지원)
- *   /version.json                   → { version } (소개 쪽이 버전 표시를 맞추는 데 쓴다)
+ *   /version.json                   → { version, installer, download, page } (소개 쪽의 버전 표시와 앱의 업데이트 확인이 쓴다)
  */
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/;
 const installerName = (version) => `HyperAgent-Studio-Setup-${version}-x64.exe`;
@@ -12,7 +12,9 @@ export default {
     async fetch(request, env) {
         const url = new URL(request.url);
         if (url.pathname === '/version.json') {
-            return Response.json({ version: env.LATEST_VERSION, installer: installerName(env.LATEST_VERSION) }, { headers: { 'Cache-Control': 'public, max-age=300' } });
+            // 앱의 "업데이트 확인"도 이 응답을 읽는다 (version 은 a.b.c, page 는 내려받기 쪽)
+            const installer = installerName(env.LATEST_VERSION);
+            return Response.json({ version: env.LATEST_VERSION, installer, download: `${url.origin}/download/${installer}`, page: `${url.origin}/#download` }, { headers: { 'Cache-Control': 'public, max-age=300' } });
         }
         if (url.pathname === '/download/latest') {
             return Response.redirect(`${url.origin}/download/${installerName(env.LATEST_VERSION)}`, 302);

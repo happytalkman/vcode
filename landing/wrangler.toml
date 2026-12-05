@@ -10,6 +10,7 @@ routes = [{ pattern = "egov.weaid.ai", custom_domain = true }]
 [assets]
 directory = "./public"
 binding = "ASSETS"
+not_found_handling = "404-page"
 
 # 설치 파일을 두는 R2 버킷 (파일 이름 그대로 올린다)
 [[r2_buckets]]

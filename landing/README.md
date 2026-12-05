@@ -5,7 +5,8 @@ HyperAgent Studio 를 소개하고 Windows 설치 프로그램을 내려받게 �
 | 경로 | 내용 |
 | --- | --- |
 | `public/index.html` | 소개 쪽 (한 장, 바깥 자원 없음) |
-| `src/worker.js` | `/download/latest`, `/download/<파일>` (R2 에서 내려줌, 이어받기 지원), `/version.json` |
+| `public/404.html` · `public/og.png` | 없는 주소 안내, 공유 미리보기 그림(1200×630) |
+| `src/worker.js` | `/download/latest`, `/download/<파일>` (R2 에서 내려줌, 이어받기 지원), `/version.json` (앱의 "업데이트 확인"도 읽습니다) |
 | `wrangler.toml` | 도메인(`egov.weaid.ai`), R2 버킷, 최신 버전(`LATEST_VERSION`) |
 
 ## 처음 한 번
