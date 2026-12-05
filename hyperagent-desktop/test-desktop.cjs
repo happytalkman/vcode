@@ -124,6 +124,40 @@ async function shimTests() {
     vscode.window.someFutureApi();
     check('구현하지 않은 API 는 넘어가고 한 번 기록한다', logs.filter(l => l.includes('구현하지 않은 API: vscode.window.someFutureApi')).length === 1);
 
+    // 진단 · 열린 파일 · 파일 찾기 · 인라인 완성
+    const diagMap = new Map();
+    host.getDiagnostics = () => diagMap;
+    host.getOpenFiles = () => [path.join(workspaceRoot, 'README.md')];
+    check('진단이 없으면 빈 목록', vscode.languages.getDiagnostics(uri).length === 0 && vscode.languages.getDiagnostics().length === 0);
+    let diagEvent = null;
+    vscode.languages.onDidChangeDiagnostics((ev) => { diagEvent = ev; });
+    diagMap.set(file, [{ severity: 0, message: "';' expected.", line: 1, character: 4, endLine: 1, endCharacter: 9, source: 'javascript' }, { severity: 1, message: '쓰지 않는 변수', line: 0, character: 0 }]);
+    events.emit('diagnostics', [file]);
+    const diags = vscode.languages.getDiagnostics(vscode.Uri.file(file.toUpperCase()));
+    check('편집기 진단이 languages.getDiagnostics(uri) 로 보인다', diags.length === 2 && diags[0].severity === 0 && diags[0].range.start.line === 1 && diags[0].range.end.character === 9 && diags[1].range.isEmpty, diags);
+    const allDiags = vscode.languages.getDiagnostics();
+    check('인자 없는 getDiagnostics 는 [uri, 진단[]] 목록', allDiags.length === 1 && allDiags[0][0].fsPath === path.normalize(file) && allDiags[0][1].length === 2);
+    check('onDidChangeDiagnostics 가 바뀐 파일을 알려준다', diagEvent && diagEvent.uris.length === 1 && diagEvent.uris[0].fsPath === path.normalize(file));
+    check('textDocuments 는 활성 편집기 + 열린 파일', (() => { const docs = vscode.workspace.textDocuments.map(d => path.basename(d.uri.fsPath)); return docs.includes('math.js') && docs.includes('README.md'); })());
+    fs.mkdirSync(path.join(workspaceRoot, 'node_modules', 'x'), { recursive: true });
+    fs.writeFileSync(path.join(workspaceRoot, 'node_modules', 'x', 'index.js'), 'module.exports = 1;\n');
+    const found = (await vscode.workspace.findFiles('**/*.{js,md}', '**/node_modules/**', 10)).map(u => vscode.workspace.asRelativePath(u)).sort();
+    check('workspace.findFiles 가 글롭으로 찾고 무시 폴더는 뺀다', found.join(',') === 'README.md,src/math.js', found);
+    const wf = require('./workspace-files.cjs');
+    check('글롭: ** · * · {a,b}', wf.globToRegExp('**/*.{ts,js}').test('a/b/c.js') && wf.globToRegExp('**/*.{ts,js}').test('c.ts') && !wf.globToRegExp('src/*.js').test('src/a/b.js') && !wf.globToRegExp('*.js').test('a.json'));
+    const searched = await wf.searchFiles(workspaceRoot, 'RETURN a');
+    check('파일 내용 검색 (대소문자 무시, 줄 · 열 위치)', searched.matches.length === 1 && searched.matches[0].rel === 'src/math.js' && searched.matches[0].line === 1 && searched.matches[0].character === 2, searched);
+    check('파일 내용 검색 (대소문자 구분)', (await wf.searchFiles(workspaceRoot, 'RETURN a', { caseSensitive: true })).matches.length === 0);
+    let inlineCall = null;
+    const inlineReg = vscode.languages.registerInlineCompletionItemProvider([{ scheme: 'file' }], {
+        provideInlineCompletionItems: async (document, position, context, token) => { inlineCall = { line: document.lineAt(position.line).text, character: position.character, cancelled: token.isCancellationRequested }; return new vscode.InlineCompletionList([new vscode.InlineCompletionItem(' + 1;', new vscode.Range(position, position))]); }
+    });
+    const completions = await shim.provideInlineCompletions({ fsPath: file, text: 'const a = 1;\nconst b = a', languageId: 'javascript', line: 1, character: 11 }, { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) });
+    check('인라인 완성: 확장의 제공자를 편집기 위치로 부른다', completions.length === 1 && completions[0] === ' + 1;' && inlineCall && inlineCall.line === 'const b = a' && inlineCall.character === 11, { completions, inlineCall });
+    inlineReg.dispose();
+    check('인라인 완성: 제공자가 없으면 빈 목록', (await shim.provideInlineCompletions({ fsPath: file, text: 'x', languageId: 'javascript', line: 0, character: 1 }, { isCancellationRequested: false })).length === 0);
+    diagMap.clear();
+
     // 실제 확장을 대역 위에서 구동
     console.log('\n[2] 실제 확장(hyperagent-core)을 대역 위에서 구동');
     const before = logs.length;
@@ -209,6 +243,31 @@ async function appTests() {
         check('작업대: 저장이 디스크에 쓰인다', saved && saved.ok && fs.readFileSync(file, 'utf8') === 'export const saved = true;\n', saved);
         const outside = await evaluate('workbench.html', `window.desktop.read(${JSON.stringify(path.join(os.homedir(), 'no-such-file.txt'))})`);
         check('작업대: 작업 폴더 밖의 파일은 열지 않는다', outside && /작업 폴더 밖/.test(outside.error || ''), outside);
+
+        // 진단
+        const bad = path.join(workspaceRoot, 'src', 'bad.js');
+        fs.writeFileSync(bad, 'function broken( {\n  return 1;\n}\n');
+        await evaluate('workbench.html', `window.__workbench.openFile(${JSON.stringify(bad)}, {})`);
+        const problems = await waitFor(async () => { const t = await evaluate('workbench.html', "document.getElementById('stProblems').textContent"); return /⛔ [1-9]/.test(t) ? t : null; }, 40000, 500);
+        check('작업대: 문법 오류가 문제로 표시된다 (확장의 진단으로 전달)', Boolean(problems), problems);
+        // 파일에서 찾기
+        const hits = await evaluate('workbench.html', "(async () => { document.getElementById('searchInput').value = 'saved'; await window.__workbench.runSearch(); return [...document.querySelectorAll('#searchResults .shit')].map(h => h.title); })()");
+        check('작업대: 파일에서 찾기가 위치를 보여준다', hits.some(h => /math\.js:1$/.test(h)), hits);
+        await evaluate('workbench.html', "(async () => { document.getElementById('searchInput').value = ''; await window.__workbench.runSearch(); })()");
+        // 빠른 열기
+        const quick = await evaluate('workbench.html', "(async () => { await window.__workbench.quickOpen(); const input = document.getElementById('dlgInput'); input.value = 'readme'; input.dispatchEvent(new Event('input')); const first = document.querySelector('#pickList .pick'); const label = first ? first.textContent : ''; input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); await new Promise(r => setTimeout(r, 1500)); return { label, tabs: [...window.__workbench.tabs.values()].map(t => t.title) }; })()");
+        check('작업대: 빠른 열기로 파일을 찾아 연다', quick.label.includes('README.md') && quick.tabs.includes('README.md'), quick);
+        // 변경 비교
+        await evaluate('workbench.html', `window.__workbench.openFile(${fileJs}, {})`);
+        fs.writeFileSync(file, 'export const saved = false; // 에이전트가 다시 고침\n');
+        await waitFor(() => evaluate('workbench.html', "[...window.__workbench.tabs.values()].find(t => t.title === 'math.js').model.getValue().includes('다시 고침')"), 15000, 500);
+        const diff = await evaluate('workbench.html', "(async () => { const shown = await window.__workbench.toggleDiff(); const res = { shown, label: document.getElementById('diffLabel').textContent, marked: Boolean(document.querySelector('#tabs .tab.active.changed')) }; await window.__workbench.toggleDiff(); res.closed = !window.__workbench.diffShown(); return res; })()");
+        check('작업대: 바깥에서 바뀐 파일의 변경 비교가 열린다', diff.shown && diff.label.includes('바뀌기 전') && diff.marked && diff.closed, diff);
+        // 명령 실행
+        await evaluate('workbench.html', "window.desktop.run('node -e \"console.log(12345*2)\"')");
+        check('작업대: 출력 창에서 명령을 실행한다', await waitFor(() => evaluate('workbench.html', "document.getElementById('outputBody').textContent.includes('24690') && document.getElementById('outputBody').textContent.includes('종료 코드 0')"), 30000, 500));
+        const inlineLabel = await evaluate('workbench.html', "(() => { const a = document.getElementById('stInline').textContent; window.__workbench.toggleInline(); const b = document.getElementById('stInline').textContent; window.__workbench.toggleInline(); return [a, b]; })()");
+        check('작업대: AI 인라인 완성을 켜고 끌 수 있다', inlineLabel[0].includes('켬') && inlineLabel[1].includes('끔'), inlineLabel);
 
         const studio = await waitFor(() => evaluate('studio.html', "({ api: typeof acquireVsCodeApi, prompt: Boolean(document.getElementById('promptInput')), mini: Boolean(document.getElementById('engineMiniBar')), text: document.body.innerText.length })"), 30000, 500);
         check('스튜디오: 기존 사이드바 화면이 그대로 뜬다', studio && studio.api === 'function' && studio.prompt && studio.mini && studio.text > 1000, studio);

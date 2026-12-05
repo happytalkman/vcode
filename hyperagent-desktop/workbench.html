@@ -24,7 +24,25 @@
     .node .nm { overflow: hidden; text-overflow: ellipsis; }
     .node.dir .nm { color: #b9c8e2; }
     #editorCol { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-    #tabs { display: flex; background: var(--panel); border-bottom: 1px solid var(--line); overflow-x: auto; min-height: 31px; flex: none; }
+    #tabRow { display: flex; background: var(--panel); border-bottom: 1px solid var(--line); flex: none; }
+    #tabs { display: flex; overflow-x: auto; min-height: 31px; flex: 1; min-width: 0; }
+    #tabTools { display: flex; align-items: center; padding: 0 6px; flex: none; }
+    #tabTools button { font-size: 12px; white-space: nowrap; }
+    .tab.changed .nm::before { content: "Δ "; color: #6fd08c; }
+    #searchBox { display: flex; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+    #searchBox input, #cmdInput { flex: 1; min-width: 0; background: #0a1122; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 7px; font: inherit; outline: none; }
+    #searchBox input:focus, #cmdInput:focus { border-color: var(--accent); }
+    #searchResults { flex: 1; overflow: auto; display: none; padding: 4px 0; }
+    #searchResults .sfile { padding: 4px 8px 2px; color: #b9c8e2; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #searchResults .shit { padding: 1px 8px 1px 18px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 12px/1.5 Consolas, "D2Coding", monospace; color: var(--dim); }
+    #searchResults .shit:hover { background: #1a2540; color: var(--text); }
+    #searchResults .shit b { color: #f0b24a; font-weight: 400; }
+    #searchResults .snote { padding: 6px 8px; color: var(--dim); }
+    #diff { position: absolute; inset: 0; display: none; z-index: 3; background: var(--bg); }
+    #diffBar { height: 26px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: #16213b; border-bottom: 1px solid var(--line); color: var(--dim); font-size: 12px; }
+    #diffBar span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #diffEditor { position: absolute; top: 26px; left: 0; right: 0; bottom: 0; }
+    #cmdInput { font: 12px Consolas, "D2Coding", monospace; margin: 0 6px; }
     #tabs::-webkit-scrollbar { height: 4px; }
     .tab { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; border-right: 1px solid var(--line); cursor: pointer; white-space: nowrap; color: var(--dim); }
     .tab.active { background: var(--bg); color: var(--text); box-shadow: inset 0 2px 0 var(--accent); }
@@ -71,18 +89,21 @@
                 <button class="icon" id="btnRefresh" title="새로 고침">⟳</button>
                 <button class="icon" id="btnFolder" title="다른 폴더 열기">📂</button>
             </div>
+            <div id="searchBox"><input id="searchInput" placeholder="파일에서 찾기 (Enter)" spellcheck="false"><button class="icon" id="btnSearchClear" title="검색 지우기">✕</button></div>
             <div id="tree"></div>
+            <div id="searchResults"></div>
         </div>
         <div id="editorCol">
-            <div id="tabs"></div>
+            <div id="tabRow"><div id="tabs"></div><div id="tabTools"><button class="icon" id="btnDiff" title="변경 비교: 이번 세션에서 바뀌기 전(없으면 Git HEAD)과 현재 (Ctrl+Alt+C)">⇄ 변경 비교</button></div></div>
             <div id="editorWrap">
                 <div id="editor"></div>
+                <div id="diff"><div id="diffBar"><span id="diffLabel"></span><button class="icon" id="btnDiffClose" title="비교 닫기">✕ 닫기</button></div><div id="diffEditor"></div></div>
                 <div id="welcome"><h1>HyperAgent Studio</h1><div>왼쪽 스튜디오에서 요청을 입력하세요.<br>에이전트가 고친 파일은 여기에서 열립니다. 탐색기에서 파일을 눌러 직접 열 수도 있습니다.</div></div>
             </div>
-            <div id="output"><div id="outputHead"><span id="outputName">출력</span><button class="icon" id="btnOutClear" title="지우기">🗑</button><button class="icon" id="btnOutClose" title="닫기">✕</button></div><pre id="outputBody"></pre></div>
+            <div id="output"><div id="outputHead"><span id="outputName" style="flex:none">출력</span><input id="cmdInput" placeholder="작업 폴더에서 명령 실행 (Enter) — 예: npm test" spellcheck="false"><button class="icon" id="btnOutStop" title="실행 중인 명령 중지" style="display:none">■ 중지</button><button class="icon" id="btnOutClear" title="지우기">🗑</button><button class="icon" id="btnOutClose" title="닫기">✕</button></div><pre id="outputBody"></pre></div>
         </div>
     </div>
-    <div id="status"><span class="item" id="stFile"></span><span class="item" id="stPos"></span><span class="grow"></span><span id="stItems" style="display:flex;gap:12px"></span></div>
+    <div id="status"><span class="item" id="stFile"></span><span class="item" id="stPos"></span><span class="item cmd" id="stProblems" title="열린 파일의 문제 — 누르면 다음 문제로 이동"></span><span class="grow"></span><span class="item cmd" id="stInline" title="입력 중 AI 인라인 완성 (Tab 으로 수락)"></span><span id="stItems" style="display:flex;gap:12px"></span></div>
     <div id="toasts"></div>
     <div id="overlay"><div id="dialog"><div class="prompt" id="dlgPrompt"></div><input id="dlgInput"><div id="pickList"></div></div></div>
 </div>
@@ -138,6 +159,7 @@
     }
     function visiblePicks() {
         const q = $('dlgInput').value.trim().toLowerCase();
+        if (uiCurrent.source) return uiCurrent.source(q);
         return uiCurrent.items.map((item, index) => ({ item, index })).filter(x => !q || (x.item.label + ' ' + (x.item.description || '') + ' ' + (x.item.detail || '')).toLowerCase().includes(q));
     }
     function renderPick() {
@@ -156,7 +178,8 @@
     }
     function finishUi(value) {
         if (!uiCurrent) return;
-        desktop.uiResponse(uiCurrent.id, value === undefined ? null : value);
+        if (uiCurrent.onDone) { try { uiCurrent.onDone(value === undefined ? null : value); } catch (e) { console.error(e); } }
+        else desktop.uiResponse(uiCurrent.id, value === undefined ? null : value);
         uiCurrent = null; $('overlay').classList.remove('show'); if (editor) syncPanel();
         if (editor) editor.focus();
         nextUi();
@@ -180,9 +203,19 @@
     // ── 출력 창 ──
     desktop.on('output', (p) => {
         $('output').classList.add('show'); $('outputName').textContent = '출력 · ' + (p.name || '');
-        const body = $('outputBody'); body.textContent = (body.textContent + p.text).slice(-200000); body.scrollTop = body.scrollHeight;
+        const body = $('outputBody'); if (p.text) { body.textContent = (body.textContent + p.text).slice(-200000); body.scrollTop = body.scrollHeight; }
+        if (typeof p.running === 'number') $('btnOutStop').style.display = p.running ? '' : 'none';
         if (editor) editor.layout();
     });
+    const cmdHistory = []; let cmdIndex = 0;
+    $('cmdInput').addEventListener('keydown', (e) => {
+        const input = $('cmdInput');
+        if (e.key === 'Enter' && input.value.trim()) { cmdHistory.push(input.value); cmdIndex = cmdHistory.length; desktop.run(input.value); input.value = ''; }
+        else if (e.key === 'ArrowUp' && cmdIndex > 0) { e.preventDefault(); input.value = cmdHistory[--cmdIndex]; }
+        else if (e.key === 'ArrowDown' && cmdIndex < cmdHistory.length) { e.preventDefault(); input.value = cmdHistory[++cmdIndex] || ''; }
+    });
+    $('btnOutStop').onclick = () => desktop.runStop();
+    function showOutput() { $('output').classList.add('show'); if (editor) editor.layout(); $('cmdInput').focus(); }
     $('btnOutClear').onclick = () => { $('outputBody').textContent = ''; };
     $('btnOutClose').onclick = () => { $('output').classList.remove('show'); if (editor) editor.layout(); };
 
@@ -233,6 +266,65 @@
     refreshTree();
     let treeDirty = false;
     setInterval(() => { if (treeDirty && !document.hidden) { treeDirty = false; refreshTree(); } }, 4000);
+    // 파일에서 찾기
+    async function runSearch() {
+        const q = $('searchInput').value;
+        const box = $('searchResults');
+        if (!q.trim()) { box.style.display = 'none'; $('tree').style.display = ''; return; }
+        $('tree').style.display = 'none'; box.style.display = 'block'; box.innerHTML = '<div class="snote">찾는 중…</div>';
+        const res = await desktop.search(q, {});
+        if ($('searchInput').value !== q) return;
+        box.innerHTML = '';
+        const note = document.createElement('div'); note.className = 'snote';
+        note.textContent = res.error ? '검색 실패: ' + res.error : res.matches.length ? `${res.files}개 파일, ${res.matches.length}곳${res.truncated ? ' (일부만 표시)' : ''}` : '결과가 없습니다.';
+        box.appendChild(note);
+        let lastFile = '';
+        for (const m of res.matches) {
+            if (m.file !== lastFile) { lastFile = m.file; const f = document.createElement('div'); f.className = 'sfile'; f.textContent = m.rel; f.title = m.rel; box.appendChild(f); }
+            const hit = document.createElement('div'); hit.className = 'shit'; hit.title = `${m.rel}:${m.line + 1}`;
+            const lead = m.text.slice(0, m.character).trimStart().slice(-40);
+            hit.append(document.createTextNode(`${m.line + 1}: ${lead}`));
+            const b = document.createElement('b'); b.textContent = m.text.slice(m.character, m.character + q.length); hit.appendChild(b);
+            hit.append(document.createTextNode(m.text.slice(m.character + q.length)));
+            hit.onclick = () => openFile(m.file, { line: m.line, character: m.character });
+            box.appendChild(hit);
+        }
+    }
+    $('searchInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') runSearch(); else if (e.key === 'Escape') { $('searchInput').value = ''; runSearch(); } });
+    $('btnSearchClear').onclick = () => { $('searchInput').value = ''; runSearch(); };
+    function focusSearch() {
+        const input = $('searchInput');
+        const sel = editor && editor.getModel() && editor.getSelection() && !editor.getSelection().isEmpty() ? editor.getModel().getValueInRange(editor.getSelection()) : '';
+        if (sel && !sel.includes('\n')) input.value = sel;
+        input.focus(); input.select();
+        if (sel && !sel.includes('\n')) runSearch();
+    }
+    // 파일 빠르게 열기
+    async function quickOpen() {
+        const listing = await desktop.files();
+        const files = listing.files;
+        const rank = (q) => {
+            if (!q) return files.slice(0, 80);
+            const out = [];
+            for (const rel of files) {
+                const low = rel.toLowerCase(), base = low.slice(low.lastIndexOf('/') + 1);
+                let score = -1;
+                const at = base.indexOf(q);
+                if (at >= 0) score = at + (base.length - q.length) * 0.01;
+                else if (low.includes(q)) score = 100 + low.indexOf(q);
+                else { let i = 0; for (const ch of low) { if (ch === q[i]) i++; if (i === q.length) break; } if (i === q.length) score = 300 + low.length * 0.01; }
+                if (score >= 0) out.push([score, rel]);
+            }
+            return out.sort((a, b) => a[0] - b[0]).slice(0, 80).map(x => x[1]);
+        };
+        uiQueue.push({
+            kind: 'pick', prompt: `파일 빠르게 열기 — ${files.length}개${listing.truncated ? ' 이상' : ''}`, items: [],
+            source: (q) => rank(q.replace(/\\/g, '/')).map(rel => ({ item: { label: rel.slice(rel.lastIndexOf('/') + 1), description: rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '' }, index: rel })),
+            onDone: (rel) => { if (rel) openFile(info.workspaceRoot + sep + String(rel).split('/').join(sep), {}); }
+        });
+        nextUi();
+    }
+
     function markActiveInTree() { document.querySelectorAll('#tree .node').forEach(n => n.classList.toggle('active', samePath(n.dataset.path, activePath))); }
 
     // ── 편집기 (Monaco) ──
@@ -252,9 +344,76 @@
         editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveActive());
         editor.onDidChangeCursorSelection(() => { updatePos(); pushState(); });
         editor.onDidChangeModelContent(() => { const t = tabs.get(keyOf(activePath)); if (t) renderTabs(); pushState(); });
+        // 진단은 문법 검사만 쓴다: 프로젝트 정보(tsconfig · node_modules)가 없어 의미 검사는 "모듈을 찾을 수 없음" 같은 헛오류를 낸다.
+        for (const defaults of [monaco.languages.typescript.typescriptDefaults, monaco.languages.typescript.javascriptDefaults]) defaults.setDiagnosticsOptions({ noSemanticValidation: true, noSyntaxValidation: false });
+        monaco.editor.onDidChangeMarkers((uris) => {
+            for (const uri of uris) { const t = uri.scheme === 'file' && tabs.get(keyOf(uri.fsPath)); if (t && t.model) sendDiagnostics(t); }
+            updateProblems();
+        });
+        monaco.languages.registerInlineCompletionsProvider(monaco.languages.getLanguages().map(l => l.id), {
+            provideInlineCompletions: async (model, position, context, token) => {
+                const t = tabs.get(keyOf(activePath));
+                if (!inlineOn || !t || t.model !== model || t.virtual) return { items: [] };
+                const id = ++inlineSeq;
+                token.onCancellationRequested(() => desktop.inlineCancel(id));
+                const texts = await desktop.inline({ id, fsPath: t.path, text: model.getValue(), languageId: model.getLanguageId(), line: position.lineNumber - 1, character: position.column - 1 });
+                if (token.isCancellationRequested || !Array.isArray(texts)) return { items: [] };
+                return { items: texts.map(text => ({ insertText: text, range: new monaco.Range(position.lineNumber, position.column, position.lineNumber, position.column) })) };
+            },
+            freeInlineCompletions() {}
+        });
     } catch (err) {
         $('welcome').querySelector('div').textContent = '편집기를 불러오지 못했습니다: ' + err.message;
     }
+
+    // 진단(문제) → 확장. Monaco 심각도 8/4/2/1 을 VS Code 의 0(오류)/1(경고)/2(정보)/3(힌트)로 바꾼다.
+    const SEVERITY = { 8: 0, 4: 1, 2: 2, 1: 3 };
+    function sendDiagnostics(t) {
+        const markers = monaco.editor.getModelMarkers({ resource: t.model.uri });
+        desktop.diagnostics(t.path, markers.map(m => ({ severity: SEVERITY[m.severity] === undefined ? 2 : SEVERITY[m.severity], message: m.message, source: m.source || m.owner || '', line: m.startLineNumber - 1, character: m.startColumn - 1, endLine: m.endLineNumber - 1, endCharacter: m.endColumn - 1 })));
+    }
+    function updateProblems() {
+        let errors = 0, warnings = 0;
+        for (const t of tabs.values()) { if (!t.model || t.virtual) continue; for (const m of monaco.editor.getModelMarkers({ resource: t.model.uri })) { if (m.severity === 8) errors++; else if (m.severity === 4) warnings++; } }
+        $('stProblems').textContent = errors || warnings ? `⛔ ${errors} · ⚠ ${warnings}` : '';
+    }
+    $('stProblems').onclick = () => { if (editor) { editor.focus(); editor.trigger('status', 'editor.action.marker.next', null); } };
+    let lastOpenFiles = '';
+    function reportOpenFiles() {
+        const files = [...tabs.values()].filter(t => t.model && !t.virtual).map(t => t.path);
+        const key = files.join('|');
+        if (key !== lastOpenFiles) { lastOpenFiles = key; desktop.openFiles(files); }
+    }
+    // AI 인라인 완성 (확장의 인라인 완성 제공자를 쓴다)
+    let inlineOn = localStorage.getItem('hyperagent.inlineAi') !== 'off', inlineSeq = 0;
+    function renderInline() { $('stInline').textContent = 'AI 완성: ' + (inlineOn ? '켬' : '끔'); }
+    function toggleInline() { inlineOn = !inlineOn; localStorage.setItem('hyperagent.inlineAi', inlineOn ? 'on' : 'off'); renderInline(); }
+    $('stInline').onclick = toggleInline; renderInline();
+    // 변경 비교: 이번 세션에서 바뀌기 전 내용(없으면 Git HEAD)과 현재 내용을 나란히 보여준다
+    let diffEditor = null, diffOriginal = null;
+    const diffShown = () => $('diff').style.display === 'block';
+    function hideDiff() {
+        if (!diffShown()) return;
+        $('diff').style.display = 'none';
+        if (diffEditor) diffEditor.setModel(null);
+        if (diffOriginal) { diffOriginal.dispose(); diffOriginal = null; }
+    }
+    async function toggleDiff() {
+        if (diffShown()) { hideDiff(); return false; }
+        const t = tabs.get(keyOf(activePath));
+        if (!editor || !t || !t.model || t.virtual) return false;
+        let base = t.baseline, label = '이번 세션에서 바뀌기 전';
+        if (base === undefined) { base = await desktop.gitBase(t.path); label = 'Git HEAD'; }
+        if (base === null || base === undefined) { toast('info', `${t.title}: 비교할 기준이 없습니다 (Git 에 없는 파일이고 이번 세션에서 바뀐 적도 없습니다).`); return false; }
+        if (!samePath(activePath, t.path)) return false;
+        if (!diffEditor) diffEditor = monaco.editor.createDiffEditor($('diffEditor'), { theme: 'vs-dark', automaticLayout: true, readOnly: true, originalEditable: false, renderSideBySide: true, fontSize: 13, scrollBeyondLastLine: false });
+        diffOriginal = monaco.editor.createModel(base, t.model.getLanguageId());
+        diffEditor.setModel({ original: diffOriginal, modified: t.model });
+        $('diffLabel').textContent = `${label} ↔ 현재 · ${relPath(t.path)}`;
+        $('diff').style.display = 'block';
+        return true;
+    }
+    $('btnDiff').onclick = toggleDiff; $('btnDiffClose').onclick = hideDiff;
 
     const isDirty = (t) => Boolean(t.model) && !t.virtual && t.model.getAlternativeVersionId() !== t.savedId;
     // 패널 탭(진행 다이어그램 등)은 메인 프로세스의 뷰가 편집기 자리에 겹쳐 보인다. 자리와 보임 여부를 알려준다.
@@ -272,7 +431,7 @@
         const box = $('tabs'); box.innerHTML = '';
         for (const t of tabs.values()) {
             const el = document.createElement('div');
-            el.className = 'tab' + (samePath(t.path, activePath) ? ' active' : '') + (isDirty(t) ? ' dirty' : '');
+            el.className = 'tab' + (samePath(t.path, activePath) ? ' active' : '') + (isDirty(t) ? ' dirty' : '') + (t.baseline !== undefined ? ' changed' : '');
             el.title = t.virtual || t.panel ? t.title : relPath(t.path);
             const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = t.title;
             const x = document.createElement('span'); x.className = 'x'; x.textContent = '✕';
@@ -283,6 +442,7 @@
             if (samePath(t.path, activePath)) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         }
         $('welcome').style.display = tabs.size ? 'none' : 'flex';
+        reportOpenFiles();
     }
     function updatePos() {
         const t = tabs.get(keyOf(activePath));
@@ -303,6 +463,7 @@
     function activate(p, options = {}) {
         const t = tabs.get(keyOf(p)); if (!t) return;
         const prev = tabs.get(keyOf(activePath));
+        if (prev !== t) hideDiff();
         if (prev && prev !== t && !prev.panel) prev.viewState = editor.saveViewState();
         activePath = t.path;
         if (t.panel) { renderTabs(); markActiveInTree(); updatePos(); pushState(); syncPanel(); return; }
@@ -338,6 +499,7 @@
     function closeTab(p) {
         const t = tabs.get(keyOf(p)); if (!t) return;
         if (isDirty(t) && !confirm(`${t.title} 의 변경 내용을 저장하지 않고 닫을까요?`)) return;
+        if (samePath(activePath, t.path)) hideDiff();
         const keys = [...tabs.keys()], idx = keys.indexOf(keyOf(p));
         tabs.delete(keyOf(p));
         if (t.panel) desktop.panelClose(t.panel); else if (!t.virtual) desktop.unwatch(t.path);
@@ -368,8 +530,15 @@
 
     desktop.on('open-file', (p) => { treeDirty = true; openFile(p.path, p); });
     desktop.on('open-virtual', (doc) => openVirtual(doc));
-    desktop.on('set-text', (p) => { const t = tabs.get(keyOf(p.path)); if (t) { replaceText(t, p.text); renderTabs(); pushState(); } });
-    desktop.on('command', (p) => { if (p.id === 'save') saveActive(); });
+    desktop.on('set-text', (p) => { const t = tabs.get(keyOf(p.path)); if (t) { const before = t.model.getValue(); if (replaceText(t, p.text) && t.baseline === undefined) t.baseline = before; renderTabs(); pushState(); } });
+    desktop.on('command', (p) => {
+        if (p.id === 'save') saveActive();
+        else if (p.id === 'quickOpen') quickOpen();
+        else if (p.id === 'search') focusSearch();
+        else if (p.id === 'diff') toggleDiff();
+        else if (p.id === 'output') { if ($('output').classList.contains('show') && document.activeElement === $('cmdInput')) $('btnOutClose').click(); else showOutput(); }
+        else if (p.id === 'toggleInline') toggleInline();
+    });
     desktop.on('panel', (p) => {
         const key = 'panel:' + p.id, t = tabs.get(key);
         if (p.action === 'open') { tabs.set(key, { path: key, title: '📊 ' + (p.title || '패널'), panel: p.id, model: null, viewState: null, virtual: false }); activate(key, { focus: false }); }
@@ -384,7 +553,9 @@
         const res = await desktop.read(t.path);
         if (res.error || res.text === t.model.getValue()) { if (!res.error) { t.savedId = t.model.getAlternativeVersionId(); renderTabs(); } return; }
         if (isDirty(t)) { toast('warning', `${t.title}: 디스크의 파일이 바뀌었지만 저장하지 않은 편집이 있어 그대로 둡니다.`); return; }
-        replaceText(t, res.text); t.savedId = t.model.getAlternativeVersionId(); renderTabs(); pushState();
+        const before = t.model.getValue();
+        if (replaceText(t, res.text) && t.baseline === undefined) t.baseline = before;   // 바깥(에이전트)이 바꾸기 전 내용을 비교 기준으로 남긴다
+        t.savedId = t.model.getAlternativeVersionId(); renderTabs(); pushState();
     });
     window.addEventListener('keydown', (e) => {
         if (e.ctrlKey && e.key.toLowerCase() === 'w') { e.preventDefault(); if (activePath) closeTab(activePath); }
@@ -392,7 +563,7 @@
     window.addEventListener('beforeunload', () => {});
     for (const [p, options] of pendingOpens.splice(0)) openFile(p, options);
     renderTabs();
-    window.__workbench = { tabs, openFile, ready: Boolean(editor) };   // 자동 점검용
+    window.__workbench = { tabs, openFile, ready: Boolean(editor), toggleDiff, diffShown, quickOpen, runSearch, toggleInline, get monaco() { return monaco; }, get editor() { return editor; } };   // 자동 점검용
 })();
 </script>
 </body>

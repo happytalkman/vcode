@@ -15,13 +15,16 @@
  *   host.setStatusItem(id, { text, tooltip, command, visible })
  *   host.state                              { get(key, fallback), set(key, value) }  (디스크에 남는다)
  *   host.runInTerminal(name, command)       명령 실행 (내장 터미널이 없으므로 출력 창으로)
- *   host.events                             Node EventEmitter: 'activeEditor', 'selection', 'saved'(fsPath)
+ *   host.events                             Node EventEmitter: 'activeEditor', 'selection', 'saved'(fsPath), 'diagnostics'(fsPath[])
+ *   host.getDiagnostics()                   (선택) Map<fsPath, [{ severity(0 오류..3 힌트), message, line, character, endLine, endCharacter, source }]>
+ *   host.getOpenFiles()                     (선택) 편집기에 열려 있는 파일 경로 목록
  *
  * 구현하지 않은 API 는 아무 일도 하지 않는 함수로 대신하고, 처음 불릴 때 한 번 기록한다 (host.log).
  */
 
 const path = require('path');
 const fs = require('fs');
+const { findFiles } = require('./workspace-files.cjs');
 
 function createVscodeShim(host) {
     const log = (msg) => { try { (host.log || console.log)(`[vscode-shim] ${msg}`); } catch (e) { /* 무시 */ } };
@@ -173,10 +176,16 @@ function createVscodeShim(host) {
     const onDidChangeActiveTextEditor = new EventEmitter();
     const onDidChangeTextEditorSelection = new EventEmitter();
     const onDidSaveTextDocument = new EventEmitter();
+    const onDidChangeDiagnostics = new EventEmitter();
+    const inlineProviders = new Set();
+    const samePath = (a, b) => path.resolve(String(a)).toLowerCase() === path.resolve(String(b)).toLowerCase();
+    const toDiagnostic = (d) => ({ severity: Number(d.severity) || 0, message: String(d.message || ''), source: d.source || '', code: d.code, range: new Range(d.line || 0, d.character || 0, d.endLine === undefined ? (d.line || 0) : d.endLine, d.endCharacter === undefined ? (d.character || 0) : d.endCharacter) });
+    const diagnosticsMap = () => { try { return (host.getDiagnostics && host.getDiagnostics()) || new Map(); } catch (e) { return new Map(); } };
     const activeEditor = () => { const st = host.getActiveEditor(); return st && st.fsPath ? makeEditor(st) : undefined; };
     if (host.events) {
         host.events.on('activeEditor', () => onDidChangeActiveTextEditor.fire(activeEditor()));
         host.events.on('selection', () => { const ed = activeEditor(); if (ed) onDidChangeTextEditorSelection.fire({ textEditor: ed, selections: [ed.selection] }); });
+        host.events.on('diagnostics', (paths) => onDidChangeDiagnostics.fire({ uris: (paths || []).map(p => Uri.file(p)) }));
         host.events.on('saved', (fsPath) => { try { onDidSaveTextDocument.fire(makeDocument(Uri.file(fsPath), fs.readFileSync(fsPath, 'utf8'))); } catch (e) { /* 지워진 파일 */ } });
     }
 
@@ -270,7 +279,18 @@ function createVscodeShim(host) {
     const workspaceApi = {
         get workspaceFolders() { return [{ uri: rootUri, name: path.basename(host.workspaceRoot), index: 0 }]; },
         get rootPath() { return host.workspaceRoot; },
-        get textDocuments() { const ed = activeEditor(); return ed ? [ed.document] : []; },
+        get textDocuments() {
+            // 활성 편집기 + 편집기에 열려 있는 다른 파일 (내용은 디스크 기준)
+            const ed = activeEditor();
+            const docs = ed ? [ed.document] : [];
+            let open = [];
+            try { open = (host.getOpenFiles && host.getOpenFiles()) || []; } catch (e) { open = []; }
+            for (const p of open) {
+                if (docs.some(d => samePath(d.uri.fsPath, p))) continue;
+                try { docs.push(makeDocument(Uri.file(p), fs.readFileSync(p, 'utf8'))); } catch (e) { /* 지워진 파일 */ }
+            }
+            return docs;
+        },
         openTextDocument,
         registerTextDocumentContentProvider(scheme, provider) { contentProviders.set(scheme, provider); return disposable(() => contentProviders.delete(scheme)); },
         onDidSaveTextDocument: onDidSaveTextDocument.event,
@@ -282,7 +302,7 @@ function createVscodeShim(host) {
         getConfiguration: () => ({ get: (key, fallback) => fallback, has: () => false, update: async () => {}, inspect: () => undefined }),
         getWorkspaceFolder: () => ({ uri: rootUri, name: path.basename(host.workspaceRoot), index: 0 }),
         asRelativePath: (p) => path.relative(host.workspaceRoot, typeof p === 'string' ? p : p.fsPath).replace(/\\/g, '/'),
-        findFiles: async () => [],
+        findFiles: async (include, exclude, maxResults) => findFiles(host.workspaceRoot, include, exclude, maxResults).map(p => Uri.file(p)),
         applyEdit: async () => false,
         fs: { readFile: async (uri) => fs.readFileSync(uri.fsPath), writeFile: async (uri, data) => fs.writeFileSync(uri.fsPath, data), stat: async (uri) => fs.statSync(uri.fsPath) }
     };
@@ -318,10 +338,14 @@ function createVscodeShim(host) {
         workspace: lenient('vscode.workspace', workspaceApi),
         commands: commandsApi,
         languages: lenient('vscode.languages', {
-            // 언어 서버가 없으므로 진단은 비어 있다 (에이전트의 get_diagnostics 는 자체 문법 검사로 대신한다)
-            getDiagnostics: () => [],
-            onDidChangeDiagnostics: () => disposable(),
-            registerInlineCompletionItemProvider: () => disposable()
+            // 진단은 내장 편집기(Monaco)가 열린 파일에 대해 알려준 것이다. 인자가 없으면 [uri, 진단[]] 목록.
+            getDiagnostics: (uri) => {
+                const map = diagnosticsMap();
+                if (uri) { for (const [p, items] of map) if (samePath(p, uri.fsPath)) return items.map(toDiagnostic); return []; }
+                return Array.from(map, ([p, items]) => [Uri.file(p), items.map(toDiagnostic)]);
+            },
+            onDidChangeDiagnostics: onDidChangeDiagnostics.event,
+            registerInlineCompletionItemProvider: (selector, provider) => { inlineProviders.add(provider); return disposable(() => inlineProviders.delete(provider)); }
         }),
         env: lenient('vscode.env', {
             appName: 'HyperAgent Studio',
@@ -358,7 +382,26 @@ function createVscodeShim(host) {
         };
     }
 
-    return { api: lenient('vscode', api), createContext, webviewViewProviders, commands, EventEmitter, Uri };
+    /** 내장 편집기의 커서 위치에서 확장의 인라인 완성 제공자를 부른다. 결과는 삽입할 문자열 목록. */
+    async function provideInlineCompletions(request, token) {
+        const doc = makeDocument(Uri.file(request.fsPath), String(request.text || ''), request.languageId);
+        const position = new Position(request.line, request.character);
+        const out = [];
+        for (const provider of inlineProviders) {
+            if (token && token.isCancellationRequested) break;
+            try {
+                const res = await provider.provideInlineCompletionItems(doc, position, { triggerKind: 1, selectedCompletionInfo: undefined }, token);
+                const items = res ? (Array.isArray(res) ? res : res.items || []) : [];
+                for (const item of items) {
+                    const text = typeof item.insertText === 'string' ? item.insertText : item.insertText && item.insertText.value;
+                    if (text) out.push(String(text));
+                }
+            } catch (e) { log(`inline completion failed: ${e.message}`); }
+        }
+        return out.slice(0, 3);
+    }
+
+    return { api: lenient('vscode', api), createContext, webviewViewProviders, commands, EventEmitter, Uri, provideInlineCompletions };
 }
 
 /** require('vscode') 가 대역을 돌려주게 한다. */

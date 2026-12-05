@@ -19,5 +19,14 @@ contextBridge.exposeInMainWorld('desktop', {
     reveal: (file) => ipcRenderer.send('workbench:reveal', file),
     panelBounds: (id, rect) => ipcRenderer.send('workbench:panel-bounds', { id, rect }),
     panelClose: (id) => ipcRenderer.send('workbench:panel-close', id),
+    diagnostics: (file, items) => ipcRenderer.send('workbench:diagnostics', { path: file, items }),
+    openFiles: (files) => ipcRenderer.send('workbench:open-files', files),
+    inline: (request) => ipcRenderer.invoke('workbench:inline', request),
+    inlineCancel: (id) => ipcRenderer.send('workbench:inline-cancel', id),
+    files: () => ipcRenderer.invoke('workbench:files'),
+    search: (query, options) => ipcRenderer.invoke('workbench:search', query, options),
+    gitBase: (file) => ipcRenderer.invoke('workbench:git-base', file),
+    run: (command) => ipcRenderer.send('workbench:run', command),
+    runStop: () => ipcRenderer.send('workbench:run-stop'),
     on: (name, handler) => { if (EVENTS.has(name)) ipcRenderer.on(`workbench:${name}`, (event, payload) => handler(payload)); }
 });

@@ -18,6 +18,7 @@ const os = require('os');
 const cp = require('child_process');
 const NodeEvents = require('events');
 const { createVscodeShim, installVscodeModule } = require('./vscode-shim.cjs');
+const { listFiles, searchFiles } = require('./workspace-files.cjs');
 
 const APP_DIR = __dirname;
 const EXTENSION_DIR = process.env.HYPERAGENT_EXTENSION_DIR || path.join(APP_DIR, '..', 'hyperagent-data', 'extensions', 'hyperagent-core');
@@ -83,6 +84,30 @@ let uiSeq = 0;
 let panelSeq = 0;
 const watchers = new Map();             // 파일 경로 → fs.FSWatcher
 const panels = new Map();               // 패널 id → { view, close }
+const diagnostics = new Map();          // 파일 경로 → 내장 편집기가 알려준 진단 목록
+let openFiles = [];                     // 편집기에 열려 있는 파일 경로
+const running = new Set();              // 출력 창에서 실행 중인 명령 (자식 프로세스)
+const inlineRequests = new Map();       // 인라인 완성 요청 id → 취소 함수
+
+/** 명령을 작업 폴더에서 실행하고 출력을 작업대의 출력 창에 보여준다 (내장 터미널 대신). */
+function runCommand(name, command) {
+    toShell('workbench:output', { name, text: `> ${command}\n` });
+    try {
+        const child = cp.spawn(command, { cwd: workspaceRoot, shell: true, windowsHide: true });
+        running.add(child);
+        toShell('workbench:output', { name, running: running.size });
+        const done = (text) => { if (running.delete(child)) toShell('workbench:output', { name, text, running: running.size }); };
+        child.stdout.on('data', d => toShell('workbench:output', { name, text: d.toString() }));
+        child.stderr.on('data', d => toShell('workbench:output', { name, text: d.toString() }));
+        child.on('close', code => done(`\n[종료 코드 ${code}]\n`));
+        child.on('error', err => done(`\n[실행 실패: ${err.message}]\n`));
+    } catch (err) { toShell('workbench:output', { name, text: `[실행 실패: ${err.message}]\n` }); }
+}
+function stopCommands() {
+    for (const child of running) {
+        try { if (process.platform === 'win32') cp.execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {}); else child.kill(); } catch (e) { /* 이미 끝남 */ }
+    }
+}
 
 const toShell = (channel, payload) => { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); };
 
@@ -181,17 +206,9 @@ function createHost() {
         },
         openExternal: (url) => shell.openExternal(url),
         setStatusItem(id, item) { toShell('workbench:status', { id, ...item }); },
-        runInTerminal(name, command) {
-            // 내장 터미널은 없다. 명령을 작업 폴더에서 실행하고 출력을 작업대의 출력 창에 보여준다.
-            toShell('workbench:output', { name, text: `> ${command}\n` });
-            try {
-                const child = cp.spawn(command, { cwd: workspaceRoot, shell: true, windowsHide: true });
-                child.stdout.on('data', d => toShell('workbench:output', { name, text: d.toString() }));
-                child.stderr.on('data', d => toShell('workbench:output', { name, text: d.toString() }));
-                child.on('close', code => toShell('workbench:output', { name, text: `\n[종료 코드 ${code}]\n` }));
-                child.on('error', err => toShell('workbench:output', { name, text: `\n[실행 실패: ${err.message}]\n` }));
-            } catch (err) { toShell('workbench:output', { name, text: `[실행 실패: ${err.message}]\n` }); }
-        },
+        runInTerminal: runCommand,
+        getDiagnostics: () => diagnostics,
+        getOpenFiles: () => openFiles,
         clipboardWrite: (t) => clipboard.writeText(t),
         clipboardRead: () => clipboard.readText()
     };
@@ -217,6 +234,8 @@ function buildMenu(pkg) {
         {
             label: '파일', submenu: [
                 { label: '폴더 열기…', accelerator: 'Ctrl+K Ctrl+O', click: openFolder },
+                { label: '파일 빠르게 열기…', accelerator: 'Ctrl+P', click: () => toShell('workbench:command', { id: 'quickOpen' }) },
+                { label: '파일에서 찾기…', accelerator: 'Ctrl+Shift+F', click: () => toShell('workbench:command', { id: 'search' }) },
                 { label: '저장', accelerator: 'Ctrl+S', click: () => toShell('workbench:command', { id: 'save' }) },
                 { type: 'separator' },
                 { label: '끝내기', role: 'quit' }
@@ -228,6 +247,10 @@ function buildMenu(pkg) {
             label: '보기', submenu: [
                 { label: '스튜디오 넓히기', accelerator: 'Ctrl+Alt+Right', click: () => { studioWidth += 60; state.set('studioWidth', studioWidth); layout(); } },
                 { label: '스튜디오 좁히기', accelerator: 'Ctrl+Alt+Left', click: () => { studioWidth -= 60; state.set('studioWidth', studioWidth); layout(); } },
+                { type: 'separator' },
+                { label: '변경 비교 (열린 파일)', accelerator: 'Ctrl+Alt+C', click: () => toShell('workbench:command', { id: 'diff' }) },
+                { label: '출력 창 · 명령 실행', accelerator: 'Ctrl+`', click: () => toShell('workbench:command', { id: 'output' }) },
+                { label: 'AI 인라인 완성 켜기/끄기', click: () => toShell('workbench:command', { id: 'toggleInline' }) },
                 { type: 'separator' },
                 { label: '다시 불러오기', accelerator: 'Ctrl+Shift+R', click: () => { app.relaunch(); app.exit(0); } },
                 { label: '개발자 도구 (작업대)', click: () => win.webContents.openDevTools({ mode: 'detach' }) },
@@ -302,6 +325,50 @@ function registerIpc() {
     ipcMain.on('workbench:command', (e, id) => { if (shim && id) shim.api.commands.executeCommand(id).then(() => {}, err => log(`command ${id} failed: ${err && err.message}`)); });
     ipcMain.on('workbench:resize-studio', (e, width) => { studioWidth = Number(width) || studioWidth; state.set('studioWidth', studioWidth); layout(); });
     ipcMain.on('workbench:open-folder', () => { openFolder(); });
+
+    // 진단: 내장 편집기(Monaco)가 열린 파일의 문제를 알려준다 → 확장의 languages.getDiagnostics
+    ipcMain.on('workbench:diagnostics', (e, { path: file, items }) => {
+        const abs = insideWorkspace(file);
+        if (!abs) return;
+        if (Array.isArray(items) && items.length) diagnostics.set(abs, items.slice(0, 500)); else diagnostics.delete(abs);
+        hostEvents.emit('diagnostics', [abs]);
+    });
+    ipcMain.on('workbench:open-files', (e, files) => {
+        openFiles = (Array.isArray(files) ? files : []).map(f => insideWorkspace(f)).filter(Boolean);
+        const closed = [...diagnostics.keys()].filter(p => !openFiles.includes(p));
+        closed.forEach(p => diagnostics.delete(p));
+        if (closed.length) hostEvents.emit('diagnostics', closed);
+    });
+
+    // AI 인라인 완성: 확장의 인라인 완성 제공자를 부른다
+    ipcMain.handle('workbench:inline', async (e, request) => {
+        if (!shim || !request || !insideWorkspace(request.fsPath)) return [];
+        const listeners = [];
+        const token = { isCancellationRequested: false, onCancellationRequested: (fn) => { listeners.push(fn); return { dispose() {} }; } };
+        inlineRequests.set(request.id, () => { token.isCancellationRequested = true; listeners.forEach(fn => { try { fn(); } catch (err) { /* 무시 */ } }); });
+        try { return await shim.provideInlineCompletions(request, token); } catch (err) { log(`inline failed: ${err.message}`); return []; } finally { inlineRequests.delete(request.id); }
+    });
+    ipcMain.on('workbench:inline-cancel', (e, id) => { const cancel = inlineRequests.get(id); if (cancel) cancel(); });
+
+    // 빠른 열기 · 파일에서 찾기
+    let fileCache = null;
+    ipcMain.handle('workbench:files', () => {
+        if (!fileCache || Date.now() - fileCache.at > 5000) fileCache = { at: Date.now(), ...listFiles(workspaceRoot) };
+        return { files: fileCache.files, truncated: fileCache.truncated };
+    });
+    ipcMain.handle('workbench:search', (e, query, options) => searchFiles(workspaceRoot, query, options || {}).catch(err => ({ matches: [], files: 0, truncated: false, error: err.message })));
+
+    // 변경 비교의 기준: Git HEAD 의 내용 (저장소가 아니거나 새 파일이면 null)
+    ipcMain.handle('workbench:git-base', (e, file) => new Promise((resolve) => {
+        const abs = insideWorkspace(file);
+        if (!abs) { resolve(null); return; }
+        const dir = path.dirname(abs);
+        cp.execFile('git', ['show', `HEAD:./${path.basename(abs)}`], { cwd: dir, maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (err, stdout) => resolve(err ? null : String(stdout)));
+    }));
+
+    // 출력 창의 명령 실행
+    ipcMain.on('workbench:run', (e, command) => { const c = String(command || '').trim(); if (c) runCommand('명령', c); });
+    ipcMain.on('workbench:run-stop', stopCommands);
     // 패널 탭: 작업대가 자리를 알려주면 그 자리에 보이고, null 이면 숨긴다
     ipcMain.on('workbench:panel-bounds', (e, { id, rect }) => {
         const p = panels.get(id);
@@ -384,7 +451,7 @@ async function start() {
     };
     await provider.resolveWebviewView(webviewView, {}, { isCancellationRequested: false });
     log('studio view resolved');
-    app.on('before-quit', () => { state.flush(); try { viewDispose.fire(); if (extension.deactivate) extension.deactivate(); } catch (e) { /* 무시 */ } for (const w of watchers.values()) w.close(); });
+    app.on('before-quit', () => { state.flush(); try { viewDispose.fire(); if (extension.deactivate) extension.deactivate(); } catch (e) { /* 무시 */ } for (const w of watchers.values()) w.close(); stopCommands(); });
 }
 
 const single = app.requestSingleInstanceLock();
