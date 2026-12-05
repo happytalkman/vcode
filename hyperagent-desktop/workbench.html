@@ -69,6 +69,9 @@
     .md code { background: #18233f; padding: 1px 5px; border-radius: 4px; font: 12.5px Consolas, "D2Coding", monospace; }
     .md pre { background: #0a1122; border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; overflow: auto; }
     .md pre code { background: none; padding: 0; }
+    .md pre { position: relative; }
+    .md pre .copyBtn { position: absolute; top: 6px; right: 6px; padding: 2px 9px; font: 11.5px "Segoe UI", "Malgun Gothic", sans-serif; color: var(--text); background: #1c2947; border: 1px solid var(--line); border-radius: 4px; cursor: pointer; opacity: .75; }
+    .md pre .copyBtn:hover { opacity: 1; background: #26365c; }
     .md blockquote { margin: .6em 0; padding: 2px 12px; border-left: 3px solid var(--accent); color: var(--dim); }
     .md table { border-collapse: collapse; margin: .8em 0; }
     .md th, .md td { border: 1px solid var(--line); padding: 4px 10px; text-align: left; }
@@ -638,6 +641,12 @@
             if (text === null) { const res = await desktop.read(t.source); text = res.error ? '> ' + res.error : res.text; }
             if (!samePath(activePath, t.path)) return;
             v.innerHTML = '<div class="md">' + renderMarkdown(text) + '</div>';
+            // 코드 블록마다 복사 단추를 단다 (요청 예시 · 명령을 바로 붙여 넣을 수 있게)
+            for (const pre of v.querySelectorAll('.md pre')) {
+                const b = document.createElement('button'); b.className = 'copyBtn'; b.textContent = '복사'; b.title = '클립보드로 복사';
+                b.onclick = () => { navigator.clipboard.writeText(pre.querySelector('code').textContent).then(() => { b.textContent = '복사됨'; }, () => { b.textContent = '복사 실패'; }); setTimeout(() => { b.textContent = '복사'; }, 1500); };
+                pre.appendChild(b);
+            }
         }
         v.scrollTop = 0;
     }
@@ -836,6 +845,7 @@
         if (session.active && tabs.has(keyOf(session.active))) activate(session.active, { focus: false });
     }
     sessionReady = true;
+    desktop.command('app.workbenchReady');        // 처음 켠 것이면 메인 프로세스가 시작하기 화면을 보내 준다
     refreshChanges();
     window.__workbench = { tabs, openFile, openPreview, renderMarkdown, ready: Boolean(editor), refreshChanges, revertChange, toggleFollow, get agentRunning() { return agentRunning; }, reviewChange, createEntry, renameEntry, trashEntry, saveAll, get changes() { return [...changeMap.values()]; }, toggleDiff, diffShown, quickOpen, runSearch, toggleInline, get monaco() { return monaco; }, get editor() { return editor; } };   // 자동 점검용
 })();

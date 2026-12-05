@@ -286,6 +286,25 @@ function showManual() {
     toShell('workbench:help', { title: '사용 설명서', text });
 }
 
+/** 시작하기 화면: 준비 상태(JDK · Maven · Git)와 요청 예시를 탭으로 연다. */
+let welcomeBusy = false;
+async function showWelcome(firstRun) {
+    if (welcomeBusy) return;
+    welcomeBusy = true;
+    try {
+        const envCheck = require('./env-check.cjs');
+        const env = await envCheck.inspect(workspaceRoot);
+        log(`environment: java ${env.java.major || '-'}, maven ${env.maven || env.mavenSource || '-'}, git ${env.git || '-'}`);
+        toShell('workbench:help', { title: '시작하기', text: envCheck.buildWelcome({ product: APP_META.name, version: APP_META.version, env, firstRun: Boolean(firstRun) }) });
+    } catch (err) { log(`welcome failed: ${err && err.message}`); } finally { welcomeBusy = false; }
+}
+/** 작업대가 준비됐을 때: 이 컴퓨터에서 처음 켠 것이면 시작하기 화면을 한 번 보여준다. */
+function onWorkbenchReady() {
+    if (state.get('welcomed', false)) return;
+    state.set('welcomed', true);
+    showWelcome(true);
+}
+
 /** 사용권 전문과 포함된 오픈 소스 고지를 읽기 전용 문서로 연다. */
 function showLicenses() {
     const license = readFirst(path.join(APP_DIR, 'legal', 'LICENSE.txt'), path.join(APP_DIR, '..', 'LICENSE.txt'));
@@ -398,6 +417,7 @@ function buildMenu(pkg) {
         },
         {
             label: '도움말', submenu: [
+                { label: '시작하기 · 환경 점검', click: () => { showWelcome(false); } },
                 { label: '사용 설명서', accelerator: 'F1', click: showManual },
                 { label: '오픈 소스 라이선스', click: showLicenses },
                 { type: 'separator' },
@@ -604,7 +624,7 @@ function registerIpc() {
         if ((editorState && editorState.fsPath) !== prevPath) hostEvents.emit('activeEditor'); else hostEvents.emit('selection');
     });
     ipcMain.on('workbench:ui-response', (e, { id, value }) => { const resolve = uiRequests.get(id); if (resolve) { uiRequests.delete(id); resolve(value === null ? undefined : value); } });
-    const APP_COMMANDS = { 'app.manual': showManual, 'app.licenses': showLicenses, 'app.about': showAbout, 'app.checkUpdates': () => { checkForUpdates().catch(err => log(`update check failed: ${err && err.message}`)); } };
+    const APP_COMMANDS = { 'app.workbenchReady': onWorkbenchReady, 'app.welcome': () => { showWelcome(false); }, 'app.manual': showManual, 'app.licenses': showLicenses, 'app.about': showAbout, 'app.checkUpdates': () => { checkForUpdates().catch(err => log(`update check failed: ${err && err.message}`)); } };
     ipcMain.on('workbench:command', (e, id) => { if (APP_COMMANDS[id]) { APP_COMMANDS[id](); return; } if (shim && id) shim.api.commands.executeCommand(id).then(() => {}, err => log(`command ${id} failed: ${err && err.message}`)); });
     ipcMain.on('workbench:resize-studio', (e, width) => { studioWidth = Number(width) || studioWidth; state.set('studioWidth', studioWidth); layout(); });
     ipcMain.on('workbench:open-folder', () => { openFolder(); });
