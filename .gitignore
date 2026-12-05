@@ -45,3 +45,4 @@ egovframe-common-components/
 # HyperAgent Studio (Electron) app data
 hyperagent-data/desktop-data/
 hyperagent-desktop/node_modules/
+hyperagent-desktop/dist/

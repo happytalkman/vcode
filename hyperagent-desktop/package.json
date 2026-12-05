@@ -8,7 +8,8 @@
   "scripts": {
     "start": "node launch.cjs",
     "test": "node test-desktop.cjs",
-    "test:app": "node test-desktop.cjs --app"
+    "test:app": "node test-desktop.cjs --app",
+    "dist": "node build.cjs"
   },
   "dependencies": {
     "monaco-editor": "0.52.2"
