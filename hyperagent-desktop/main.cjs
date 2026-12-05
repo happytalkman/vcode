@@ -11,7 +11,7 @@
  *   HYPERAGENT_DESKTOP_DEBUG_PORT   Chromium 원격 디버깅 포트 (자동 점검용)
  */
 
-const { app, BrowserWindow, WebContentsView, ipcMain, dialog, shell, Menu, clipboard, safeStorage } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, dialog, shell, Menu, clipboard, safeStorage, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -19,6 +19,8 @@ const cp = require('child_process');
 const NodeEvents = require('events');
 const { createVscodeShim, installVscodeModule } = require('./vscode-shim.cjs');
 const { listFiles, searchFiles, IGNORE_DIRS } = require('./workspace-files.cjs');
+const { runBase, runChanges, runRevert } = require('./run-checkpoint.cjs');
+const { makeIconPng } = require('./app-icon.cjs');
 
 const APP_DIR = __dirname;
 // 확장 위치: 배포 패키지에서는 앱 안의 extension 폴더, 저장소에서는 hyperagent-data 아래
@@ -113,7 +115,34 @@ function runCommand(name, command) {
         child.on('error', err => done(`\n[실행 실패: ${err.message}]\n`));
     } catch (err) { toShell('workbench:output', { name, text: `[실행 실패: ${err.message}]\n` }); }
 }
+// 셸 세션: 한 번 띄운 셸에 명령을 이어서 보낸다. 그래서 cd · 환경 변수가 다음 명령까지 유지된다 (대화형 터미널은 아니다).
+let shellProc = null;
+function shellSend(command) {
+    const name = '셸';
+    if (!shellProc) {
+        try {
+            shellProc = process.platform === 'win32'
+                ? cp.spawn('cmd.exe', ['/Q', '/D', '/K', 'chcp 65001>nul'], { cwd: workspaceRoot, windowsHide: true })
+                : cp.spawn(process.env.SHELL || '/bin/sh', [], { cwd: workspaceRoot });
+        } catch (err) { toShell('workbench:output', { name, text: `[셸을 시작하지 못했습니다: ${err.message}]\n` }); shellProc = null; return; }
+        const proc = shellProc;
+        proc.stdout.on('data', d => toShell('workbench:output', { name, text: d.toString() }));
+        proc.stderr.on('data', d => toShell('workbench:output', { name, text: d.toString() }));
+        const ended = (text) => { if (shellProc === proc) { shellProc = null; toShell('workbench:output', { name, text, shell: false }); } };
+        proc.on('close', code => ended(`\n[셸 종료 (코드 ${code})]\n`));
+        proc.on('error', err => ended(`\n[셸 오류: ${err.message}]\n`));
+        toShell('workbench:output', { name, shell: true });
+    }
+    if (process.platform !== 'win32') toShell('workbench:output', { name, text: `$ ${command}\n` });
+    try { shellProc.stdin.write(command + (process.platform === 'win32' ? '\r\n' : '\n')); } catch (err) { toShell('workbench:output', { name, text: `[입력 실패: ${err.message}]\n` }); }
+}
+function stopShell() {
+    const proc = shellProc;
+    if (!proc) return;
+    try { if (process.platform === 'win32') cp.execFile('taskkill', ['/pid', String(proc.pid), '/T', '/F'], () => {}); else proc.kill(); } catch (e) { /* 이미 끝남 */ }
+}
 function stopCommands() {
+    stopShell();
     for (const child of running) {
         try { if (process.platform === 'win32') cp.execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {}); else child.kill(); } catch (e) { /* 이미 끝남 */ }
     }
@@ -420,6 +449,8 @@ function registerIpc() {
     // 출력 창의 명령 실행
     ipcMain.on('workbench:run', (e, command) => { const c = String(command || '').trim(); if (c) runCommand('명령', c); });
     ipcMain.on('workbench:run-stop', stopCommands);
+    ipcMain.on('workbench:shell', (e, command) => { const c = String(command || '').trim(); if (c) shellSend(c); });
+    ipcMain.handle('workbench:stat', (e, file) => { const abs = insideWorkspace(file); if (!abs) return { error: '작업 폴더 밖입니다.' }; try { const st = fs.statSync(abs); return { path: abs, size: st.size, mtimeMs: st.mtimeMs, file: st.isFile() }; } catch (err) { return { error: err.message }; } });
     // 패널 탭: 작업대가 자리를 알려주면 그 자리에 보이고, null 이면 숨긴다
     ipcMain.on('workbench:panel-bounds', (e, { id, rect }) => {
         const p = panels.get(id);
@@ -430,7 +461,7 @@ function registerIpc() {
     });
     ipcMain.on('workbench:panel-close', (e, id) => { const p = panels.get(id); if (p) p.close(true); });
     // 변경된 파일 (Git 기준). 작업 폴더가 저장소의 하위 폴더여도 된다.
-    ipcMain.handle('workbench:changes', async () => {
+    const gitChanges = async () => {
         const top = await git(['rev-parse', '--show-toplevel'], workspaceRoot);
         if (!top.ok) return { git: false, changes: [] };
         const status = await git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', '.'], workspaceRoot);
@@ -450,6 +481,29 @@ function registerIpc() {
             if (changes.length >= 300) return { git: true, changes, truncated: true };
         }
         return { git: true, changes };
+    };
+    // 변경된 파일 = Git 상태 + 가장 최근 에이전트 실행이 바꾼 파일(체크포인트 기준, Git 이 없어도 나온다)
+    ipcMain.handle('workbench:changes', async () => {
+        const res = await gitChanges();
+        const byPath = new Map(res.changes.map(c => [c.path.toLowerCase(), { ...c, git: true }]));
+        let run = { checkpoint: null, changes: [] };
+        try { run = runChanges(workspaceRoot); } catch (err) { log(`run changes failed: ${err.message}`); }
+        for (const c of run.changes) {
+            const key = c.path.toLowerCase();
+            const cur = byPath.get(key);
+            byPath.set(key, cur ? { ...cur, run: true, runStatus: c.status } : { ...c, git: false, run: true, runStatus: c.status });
+        }
+        return { ...res, changes: [...byPath.values()], checkpoint: run.checkpoint };
+    });
+    ipcMain.handle('workbench:run-base', (e, file) => { const abs = insideWorkspace(file); try { return abs ? runBase(workspaceRoot, abs) : null; } catch (err) { return null; } });
+    ipcMain.handle('workbench:run-revert', async (e, file) => {
+        const abs = insideWorkspace(file);
+        if (!abs || abs === workspaceRoot) return { error: '작업 폴더 밖입니다.' };
+        try {
+            const res = runRevert(workspaceRoot, abs);
+            if (res.isNew) { if (fs.existsSync(abs)) await shell.trashItem(abs); return { ok: true, removed: true }; }
+            return res;
+        } catch (err) { return { error: err.message }; }
     });
     // 파일 하나를 Git HEAD 로 되돌린다. 새 파일(추적 안 됨 · 추가됨)은 휴지통으로 보낸다.
     ipcMain.handle('workbench:git-revert', async (e, file, status) => {
@@ -518,6 +572,7 @@ async function start() {
         width: 1500, height: 940, minWidth: 900, minHeight: 600,
         title: `${path.basename(workspaceRoot)} - HyperAgent Studio`,
         backgroundColor: '#0b1120',
+        icon: (() => { try { return nativeImage.createFromBuffer(makeIconPng(256)); } catch (e) { return undefined; } })(),
         webPreferences: { preload: path.join(APP_DIR, 'preload-shell.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: false }
     });
     win.on('page-title-updated', (e) => e.preventDefault());
