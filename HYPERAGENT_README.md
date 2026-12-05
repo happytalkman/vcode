@@ -276,8 +276,8 @@ cd hyperagent-desktop && npm run dist:installer      (-- --fast 를 붙이면 �
 | --- | --- |
 | 사용 설명서 (F1) | `help/manual.ko.md` 를 편집기 영역의 탭으로 엽니다. 설치본의 시작 메뉴 "사용 설명서"는 같은 내용을 한 장짜리 HTML(`Manual.html`)로 만든 것입니다 |
 | 오픈 소스 라이선스 | 사용권 전문(Apache 2.0)과 포함된 오픈 소스 고지를 읽기 전용 문서로 엽니다 |
-| 업데이트 확인 | GitHub 의 릴리스 목록을 읽어 새 버전이 있는지 알려 줍니다. 메뉴를 고를 때만 접속하며 보내는 정보는 없습니다. 저장소가 비공개인 동안에는 목록을 읽지 못해 "확인하지 못했습니다"로 나옵니다 |
-| 릴리스 쪽 열기 / 문제 신고 | GitHub 의 릴리스 · 이슈 쪽을 브라우저로 엽니다 |
+| 업데이트 확인 | 배포 사이트의 버전 정보(`https://egov.weaid.ai/version.json`)를 읽어 새 버전이 있는지 알려 주고, 있으면 내려받기 쪽을 엽니다. 메뉴를 고를 때만 접속하며 보내는 정보는 없습니다. 사이트에서 알 수 없으면 GitHub 릴리스 목록을 봅니다. 주소는 `package.json` 의 `hyperagent.updateUrl` (시험할 때는 `HYPERAGENT_UPDATE_URL`) |
+| 홈페이지 · 내려받기 / 문제 신고 | 배포 사이트와 GitHub 이슈 쪽을 브라우저로 엽니다 |
 | 로그 파일 열기 / 앱 데이터 폴더 열기 | `~/.hyperagent/desktop/desktop.log` 와 그 폴더. 직전 실행의 로그는 `desktop.log.1` 로 남습니다 |
 | HyperAgent Studio 정보 | 로고 · 버전 · 엔진 / Electron / Chromium / Node 버전 · 저작권. "버전 정보 복사"로 문제 신고에 붙일 수 있습니다 |
 
