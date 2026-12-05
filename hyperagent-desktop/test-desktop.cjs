@@ -236,8 +236,15 @@ async function shimTests() {
         const site = 'https://site.example/version.json';
         const s1 = up.evaluateSite('1.0.1', 200, { version: '1.0.2', installer: 'Setup.exe' }, site), s2 = up.evaluateSite('1.0.2', 200, { version: '1.0.2', page: 'https://evil.example/x' }, site), s3 = up.evaluateSite('1.0.0', 200, { version: '1.2.0', page: '/get' }, site);
         check('업데이트 확인: 배포 사이트의 version.json 으로 판정하고, 내려받기 주소는 같은 사이트 것만 쓴다', s1.status === 'newer' && s1.latest.url === 'https://site.example/#download' && s1.latest.installer === 'Setup.exe' && s2.status === 'current' && s2.latest.url === 'https://site.example/#download' && s3.latest.url === 'https://site.example/get' && up.evaluateSite('1.0.0', 200, { version: 'latest' }, site).reason === 'bad-response' && up.evaluateSite('1.0.0', 200, null, site).status === 'unknown' && up.evaluateSite('1.0.0', 503, null, site).status === 'unknown' && up.isAllowedUpdateUrl('https://a.example/v.json') && up.isAllowedUpdateUrl('http://127.0.0.1:9/v.json') && !up.isAllowedUpdateUrl('http://a.example/v.json') && !up.isAllowedUpdateUrl('file:///c:/v.json') && !up.isAllowedUpdateUrl(''), [s1, s2, s3]);
+        // 릴리스 올리기 도구 (순수 함수)
+        const rel2 = require('./release.cjs');
+        const A = 'a'.repeat(64), B = 'b'.repeat(64), C = 'c'.repeat(64);
+        const merged = rel2.mergeChecksums(`${A} HyperAgent-Studio-Setup-1.0.1-x64.exe\nnot a checksum line\n${B} HyperAgent-Studio-Setup-1.0.2-x64.exe\n`, 'HyperAgent-Studio-Setup-1.0.2-x64.exe', C);
+        check('릴리스 도구: 체크섬 파일은 이 버전 줄을 바꾸고 다른 버전 줄은 남긴다', merged === `${C} HyperAgent-Studio-Setup-1.0.2-x64.exe\n${A} HyperAgent-Studio-Setup-1.0.1-x64.exe\n` && rel2.mergeChecksums('', 'x.exe', A) === `${A} x.exe\n`, merged);
+        const bumped = rel2.bumpReferences('get hyperagent-studio-v1.0.1/HyperAgent-Studio-Setup-1.0.1-x64.exe (since 1.0.1)', '1.0.1', '1.0.2');
+        const toml = rel2.setLatestVersion('[vars]\nLATEST_VERSION = "1.0.1"\n', '1.0.2'), pageV = rel2.setPageVersion('<b>v<span data-version>1.0.1</span></b> 1.0.1 <span data-version>1.0.1</span>', '1.0.2');
+        check('릴리스 도구: 설치 파일 이름 · 태그 · 사이트의 버전 표기만 바꾼다', bumped.count === 2 && bumped.text === 'get hyperagent-studio-v1.0.2/HyperAgent-Studio-Setup-1.0.2-x64.exe (since 1.0.1)' && rel2.bumpReferences('x', '1.0.2', '1.0.2').count === 0 && toml.previous === '1.0.1' && toml.text.includes('LATEST_VERSION = "1.0.2"') && rel2.setLatestVersion('nothing', '1.0.2') === null && pageV.count === 2 && pageV.text === '<b>v<span data-version>1.0.2</span></b> 1.0.1 <span data-version>1.0.2</span>', [bumped, toml, pageV]);
     }
-
     // 실제 확장을 대역 위에서 구동
     console.log('\n[2] 실제 확장(hyperagent-core)을 대역 위에서 구동');
     const before = logs.length;
