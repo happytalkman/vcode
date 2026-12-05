@@ -11,7 +11,7 @@
  *   HYPERAGENT_DESKTOP_DEBUG_PORT   Chromium 원격 디버깅 포트 (자동 점검용)
  */
 
-const { app, BrowserWindow, WebContentsView, ipcMain, dialog, shell, Menu, clipboard, safeStorage, nativeImage } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, dialog, shell, Menu, clipboard, safeStorage, nativeImage, screen, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -39,6 +39,8 @@ if (process.platform === 'win32') app.setAppUserModelId('HyperAgent.Studio');
 if (process.env.HYPERAGENT_DESKTOP_DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', String(process.env.HYPERAGENT_DESKTOP_DEBUG_PORT));
 
 const logFile = path.join(DATA_DIR, 'desktop.log');
+// 시작할 때 이전 실행의 로그를 desktop.log.1 로 남긴다 (문제가 생긴 뒤 다시 켜도 직전 기록을 볼 수 있게)
+try { if (fs.existsSync(logFile) && fs.statSync(logFile).size > 0) { fs.rmSync(`${logFile}.1`, { force: true }); fs.renameSync(logFile, `${logFile}.1`); } } catch (e) { /* 무시 */ }
 try { fs.writeFileSync(logFile, ''); } catch (e) { /* 무시 */ }
 const log = (msg) => { const line = `${new Date().toISOString()} ${msg}\n`; try { fs.appendFileSync(logFile, line); } catch (e) { /* 무시 */ } if (process.env.HYPERAGENT_DESKTOP_VERBOSE) process.stdout.write(line); };
 
@@ -68,7 +70,7 @@ const state = {
 };
 
 function pickWorkspace() {
-    const arg = process.argv.slice(app.isPackaged ? 1 : 2).find(a => !a.startsWith('-'));
+    const arg = folderFromArgs(process.argv, process.cwd());
     for (const candidate of [arg, process.env.HYPERAGENT_WORKSPACE, state.get('lastWorkspace', '')]) {
         if (candidate && fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) return path.resolve(candidate);
     }
@@ -398,7 +400,8 @@ function buildMenu(pkg) {
                 { label: '사용 설명서', accelerator: 'F1', click: showManual },
                 { label: '오픈 소스 라이선스', click: showLicenses },
                 { type: 'separator' },
-                { label: '릴리스 · 업데이트 확인', enabled: Boolean(APP_META.releases), click: () => shell.openExternal(APP_META.releases) },
+                { label: '업데이트 확인', enabled: Boolean(APP_META.releases), click: () => { checkForUpdates().catch(err => log(`update check failed: ${err && err.message}`)); } },
+                { label: '릴리스 쪽 열기', enabled: Boolean(APP_META.releases), click: () => shell.openExternal(APP_META.releases) },
                 { label: '문제 신고', enabled: Boolean(APP_META.issues), click: () => shell.openExternal(APP_META.issues) },
                 { type: 'separator' },
                 { label: '로그 파일 열기', click: () => shell.openPath(logFile) },
@@ -417,12 +420,94 @@ async function openFolder() {
     return res.filePaths[0];
 }
 
-/** 다른 작업 폴더로 바꾼다 (앱을 그 폴더로 다시 띄운다). */
-function switchWorkspace(folder) {
+/** 다른 작업 폴더로 바꾼다 (앱을 그 폴더로 다시 띄운다). 저장하지 않은 편집이 있으면 먼저 묻는다. */
+let switchAfterSave = '';
+function relaunchInto(folder) {
     state.set('lastWorkspace', folder);
     state.flush();
     app.relaunch({ args: app.isPackaged ? [folder] : [APP_DIR, folder] });
     app.exit(0);
+}
+function switchWorkspace(folder) {
+    if (dirtyCount > 0 && win && !win.isDestroyed()) {
+        const choice = dialog.showMessageBoxSync(win, { type: 'warning', title: 'HyperAgent Studio', message: `저장하지 않은 파일이 ${dirtyCount}개 있습니다.`, detail: `폴더를 바꾸면 앱이 다시 시작됩니다.\n${folder}`, buttons: ['모두 저장 후 전환', '저장하지 않고 전환', '취소'], defaultId: 0, cancelId: 2, noLink: true });
+        if (choice === 2) return;
+        if (choice === 0) { switchAfterSave = folder; toShell('workbench:command', { id: 'saveAll' }); return; }
+    }
+    relaunchInto(folder);
+}
+
+/** 실행 인자에서 작업 폴더를 찾는다 (이미 실행 중일 때 두 번째 실행이 넘긴 인자에도 쓴다). */
+function folderFromArgs(argv, cwd) {
+    const plain = (argv || []).slice(1).filter(a => typeof a === 'string' && a && !a.startsWith('-'));
+    for (const a of app.isPackaged ? plain : plain.slice(1)) {
+        try { const abs = path.resolve(cwd || process.cwd(), a); if (fs.statSync(abs).isDirectory()) return abs; } catch (e) { /* 폴더가 아님 */ }
+    }
+    return '';
+}
+
+/** 이미 실행 중인데 또 실행했을 때: 창을 앞으로 가져오고, 다른 폴더를 넘겼으면 그 폴더로 바꿀지 묻는다. */
+let openRequestBusy = false;
+async function onSecondInstance(argv, cwd) {
+    if (!win || win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.show(); win.focus();
+    const folder = folderFromArgs(argv, cwd);
+    if (!folder || !workspaceRoot || folder.toLowerCase() === workspaceRoot.toLowerCase()) { log(`second instance: ${folder ? 'same folder' : 'no folder'}`); return; }
+    log(`second instance: open request ${folder}`);
+    if (openRequestBusy) return;
+    openRequestBusy = true;
+    try {
+        const res = await dialog.showMessageBox(win, { type: 'question', title: 'HyperAgent Studio', message: '이 폴더를 작업 폴더로 열까요?', detail: `${folder}\n\n지금 열려 있는 폴더(${workspaceRoot})는 닫히고 앱이 다시 시작됩니다.`, buttons: ['열기', '취소'], defaultId: 0, cancelId: 1, noLink: true });
+        if (res.response === 0) switchWorkspace(folder);
+    } finally { openRequestBusy = false; }
+}
+
+// ── 창 크기 · 위치 기억 ──
+function savedWindowBounds() {
+    const b = state.get('window', null);
+    if (!b || !(b.width >= 900 && b.height >= 600) || !Number.isFinite(b.x) || !Number.isFinite(b.y)) return null;
+    // 저장한 자리가 지금 연결된 화면 안에 (제목 줄을 잡을 수 있을 만큼) 보일 때만 쓴다
+    const visible = screen.getAllDisplays().some(d => { const w = d.workArea; return b.x + 120 < w.x + w.width && b.x + b.width - 120 > w.x && b.y >= w.y - 10 && b.y + 40 < w.y + w.height; });
+    return visible ? { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height), maximized: Boolean(b.maximized) } : null;
+}
+function trackWindowBounds(w) {
+    const save = () => {
+        if (w.isDestroyed() || w.isMinimized() || w.isFullScreen()) return;
+        const prev = state.get('window', null) || {};
+        state.set('window', w.isMaximized() ? { ...prev, maximized: true } : { ...w.getBounds(), maximized: false });
+    };
+    w.on('resize', save); w.on('move', save); w.on('maximize', save); w.on('unmaximize', save);
+}
+
+// ── 업데이트 확인 (사용자가 메뉴에서 고를 때만 네트워크에 접속한다) ──
+let updateCheckBusy = false;
+async function checkForUpdates() {
+    if (updateCheckBusy) return;
+    updateCheckBusy = true;
+    const updates = require('./update-check.cjs');
+    const api = updates.releasesApiUrl(APP_META.releases);
+    let result = { status: 'unknown', reason: 'no-url' };
+    try {
+        if (api) {
+            const res = await net.fetch(api, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'HyperAgent-Studio' }, signal: AbortSignal.timeout(15000) });
+            result = updates.evaluate(APP_META.version, res.status, res.status === 200 ? await res.json() : null);
+        }
+    } catch (err) { result = { status: 'unknown', reason: String(err && err.message) }; }
+    log(`update check: ${result.status}${result.latest ? ' ' + result.latest.version : ''}${result.reason ? ' (' + result.reason + ')' : ''}`);
+    try {
+        const parent = win && !win.isDestroyed() ? win : undefined;
+        if (result.status === 'newer') {
+            const r = await dialog.showMessageBox(parent, { type: 'info', title: '업데이트 확인', message: `새 버전 ${result.latest.version} 이 있습니다.`, detail: `지금 버전: ${APP_META.version}\n\n내려받기 쪽에서 설치 파일을 받아 실행하면 같은 위치에 덮어씁니다. 설정과 작업 폴더는 그대로 남습니다.`, buttons: ['내려받기 쪽 열기', '나중에'], defaultId: 0, cancelId: 1, noLink: true });
+            if (r.response === 0) shell.openExternal(result.latest.url || APP_META.releases);
+        } else if (result.status === 'current') {
+            await dialog.showMessageBox(parent, { type: 'info', title: '업데이트 확인', message: '최신 버전을 쓰고 있습니다.', detail: `지금 버전: ${APP_META.version}`, buttons: ['확인'], noLink: true });
+        } else {
+            const why = result.reason === 'not-found' ? '릴리스 목록을 볼 수 없습니다 (비공개 저장소는 로그인해야 보입니다).' : result.reason === 'no-release' ? '등록된 릴리스가 없습니다.' : '네트워크에 연결할 수 없거나 응답이 올바르지 않습니다.';
+            const r = await dialog.showMessageBox(parent, { type: 'warning', title: '업데이트 확인', message: '새 버전이 있는지 확인하지 못했습니다.', detail: `${why}\n지금 버전: ${APP_META.version}`, buttons: APP_META.releases ? ['릴리스 쪽 열기', '닫기'] : ['닫기'], defaultId: 0, cancelId: APP_META.releases ? 1 : 0, noLink: true });
+            if (APP_META.releases && r.response === 0) shell.openExternal(APP_META.releases);
+        }
+    } finally { updateCheckBusy = false; }
 }
 const recentWorkspaces = () => (Array.isArray(state.get('recentWorkspaces')) ? state.get('recentWorkspaces') : []).filter(p => typeof p === 'string');
 
@@ -657,6 +742,7 @@ function registerIpc() {
     ipcMain.on('workbench:dirty', (e, count) => {
         dirtyCount = Number(count) || 0;
         if (closeAfterSave && dirtyCount === 0) { forceClose = true; if (win && !win.isDestroyed()) win.close(); }
+        if (switchAfterSave && dirtyCount === 0) { const folder = switchAfterSave; switchAfterSave = ''; relaunchInto(folder); }
     });
     ipcMain.on('workbench:reveal', (e, file) => { const abs = insideWorkspace(file); if (abs) shell.showItemInFolder(abs); });
 }
@@ -676,13 +762,16 @@ async function start() {
 
     registerIpc();
 
+    const bounds = savedWindowBounds();
     win = new BrowserWindow({
-        width: 1500, height: 940, minWidth: 900, minHeight: 600,
+        width: bounds ? bounds.width : 1500, height: bounds ? bounds.height : 940, ...(bounds ? { x: bounds.x, y: bounds.y } : {}), minWidth: 900, minHeight: 600,
         title: `${path.basename(workspaceRoot)} - HyperAgent Studio`,
         backgroundColor: '#0b1120',
         icon: (() => { try { return nativeImage.createFromBuffer(makeIconPng(256)); } catch (e) { return undefined; } })(),
         webPreferences: { preload: path.join(APP_DIR, 'preload-shell.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: false }
     });
+    if (bounds && bounds.maximized) win.maximize();
+    trackWindowBounds(win);
     win.on('page-title-updated', (e) => e.preventDefault());
     win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
     win.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -761,7 +850,7 @@ const single = app.requestSingleInstanceLock();
 if (!single) {
     app.quit();
 } else {
-    app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+    app.on('second-instance', (event, argv, cwd) => { onSecondInstance(argv, cwd).catch(err => log(`second instance failed: ${err && err.message}`)); });
     app.on('window-all-closed', () => app.quit());
     process.on('uncaughtException', (err) => log(`uncaughtException: ${err && err.stack}`));
     process.on('unhandledRejection', (err) => log(`unhandledRejection: ${err && (err.stack || err)}`));
