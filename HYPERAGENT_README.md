@@ -293,6 +293,13 @@ cd hyperagent-desktop && npm run dist:installer      (-- --fast 를 붙이면 �
 cd hyperagent-desktop
 npm test && npm run test:app            (점검)
 npm run dist:installer                  (dist/HyperAgent-Studio-Setup-<버전>-x64.exe)
+npm run release                         (미리 보기: 준비 상태와 할 일만 보여 주고 아무것도 올리지 않음)
+npm run release -- --publish --notes <릴리스 노트>     (GitHub 릴리스 + egov.weaid.ai 에 올리고 배포 · 확인까지)
+```
+
+`release.cjs` 가 체크섬 만들기, GitHub 릴리스, R2 업로드, 사이트 · README 의 버전 표기 고치기, 사이트 배포, 내려받은 파일의 체크섬 확인을 차례로 합니다. 같은 버전의 릴리스가 이미 있으면 올리지 않습니다. 커밋 · 푸시는 하지 않으므로 끝난 뒤 바뀐 파일을 커밋합니다. 아래는 같은 일을 손으로 할 때의 명령입니다.
+
+```
 gh release create hyperagent-studio-v<버전> "dist/HyperAgent-Studio-Setup-<버전>-x64.exe" dist/SHA256SUMS.txt --title "HyperAgent Studio <버전>" --notes-file <릴리스 노트>
 ```
 

@@ -21,6 +21,8 @@ npx wrangler r2 bucket create hyperagent-studio-releases   (계정에서 R2 를 
 
 ## 새 버전 올리기
 
+`cd hyperagent-desktop && npm run release -- --publish --notes <릴리스 노트>` 가 아래 과정을 한 번에 합니다 (`--publish` 없이 돌리면 미리 보기). 손으로 할 때는 다음과 같습니다.
+
 ```
 cd hyperagent-desktop && npm run dist:installer            (dist/HyperAgent-Studio-Setup-<버전>-x64.exe)
 cd ../landing
