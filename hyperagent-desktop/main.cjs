@@ -80,6 +80,11 @@ function pickWorkspace() {
 let win = null;
 let studioView = null;
 let studioWidth = Number(state.get('studioWidth', STUDIO_DEFAULT)) || STUDIO_DEFAULT;
+// 화면 배율: Chromium 의 확대 단계(한 단계 = 1.2배). 0 이 100%.
+const ZOOM_MIN = -3, ZOOM_MAX = 5;
+const clampZoom = (level) => Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(Number(level) || 0)));
+let zoomLevel = clampZoom(state.get('zoomLevel', 0));
+const zoomFactor = () => Math.pow(1.2, zoomLevel);
 let workspaceRoot = '';
 let shim = null;
 let editorState = null;                 // 작업대가 알려준 현재 편집기 상태
@@ -261,7 +266,26 @@ function layout() {
     const [w, h] = win.getContentSize();
     studioWidth = Math.max(STUDIO_MIN, Math.min(studioWidth, Math.max(STUDIO_MIN, w - 360)));
     studioView.setBounds({ x: 0, y: 0, width: studioWidth, height: h });
-    toShell('workbench:layout', { studioWidth });
+    toShell('workbench:layout', { studioWidth: studioWidth / zoomFactor() });
+}
+
+/** 지금 배율을 모든 화면(작업대 · 스튜디오 · 패널)에 건다. 개발자 도구는 건드리지 않는다. */
+function applyZoom() {
+    for (const c of require('electron').webContents.getAllWebContents()) {
+        try { if (!c.isDestroyed() && !c.getURL().startsWith('devtools://')) c.setZoomLevel(zoomLevel); } catch (e) { /* 닫히는 중 */ }
+    }
+}
+/** 화면 배율을 바꾼다 (보기 → 화면 크게 / 작게 / 원래대로). 다음에 켜도 유지된다. */
+function setZoom(level) {
+    const next = clampZoom(level);
+    const percent = (l) => Math.round(Math.pow(1.2, l) * 100);
+    if (next === zoomLevel) { toShell('workbench:toast', { type: 'info', message: `화면 배율 ${percent(zoomLevel)}%${level > zoomLevel ? ' (가장 큼)' : level < zoomLevel ? ' (가장 작음)' : ''}` }); return; }
+    zoomLevel = next;
+    state.set('zoomLevel', zoomLevel);
+    applyZoom();
+    layout();
+    log(`zoom: ${zoomLevel} (${percent(zoomLevel)}%)`);
+    toShell('workbench:toast', { type: 'info', message: `화면 배율 ${percent(zoomLevel)}%` });
 }
 
 // ── 앱 정보 · 도움말 ──
@@ -386,7 +410,7 @@ function showAbout() {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, html, 'utf8');
     aboutWin = new BrowserWindow({
-        width: 460, height: 560, resizable: false, minimizable: false, maximizable: false, parent: win || undefined, modal: false,
+        width: Math.round(460 * zoomFactor()), height: Math.round(560 * zoomFactor()), resizable: false, minimizable: false, maximizable: false, parent: win || undefined, modal: false,
         title: `${APP_META.name} 정보`, backgroundColor: '#0f172b', autoHideMenuBar: true,
         icon: (() => { try { return nativeImage.createFromBuffer(makeIconPng(256)); } catch (e) { return undefined; } })(),
         webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
@@ -424,6 +448,10 @@ function buildMenu(pkg) {
             label: '보기', submenu: [
                 { label: '스튜디오 넓히기', accelerator: 'Ctrl+Alt+Right', click: () => { studioWidth += 60; state.set('studioWidth', studioWidth); layout(); } },
                 { label: '스튜디오 좁히기', accelerator: 'Ctrl+Alt+Left', click: () => { studioWidth -= 60; state.set('studioWidth', studioWidth); layout(); } },
+                { type: 'separator' },
+                { label: '화면 크게', accelerator: 'Ctrl+=', click: () => setZoom(zoomLevel + 1) },
+                { label: '화면 작게', accelerator: 'Ctrl+-', click: () => setZoom(zoomLevel - 1) },
+                { label: '화면 크기 원래대로', accelerator: 'Ctrl+0', click: () => setZoom(0) },
                 { type: 'separator' },
                 { label: '변경 비교 (열린 파일)', accelerator: 'Ctrl+Alt+C', click: () => toShell('workbench:command', { id: 'diff' }) },
                 { label: '출력 창 · 명령 실행', accelerator: 'Ctrl+`', click: () => toShell('workbench:command', { id: 'output' }) },
@@ -627,7 +655,7 @@ function registerIpc() {
     });
 
     // 작업대: 파일
-    ipcMain.handle('workbench:info', () => ({ workspaceRoot, name: path.basename(workspaceRoot), studioWidth, monacoBase: path.join(APP_DIR, 'node_modules', 'monaco-editor', 'min').replace(/\\/g, '/') }));
+    ipcMain.handle('workbench:info', () => ({ workspaceRoot, name: path.basename(workspaceRoot), studioWidth: studioWidth / zoomFactor(), monacoBase: path.join(APP_DIR, 'node_modules', 'monaco-editor', 'min').replace(/\\/g, '/') }));
     ipcMain.handle('workbench:list', (e, rel) => {
         const dir = insideWorkspace(rel || '.');
         if (!dir) return { error: '작업 폴더 밖입니다.' };
@@ -671,9 +699,9 @@ function registerIpc() {
         if ((editorState && editorState.fsPath) !== prevPath) hostEvents.emit('activeEditor'); else hostEvents.emit('selection');
     });
     ipcMain.on('workbench:ui-response', (e, { id, value }) => { const resolve = uiRequests.get(id); if (resolve) { uiRequests.delete(id); resolve(value === null ? undefined : value); } });
-    const APP_COMMANDS = { 'app.workbenchReady': onWorkbenchReady, 'app.welcome': () => { showWelcome(false); }, 'app.manual': showManual, 'app.licenses': showLicenses, 'app.about': showAbout, 'app.diagnostics': () => { showDiagnostics(); }, 'app.whatsNew': () => showWhatsNew(''), 'app.checkUpdates': () => { checkForUpdates().catch(err => log(`update check failed: ${err && err.message}`)); } };
+    const APP_COMMANDS = { 'app.workbenchReady': onWorkbenchReady, 'app.welcome': () => { showWelcome(false); }, 'app.manual': showManual, 'app.licenses': showLicenses, 'app.about': showAbout, 'app.diagnostics': () => { showDiagnostics(); }, 'app.whatsNew': () => showWhatsNew(''), 'app.zoomIn': () => setZoom(zoomLevel + 1), 'app.zoomOut': () => setZoom(zoomLevel - 1), 'app.zoomReset': () => setZoom(0), 'app.checkUpdates': () => { checkForUpdates().catch(err => log(`update check failed: ${err && err.message}`)); } };
     ipcMain.on('workbench:command', (e, id) => { if (APP_COMMANDS[id]) { APP_COMMANDS[id](); return; } if (shim && id) shim.api.commands.executeCommand(id).then(() => {}, err => log(`command ${id} failed: ${err && err.message}`)); });
-    ipcMain.on('workbench:resize-studio', (e, width) => { studioWidth = Number(width) || studioWidth; state.set('studioWidth', studioWidth); layout(); });
+    ipcMain.on('workbench:resize-studio', (e, width) => { studioWidth = Math.round(Number(width) * zoomFactor()) || studioWidth; state.set('studioWidth', studioWidth); layout(); });
     ipcMain.on('workbench:open-folder', () => { openFolder(); });
 
     // 진단: 내장 편집기(Monaco)가 열린 파일의 문제를 알려준다 → 확장의 languages.getDiagnostics
@@ -726,7 +754,8 @@ function registerIpc() {
         const p = panels.get(id);
         if (!p) return;
         if (!rect || rect.width < 10 || rect.height < 10) { p.view.setVisible(false); return; }
-        p.view.setBounds({ x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) });
+        const f = zoomFactor();   // 작업대가 알려 준 자리는 쪽 좌표라 배율을 곱해 창 좌표로 바꾼다
+        p.view.setBounds({ x: Math.round(rect.x * f), y: Math.round(rect.y * f), width: Math.round(rect.width * f), height: Math.round(rect.height * f) });
         p.view.setVisible(true);
     });
     ipcMain.on('workbench:panel-close', (e, id) => { const p = panels.get(id); if (p) p.close(true); });
@@ -847,6 +876,8 @@ async function start() {
     log(`extension: ${EXTENSION_DIR}`);
 
     registerIpc();
+    // 저장해 둔 화면 배율: 어느 화면이든 다 불러온 뒤에 건다 (새로 열리는 패널 · 정보 창 포함)
+    app.on('web-contents-created', (e, contents) => { contents.on('did-finish-load', () => { try { if (!contents.getURL().startsWith('devtools://')) contents.setZoomLevel(zoomLevel); } catch (err) { /* 닫히는 중 */ } }); });
 
     const bounds = savedWindowBounds();
     win = new BrowserWindow({

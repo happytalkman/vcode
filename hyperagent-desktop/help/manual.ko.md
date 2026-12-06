@@ -156,6 +156,7 @@ HyperAgent Studio 는 AI 코딩 에이전트와 코드 편집기를 한 창에 �
 | `Ctrl+Shift+F` | 파일에서 찾기 |
 | `Ctrl+S` | 저장 |
 | `Ctrl+K S` | 모두 저장 |
+| `Ctrl+=` · `Ctrl+-` · `Ctrl+0` | 화면 크게 · 작게 · 원래대로 (보기 메뉴. 편집기와 스튜디오가 함께 바뀌고 다음에 켜도 유지됩니다) |
 | `Ctrl+W` | 탭 닫기 |
 | `Ctrl+Alt+C` | 변경 비교 |
 | `Ctrl+Alt+D` | 진행 다이어그램 |
