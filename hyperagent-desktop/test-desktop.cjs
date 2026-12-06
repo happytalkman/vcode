@@ -261,6 +261,18 @@ async function shimTests() {
         const realEntries = cl.parse(realLog);
         const wn = cl.whatsNewMarkdown(realLog, thisVersion, '1.0.0');
         check('변경 내역: 지금 버전의 항목이 맨 위에 있고, 새로운 기능 화면으로 그려진다', realEntries.length >= 6 && realEntries[0].version === thisVersion && realEntries[0].body.length > 20 && realEntries.every(e => e.date) && wn.startsWith('# 새로운 기능\n') && wn.includes(`**${thisVersion}** 로 올렸습니다 (이전: 1.0.0)`) && !wn.includes('# 변경 내역') && (require('./markdown.js').renderMarkdown(wn).match(/<h2/g) || []).length === realEntries.length, [realEntries.map(e => e.version), wn.slice(0, 200)]);
+        const md2html = require('./markdown.js').renderMarkdown;
+        const block = cl.pageHtml(sample + '\n## 1.1.8\n\n- 라\n', md2html, { limit: 2 }), blockUpTo = cl.pageHtml(sample, md2html, { upTo: '1.1.9' });
+        check('변경 내역: 사이트용 HTML 은 최신 몇 개만, 맨 위만 펼치고, 아직 내지 않은 버전은 뺀다', (block.match(/<details/g) || []).length === 2 && block.includes('<details open><summary><span>버전 1.2.0</span><span class="when">2026-01-02</span>') && block.includes('<li>가</li>') && !block.includes('라') && !blockUpTo.includes('1.2.0') && blockUpTo.includes('<details open><summary><span>버전 1.1.9</span></summary>'), [block, blockUpTo]);
+        {
+            const rel3 = require('./release.cjs');
+            const pageSample = '<main>\n        <!-- changelog:start -->\nold\n        <!-- changelog:end -->\n</main>';
+            const swapped = rel3.setPageChangelog(pageSample, 'NEW');
+            const landingPage = fs.readFileSync(path.join(__dirname, '..', 'landing', 'public', 'index.html'), 'utf8');
+            const liveVersion = (/LATEST_VERSION\s*=\s*"([\d.]+)"/.exec(fs.readFileSync(path.join(__dirname, '..', 'landing', 'wrangler.toml'), 'utf8')) || [])[1];
+            const inPage = landingPage.slice(landingPage.indexOf('<!-- changelog:start -->'), landingPage.indexOf('<!-- changelog:end -->'));
+            check('소개 쪽: 변경 내역 구역만 바꾸고, 지금 사이트의 버전 항목이 실려 있다', swapped.found && swapped.text === '<main>\n        <!-- changelog:start -->\nNEW\n        <!-- changelog:end -->\n</main>' && rel3.setPageChangelog(swapped.text, 'NEW').text === swapped.text && !rel3.setPageChangelog('<main></main>', 'x').found && liveVersion && inPage.includes(`버전 ${liveVersion}</span>`) && landingPage.includes('href="#changelog"'), [swapped, liveVersion, inPage.slice(0, 200)]);
+        }
         // 릴리스 올리기 도구 (순수 함수)
         const rel2 = require('./release.cjs');
         const A = 'a'.repeat(64), B = 'b'.repeat(64), C = 'c'.repeat(64);
