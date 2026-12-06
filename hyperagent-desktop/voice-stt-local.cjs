@@ -13,6 +13,15 @@ const LANGUAGES = { ko: 'korean', en: 'english', ja: 'japanese', zh: 'chinese' }
 
 let loaded = null;      // { key, asr }
 
+/** 모델을 이미 받아 두었는지 (파일이 다 있는지만 본다). */
+function isDownloaded(model, cacheDir) {
+    const entry = MODELS[model] || MODELS.base;
+    if (!cacheDir) return false;
+    const dir = require('path').join(cacheDir, ...entry[0].split('/'));
+    const need = ['config.json', 'generation_config.json', 'preprocessor_config.json', 'tokenizer.json', 'tokenizer_config.json', 'onnx/encoder_model_quantized.onnx', 'onnx/decoder_model_merged_quantized.onnx'];
+    return need.every(f => { try { return require('fs').statSync(require('path').join(dir, f)).size > 0; } catch (e) { return false; } });
+}
+
 async function load({ model = 'base', cacheDir, onProgress } = {}) {
     const entry = MODELS[model] || MODELS.base;
     const key = `${entry[0]}|${cacheDir || ''}`;
@@ -41,4 +50,4 @@ async function transcribe(samples, options = {}) {
     return { text, ms: Date.now() - began };
 }
 
-module.exports = { MODELS, LANGUAGES, load, transcribe };
+module.exports = { MODELS, LANGUAGES, load, transcribe, isDownloaded };

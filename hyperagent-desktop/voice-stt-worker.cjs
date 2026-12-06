@@ -7,7 +7,19 @@ const stt = require('./voice-stt-local.cjs');
 
 let chain = Promise.resolve();
 parentPort.on('message', (msg) => {
-    if (!msg || msg.type !== 'transcribe') return;
+    if (!msg) return;
+    if (msg.type === 'load') {      // 모델만 받아 두고 불러 둔다 (미리 받기)
+        chain = chain.then(async () => {
+            const began = Date.now();
+            let lastSent = 0;
+            try {
+                await stt.load({ model: msg.model, cacheDir: msg.cacheDir, onProgress: (p) => { const now = Date.now(); if (now - lastSent < 300 && p.loaded < p.total) return; lastSent = now; parentPort.postMessage({ type: 'progress', id: msg.id, file: p.file, loaded: p.loaded, total: p.total }); } });
+                parentPort.postMessage({ type: 'result', id: msg.id, text: '', ms: Date.now() - began });
+            } catch (err) { parentPort.postMessage({ type: 'result', id: msg.id, error: String((err && err.message) || err).slice(0, 400) }); }
+        });
+        return;
+    }
+    if (msg.type !== 'transcribe') return;
     chain = chain.then(async () => {
         try {
             const samples = msg.samples instanceof Float32Array ? msg.samples : new Float32Array(msg.samples);

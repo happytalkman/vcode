@@ -171,6 +171,37 @@ async function shimTests() {
         const tr = ve.buildTranscriptionRequest(ve.normalizeSettings({ stt: 'cloud' }), Buffer.from('WAVDATA'), 'gsk-1', 'BOUND');
         const trBody = tr.body ? tr.body.toString('latin1') : '';
         check('음성 인식 요청(클라우드): 모델 · 언어 · 파일을 실어 보내고, 키가 없으면 알려 준다', tr.url === 'https://api.groq.com/openai/v1/audio/transcriptions' && tr.headers.Authorization === 'Bearer gsk-1' && tr.headers['Content-Type'] === 'multipart/form-data; boundary=BOUND' && trBody.includes('name="model"\r\n\r\nwhisper-large-v3-turbo') && trBody.includes('name="language"\r\n\r\nko') && trBody.includes('filename="speech.wav"') && trBody.includes('WAVDATA') && trBody.endsWith('--BOUND--\r\n') && /키/.test(ve.buildTranscriptionRequest(ve.normalizeSettings({ stt: 'cloud' }), Buffer.from('x'), '').error), trBody.slice(0, 300));
+        {
+            const now = Date.parse('2026-12-06T00:00:00Z');
+            check('음성: 한도에 걸렸을 때 기다릴 시간을 읽고 말로 바꾼다', ve.retryAfterSeconds('45') === 45 && ve.retryAfterSeconds(new Date(now + 120000).toUTCString(), now) === 120 && ve.retryAfterSeconds('nonsense') === 0 && ve.retryAfterSeconds('') === 0 && ve.retryAfterSeconds('999999') === 86400 && ve.waitText(45) === '45초' && ve.waitText(180) === '3분' && ve.waitText(7200) === '2시간');
+            const sl = require('./voice-stt-local.cjs');
+            const cache = fs.mkdtempSync(path.join(os.tmpdir(), 'hyperagent-models-'));
+            const before = sl.isDownloaded('base', cache);
+            const dir = path.join(cache, 'onnx-community', 'whisper-base');
+            for (const f of ['config.json', 'generation_config.json', 'preprocessor_config.json', 'tokenizer.json', 'tokenizer_config.json', 'onnx/encoder_model_quantized.onnx']) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), 'x'); }
+            const partial = sl.isDownloaded('base', cache);
+            fs.writeFileSync(path.join(dir, 'onnx', 'decoder_model_merged_quantized.onnx'), 'x');
+            check('음성: 모델을 다 받아 두었는지 파일로 알아본다 (일부만 있으면 아직)', before === false && partial === false && sl.isDownloaded('base', cache) === true && sl.isDownloaded('small', cache) === false && sl.isDownloaded('base', '') === false);
+            fs.rmSync(cache, { recursive: true, force: true });
+        }
+        {
+            const fishLocal = ve.buildFishTtsRequest(ve.normalizeSettings({ tts: 'fish' }), '  안녕하세요  ');
+            const fishLan = ve.buildFishTtsRequest(ve.normalizeSettings({ tts: 'fish', fishUrl: 'http://192.168.0.7:8080/v1/tts/', fishReference: 'voice-1' }), '가'.repeat(3000), 'fk');
+            const fishWan = ve.buildFishTtsRequest(ve.normalizeSettings({ tts: 'fish', fishUrl: 'http://8.8.8.8:8080' }), '가');
+            check('음성 읽기 요청(Fish): 기본 주소 · 사설망 주소로 WAV 를 청하고, 목소리 ID · 키를 싣고, 밖의 http 주소는 막는다', ve.normalizeSettings({}).tts === 'windows' && ve.normalizeSettings({ tts: 'evil' }).tts === 'windows'
+                && fishLocal.url === 'http://127.0.0.1:8080/v1/tts' && fishLocal.body.text === '안녕하세요' && fishLocal.body.format === 'wav' && fishLocal.body.streaming === false && !('reference_id' in fishLocal.body) && !fishLocal.headers.Authorization
+                && fishLan.url === 'http://192.168.0.7:8080/v1/tts' && fishLan.body.reference_id === 'voice-1' && fishLan.body.text.length === 2000 && fishLan.headers.Authorization === 'Bearer fk'
+                && /주소/.test(fishWan.error) && /읽을 글/.test(ve.buildFishTtsRequest(ve.normalizeSettings({}), ' ').error) && ve.fishHealthUrl(ve.normalizeSettings({ fishUrl: 'https://tts.example.com/' })) === 'https://tts.example.com/v1/health'
+                && ve.isLanHttpUrl('http://10.1.2.3') && ve.isLanHttpUrl('http://172.20.0.1') && !ve.isLanHttpUrl('http://172.32.0.1') && !ve.isLanHttpUrl('ftp://192.168.0.1'), { fishLocal, fishLan: fishLan.url, fishWan });
+        }
+        {
+            const cloudNoKey = ve.buildFishTtsRequest(ve.normalizeSettings({ tts: 'fish-cloud' }), '안녕');
+            const cloud = ve.buildFishTtsRequest(ve.normalizeSettings({ tts: 'fish-cloud', fishModel: 's3-pro', fishCloudVoice: 'abc123', fishUrl: 'http://8.8.8.8' }), '안녕', 'ck');
+            const cloudFree = ve.buildFishTtsRequest(ve.normalizeSettings({ tts: 'fish-cloud', fishModel: 'evil', language: 'auto' }), '안녕', 'ck');
+            check('음성 읽기 요청(Fish Audio 클라우드): 키가 없으면 키 만드는 곳을 알려 주고, 모델 머리말 · 목소리 ID · 언어를 싣는다', /fish\.audio\/app\/api-keys/.test(cloudNoKey.error)
+                && cloud.url === 'https://api.fish.audio/v1/tts' && cloud.headers.model === 's3-pro' && cloud.headers.Authorization === 'Bearer ck' && cloud.body.reference_id === 'abc123' && cloud.body.language === 'ko' && cloud.body.format === 'wav' && !('streaming' in cloud.body)
+                && cloudFree.headers.model === 's3-pro-free' && !('language' in cloudFree.body) && !('reference_id' in cloudFree.body), { cloudNoKey, cloud, cloudFree });
+        }
         check('음성: 무음에서 지어낸 말과 빈 결과를 거른다', ve.cleanTranscript('  시청해주셔서 감사합니다. ') === '' && ve.cleanTranscript('[음악] ...') === '' && ve.cleanTranscript('Thank you.') === '' && ve.cleanTranscript('게시판 (웃음) 만들어 줘') === '게시판 만들어 줘' && ve.isHttpUrl('http://localhost:1234/v1') && !ve.isHttpUrl('http://example.com') && !ve.isHttpUrl('file:///c:/x'));
     }
     const wf = require('./workspace-files.cjs');
@@ -416,7 +447,23 @@ async function appTests() {
     // 가짜 LLM (OpenAI 호환): 도구 결과가 아직 없으면 edit_file 을 부르고, 있으면 마무리 문장을 돌려준다
     const llmRequests = [];
     const voiceRequests = [];      // 음성 대화가 보낸 요청
+    const fishRequests = [];       // Fish 음성 서버(가짜)가 받은 읽기 요청
     const llm = http.createServer((req, res) => {
+        // 가짜 Fish 음성 서버 (fish-speech tools/api_server.py 의 /v1/health · /v1/tts 와 같은 모양)
+        if (req.url === '/v1/health') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ status: 'ok' })); return; }
+        if ((req.url === '/v1/tts' || req.url === '/cloud/v1/tts') && req.method === 'POST') {
+            let fishBody = '';
+            req.on('data', d => { fishBody += d; });
+            req.on('end', () => {
+                let parsed = {}; try { parsed = JSON.parse(fishBody); } catch (e) { /* 무시 */ }
+                fishRequests.push({ body: parsed, auth: req.headers.authorization || '', model: req.headers.model || '', cloud: req.url.startsWith('/cloud/') });
+                if (req.url.startsWith('/cloud/') && req.headers.authorization === 'Bearer no-scope') { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ status: 403, message: 'this API key or ephemeral token does not have the required scope for this endpoint' })); return; }
+                if (req.url.startsWith('/cloud/') && req.headers.authorization === 'Bearer no-credit') { res.writeHead(402, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ status: 402, message: 'No credit' })); return; }
+                const tone = new Float32Array(4000); for (let i = 0; i < tone.length; i++) tone[i] = Math.sin(i / 16000 * 2 * Math.PI * 440) * 0.3;
+                res.writeHead(200, { 'Content-Type': 'audio/wav' }); res.end(require('./voice-audio.cjs').encodeWav(tone));
+            });
+            return;
+        }
         // 업데이트 확인용 버전 정보도 같은 서버가 내준다
         if (req.url === '/version.json') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ version: '99.0.0', installer: 'HyperAgent-Studio-Setup-99.0.0-x64.exe' })); return; }
         let body = '';
@@ -424,8 +471,10 @@ async function appTests() {
         req.on('end', () => {
             let parsed = {};
             try { parsed = JSON.parse(body); } catch (e) { /* 무시 */ }
-            if (!Array.isArray(parsed.tools)) {
+            // 음성 대화의 요청은 대화 지침으로 알아본다 (편집기의 인라인 완성처럼 도구 목록이 없는 다른 요청과 섞이지 않게)
+            if (!Array.isArray(parsed.tools) && Array.isArray(parsed.messages) && parsed.messages[0] && /음성 대화 어시스턴트/.test(String(parsed.messages[0].content))) {
                 voiceRequests.push({ body: parsed, auth: req.headers.authorization || '' });
+                if (parsed.model === 'limited') { res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '30' }); res.end(JSON.stringify({ error: { message: 'rate limited' } })); return; }
                 res.writeHead(200, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: '네, **들립니다**. `npm test` 로 확인해 보세요.' }, finish_reason: 'stop' }] }));
                 return;
@@ -449,7 +498,7 @@ async function appTests() {
     fs.writeFileSync(path.join(dataDir, 'desktop.log'), 'previous-session-marker\n');
     fs.writeFileSync(path.join(dataDir, 'state.json'), JSON.stringify({ window: { x: 60, y: 40, width: 1240, height: 760, maximized: false } }));
     const port = 9460 + Math.floor(Math.random() * 30);
-    const env = { ...process.env, HYPERAGENT_DESKTOP_DATA: dataDir, HYPERAGENT_DESKTOP_DEBUG_PORT: String(port), HYPERAGENT_UPDATE_URL: `http://127.0.0.1:${llm.address().port}/version.json` };
+    const env = { ...process.env, HYPERAGENT_FISH_CLOUD_URL: `http://127.0.0.1:${llm.address().port}/cloud/v1/tts`, HYPERAGENT_DESKTOP_DATA: dataDir, HYPERAGENT_DESKTOP_DEBUG_PORT: String(port), HYPERAGENT_UPDATE_URL: `http://127.0.0.1:${llm.address().port}/version.json` };
     delete env.ELECTRON_RUN_AS_NODE;
     // HYPERAGENT_DESKTOP_EXE 를 주면 배포 패키지의 실행 파일을 점검한다
     const packagedExe = process.env.HYPERAGENT_DESKTOP_EXE || '';
@@ -742,6 +791,28 @@ async function appTests() {
                     const heardText = await evaluate('voice.html', `(async () => { const w = window.__voice; const r = document.querySelector('input[name=target][value=chat]'); r.checked = true; await r.onchange(); const $ = (id) => document.getElementById(id); w.showSettings(); $('sLanguage').value = 'en'; await w.save(); $('btnSettingsClose').click(); const raw = atob(${JSON.stringify(pcm)}); const n = raw.length >> 1; const f = new Float32Array(n); for (let i = 0; i < n; i++) { let v = raw.charCodeAt(i * 2) | (raw.charCodeAt(i * 2 + 1) << 8); if (v >= 32768) v -= 65536; f[i] = v / 32768; } return await w.handleAudio(f); })()`);
                     check('음성 인식(PC 안): 녹음된 영어 문장을 받아쓰고, 그 말로 대화가 이어진다', /notice board/i.test(String(heardText)) && voiceRequests.length === 2 && /notice board/i.test(voiceRequests[1].body.messages.slice(-1)[0].content) && /voice: recognized [\d.]+s in \d+ms \(local base\)/.test(readLog()), { heardText, requests: voiceRequests.length });
                 } else console.log('    (PC 안 음성 인식 점검은 건너뜁니다 — HYPERAGENT_VOICE_MODELS 에 모델을 받아 둘 폴더를 주면 돌립니다)');
+                // 설정의 LLM 연결 시험 · 한도에 걸렸을 때 안내 · 모델 받아 두기
+                const tested = await evaluate('voice.html', "(async () => { const w = window.__voice, $ = (id) => document.getElementById(id); w.showSettings(); const r = await w.testLlm(); return { ok: r.ok, reply: r.reply, shown: $('llmTest').textContent }; })()");
+                check('음성 설정: LLM 연결 시험이 짧은 질문을 보내 답을 보여 준다', tested && tested.ok && /들립니다/.test(tested.reply) && /✅ [\d.]+초 만에 답했습니다/.test(tested.shown), tested);
+                const limited = await evaluate('voice.html', "(async () => { const w = window.__voice, $ = (id) => document.getElementById(id); $('sLlmModel').value = 'limited'; const r = await w.testLlm(); $('sLlmModel').value = 'voice-test'; await w.save(); $('btnSettingsClose').click(); return { error: r.error, retryAfter: r.retryAfter }; })()");
+                check('음성: 요청 한도에 걸리면 몇 초 뒤에 다시 할 수 있는지 알려 준다', limited && /요청 한도에 걸렸습니다/.test(limited.error) && /30초 뒤에 다시/.test(limited.error) && limited.retryAfter === 30, limited);
+                const prep = process.env.HYPERAGENT_VOICE_MODELS ? 'await w.prepareModel()' : 'null';
+                const model = await evaluate('voice.html', `(async () => { const w = window.__voice, $ = (id) => document.getElementById(id); w.showSettings(); $('sLocalModel').value = 'base'; await w.refreshModelState(); const before = $('modelState').textContent; const r = ${prep}; const after = $('modelState').textContent; $('btnSettingsClose').click(); return { before, after, r }; })()`);
+                check('음성 설정: 모델을 받아 두었는지 보여 주고, 받아 둔 모델은 미리 불러 둔다', process.env.HYPERAGENT_VOICE_MODELS ? (model && /받아 두었습니다/.test(model.before) && model.r && model.r.ok && /불러 두었습니다/.test(model.after) && /voice: model base ready in \d+ms/.test(readLog())) : (model && /아직 받지 않았습니다/.test(model.before)), model);
+                {
+                    // 읽어 주기를 Fish 음성 서버로: 받은 WAV 를 틀고, 서버가 꺼져 있으면 Windows 음성으로 읽는다
+                    const fishBase = `http://127.0.0.1:${llm.address().port}`;
+                    const fishOn = await evaluate('voice.html', `(async () => { const w = window.__voice, $ = (id) => document.getElementById(id); const r = document.querySelector('input[name=target][value=chat]'); r.checked = true; await r.onchange(); w.showSettings(); $('sSpeak').checked = true; $('sTts').value = 'fish'; $('sTts').oninput(); $('sFishUrl').value = ${JSON.stringify(fishBase)}; $('sFishReference').value = 'ref-1'; $('sFishKey').value = 'fish-key'; const c = await w.checkFish(); const shown = $('fishState').textContent; $('btnSettingsClose').click(); await w.handleText('목소리 바꿔서 읽어 줘'); return { c, shown, engine: w.lastEngine, s: w.settings, notes: [...document.querySelectorAll('#log .msg.note')].filter(m => /Fish/.test(m.textContent)).length }; })()`);
+                    const fr = fishRequests[fishRequests.length - 1];
+                    check('음성 읽기(Fish): 연결 확인이 되고, 답을 Fish 서버로 읽는다 (목소리 ID · 키를 싣는다)', fishOn && fishOn.c && fishOn.c.ok && /켜져 있습니다/.test(fishOn.shown) && fishOn.engine === 'fish' && fishOn.s.tts === 'fish' && fishOn.notes === 0 && fr && fr.body.reference_id === 'ref-1' && fr.auth === 'Bearer fish-key' && fr.body.format === 'wav' && /들립니다/.test(fr.body.text) && !/\*\*|`/.test(fr.body.text) && /voice: fish tts \d+ chars in \d+ms/.test(readLog()), { fishOn, fr });
+                    const dead = await new Promise(resolve => { const s = http.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); }); });
+                    const fishOff = await evaluate('voice.html', `(async () => { const w = window.__voice, $ = (id) => document.getElementById(id); w.showSettings(); $('sFishUrl').value = 'http://127.0.0.1:${dead}'; const c = await w.checkFish(); $('btnSettingsClose').click(); await w.handleText('서버가 꺼졌을 때'); const notes = [...document.querySelectorAll('#log .msg.note')].map(m => m.textContent); w.showSettings(); $('sTts').value = 'windows'; $('sTts').oninput(); $('sSpeak').checked = false; await w.save(); $('btnSettingsClose').click(); return { c, engine: w.lastEngine, notes, s: w.settings }; })()`);
+                    const cloudOn = await evaluate('voice.html', `(async () => { const w = window.__voice, $ = (id) => document.getElementById(id); w.showSettings(); $('sSpeak').checked = true; $('sTts').value = 'fish-cloud'; $('sTts').oninput(); const links = [$('fishKeyLink').href, $('fishVoiceLink').href]; const shownBox = $('fishCloudBox').style.display !== 'none' && $('fishBox').style.display === 'none'; $('sFishModel').value = 's3-pro'; $('sFishCloudVoice').value = 'kor-voice-1'; $('sFishCloudKey').value = 'cloud-key'; const c = await w.checkFish(); const shown = $('fishState').textContent; $('btnSettingsClose').click(); await w.handleText('클라우드 목소리로 읽어 줘'); const after = { engine: w.lastEngine, s: w.settings }; w.showSettings(); $('sFishCloudKey').value = 'no-credit'; const nc = await w.checkFish(); $('sFishCloudKey').value = 'no-scope'; const ns = await w.checkFish(); $('sTts').value = 'windows'; $('sTts').oninput(); $('sSpeak').checked = false; await w.save(); $('btnSettingsClose').click(); return { links, shownBox, c, shown, nc, ns, ...after }; })()`);
+                    const cr = fishRequests.filter(r => r.cloud);
+                    check('음성 읽기(Fish Audio 클라우드): 키 · 목소리 링크를 보여 주고, 본인 키와 모델 머리말로 답을 읽으며, 크레딧이 없으면 충전 안내를 한다', cloudOn && cloudOn.shownBox && /fish\.audio\/app\/api-keys/.test(cloudOn.links[0]) && /fish\.audio\/app\/discovery/.test(cloudOn.links[1]) && cloudOn.c && cloudOn.c.ok && /키가 맞고/.test(cloudOn.shown) && cloudOn.engine === 'fish' && cloudOn.s.tts === 'fish-cloud' && cloudOn.s.fishModel === 's3-pro'
+                        && cr.length >= 2 && cr.every(r => r.model === 's3-pro') && cr.some(r => r.auth === 'Bearer cloud-key' && r.body.reference_id === 'kor-voice-1' && r.body.language === 'ko' && /들립니다/.test(r.body.text)) && /크레딧/.test(cloudOn.nc.error || '') && /TTS\) 권한이 없습니다/.test(cloudOn.ns.error || '') && /voice: fish tts \(cloud s3-pro\)/.test(readLog()) && !fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8').includes('cloud-key'), { cloudOn, cr: cr.map(r => ({ model: r.model, auth: r.auth, ref: r.body.reference_id })) });
+                    check('음성 읽기(Fish): 서버가 꺼져 있으면 알려 주고 같은 답을 Windows 음성으로 읽는다', fishOff && fishOff.c && /연결하지 못했습니다/.test(fishOff.c.error) && fishOff.engine === 'windows' && fishOff.notes.some(n => /Windows 음성으로 읽습니다/.test(n)) && fishOff.s.tts === 'windows' && /voice: fish tts unavailable: 연결하지 못했습니다/.test(readLog()), fishOff);
+                }
                 await evaluate('voice.html', 'window.close()').catch(() => {});
                 check('음성: 창을 닫으면 정리된다', await waitFor(() => /voice: window closed/.test(readLog()), 15000, 500));
             }

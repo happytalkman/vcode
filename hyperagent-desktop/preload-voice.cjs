@@ -9,6 +9,11 @@ contextBridge.exposeInMainWorld('voice', {
     transcribe: (samples) => ipcRenderer.invoke('voice:transcribe', samples),
     chat: (history) => ipcRenderer.invoke('voice:chat', history),
     ollamaModels: () => ipcRenderer.invoke('voice:ollama-models'),
+    modelStatus: (model) => ipcRenderer.invoke('voice:model-status', model),
+    prepareModel: (model) => ipcRenderer.invoke('voice:prepare-model', model),
+    testLlm: () => ipcRenderer.invoke('voice:test-llm'),
+    fishSpeak: (text) => ipcRenderer.invoke('voice:fish-speak', text),
+    fishCheck: () => ipcRenderer.invoke('voice:fish-check'),
     toStudio: (text) => ipcRenderer.invoke('voice:studio', text),
     onProgress: (handler) => ipcRenderer.on('voice:progress', (event, payload) => handler(payload))
 });

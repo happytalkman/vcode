@@ -49,6 +49,7 @@
     #settings .hint { color: var(--dim); font-size: 12px; margin: 2px 0 6px 104px; }
     #settings .top { display: flex; align-items: center; position: sticky; top: 0; background: var(--bg); padding: 10px 0 6px; }
     #settings .top h1 { flex: 1; margin: 0; font-size: 15px; color: #fff; }
+.hint a { color: inherit; text-decoration: underline; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -71,6 +72,7 @@
     <div id="localBox">
         <div class="row"><span>모델</span><select id="sLocalModel"></select></div>
         <div class="hint" id="localHint"></div>
+        <div class="row"><span></span><span id="modelState" style="flex:1"></span><button class="plain" id="btnPrepare">지금 받아 두기</button></div>
     </div>
     <div id="cloudBox">
         <div class="row"><span>서비스</span><select id="sCloudStt"></select></div>
@@ -86,11 +88,26 @@
     <div class="row" id="llmUrlRow"><span>주소</span><input type="text" id="sLlmUrl" spellcheck="false"></div>
     <div class="row" id="llmModelRow"><span>모델</span><input type="text" id="sLlmModel" spellcheck="false" list="ollamaList"><datalist id="ollamaList"></datalist></div>
     <div class="row" id="llmKeyRow"><span>키</span><input type="password" id="sLlmKey" autocomplete="off"></div>
+    <div class="row"><span></span><button class="plain" id="btnTestLlm" title="설정을 저장하고 짧은 질문 하나를 보내 봅니다">연결 시험</button><span id="llmTest" style="flex:1"></span></div>
     <h2>읽어 주기 (글 → 소리)</h2>
     <div class="row"><span>답을 읽어 주기</span><label><input type="checkbox" id="sSpeak"> 켬</label></div>
-    <div class="row"><span>음성</span><select id="sVoice"></select></div>
+    <div class="row"><span>읽는 곳</span><select id="sTts"><option value="windows">Windows 음성 (이 PC 안)</option><option value="fish-cloud">Fish Audio 클라우드 (자연스러운 최신 음성, 본인 키)</option><option value="fish">Fish 음성 서버 (직접 띄운 서버)</option></select></div>
+    <div id="fishCloudBox">
+        <div class="row"><span>모델</span><select id="sFishModel"></select></div>
+        <div class="row"><span>키</span><input type="password" id="sFishCloudKey" autocomplete="off"></div>
+        <div class="row"><span>목소리 ID</span><input type="text" id="sFishCloudVoice" spellcheck="false" placeholder="비우면 기본 목소리"></div>
+        <div class="hint">키 만들기: <a id="fishKeyLink" target="_blank"></a> (로그인 후 API Keys → 새 키). 목소리 고르기: <a id="fishVoiceLink" target="_blank"></a> 에서 마음에 드는 한국어 목소리를 열고, 주소 끝의 32자리 ID 를 넣으세요. 답의 글이 Fish Audio 로 나갑니다. 실패하면 Windows 음성으로 읽습니다.</div>
+    </div>
+    <div id="fishBox">
+        <div class="row"><span>주소</span><input type="text" id="sFishUrl" spellcheck="false"></div>
+        <div class="row"><span>목소리 ID</span><input type="text" id="sFishReference" spellcheck="false" placeholder="비우면 서버 기본 목소리"></div>
+        <div class="row"><span>키</span><input type="password" id="sFishKey" autocomplete="off"></div>
+        <div class="row"><span></span><button class="plain" id="btnFishCheck" title="설정을 저장하고 서버가 켜져 있는지 확인합니다">연결 확인</button><span id="fishState" style="flex:1"></span></div>
+        <div class="hint">fish-speech 의 API 서버(tools/api_server.py)를 GPU 가 있는 PC 에 직접 띄워 씁니다. 앱에는 모델이 들어 있지 않습니다. 이 PC · 같은 사설망의 주소만 http 로 받습니다. 서버가 응답하지 않으면 Windows 음성으로 읽습니다. Fish Audio 모델의 사용 조건(상업적 사용 제한)은 직접 확인하세요.</div>
+    </div>
+    <div class="row" id="voiceRow"><span>음성</span><select id="sVoice"></select></div>
     <div class="row"><span>빠르기</span><input type="range" id="sRate" min="0.6" max="1.8" step="0.05"><span id="sRateText" style="width:36px"></span></div>
-    <div class="hint">Windows 에 설치된 음성으로 이 PC 안에서 읽습니다. 네트워크를 쓰지 않습니다.</div>
+    <div class="hint" id="windowsHint">Windows 에 설치된 음성으로 이 PC 안에서 읽습니다. 네트워크를 쓰지 않습니다.</div>
     <div class="row" style="margin-top:14px"><span></span><button id="btnSave">저장</button><button class="plain" id="btnTest">읽어 주기 시험</button><span id="saveNote" style="color:var(--ok)"></span></div>
 </div>
 <script>
@@ -138,9 +155,8 @@
         const lang = settings.language !== 'auto' ? settings.language : /[가-힣]/.test(text) ? 'ko' : 'en';
         return voices.find(v => v.lang.toLowerCase().startsWith(lang)) || null;
     }
-    function speak(text) {
+    function speakWindows(text) {
         return new Promise((resolve) => {
-            if (!settings.speak || !text) { resolve(false); return; }
             const u = new SpeechSynthesisUtterance(text);
             const v = pickVoice(text); if (v) { u.voice = v; u.lang = v.lang; }
             u.rate = settings.rate;
@@ -148,7 +164,38 @@
             speechSynthesis.cancel(); speechSynthesis.speak(u);
         });
     }
-    function stopSpeaking() { speechSynthesis.cancel(); if (state === 'speaking') setState('idle'); }
+    // Fish 음성 서버: 메인이 받아 온 WAV 를 blob 주소로 튼다. 멈춤 · 새 답이 오면 앞의 소리를 끊는다.
+    let player = null, speakSeq = 0, lastEngine = '';
+    function stopPlayer() { if (player) { const p = player; player = null; p.pause(); URL.revokeObjectURL(p.src); if (p.__done) p.__done(false); } }
+    async function speakFish(text, seq) {
+        const res = await api.fishSpeak(text);
+        if (seq !== speakSeq) return null;                     // 기다리는 동안 멈춤을 눌렀거나 다른 답이 왔다
+        if (res.error) return res;
+        return new Promise((resolve) => {
+            const url = URL.createObjectURL(new Blob([res.audio], { type: 'audio/wav' }));
+            const a = new Audio(url); a.playbackRate = settings.rate;
+            const done = (ok) => { a.__done = null; if (player === a) { player = null; URL.revokeObjectURL(url); } resolve({ ok }); };
+            a.__done = done; a.onended = () => done(true); a.onerror = () => done(false);
+            player = a;
+            a.play().catch(() => done(false));
+        });
+    }
+    async function speak(text) {
+        if (!settings.speak || !text) return false;
+        const seq = ++speakSeq;
+        speechSynthesis.cancel(); stopPlayer();
+        if (settings.tts === 'fish' || settings.tts === 'fish-cloud') {
+            const res = await speakFish(text, seq);
+            if (res === null) return false;
+            if (!res.error) { lastEngine = 'fish'; return res.ok; }
+            // Fish 서버가 꺼져 있거나 실패하면 같은 답을 Windows 음성으로 읽는다 (답을 소리 없이 넘기지 않게)
+            add('note', `${res.error} 이번 답은 Windows 음성으로 읽습니다.`);
+        }
+        if (seq !== speakSeq) return false;
+        lastEngine = 'windows';
+        return speakWindows(text);
+    }
+    function stopSpeaking() { speakSeq++; speechSynthesis.cancel(); stopPlayer(); if (state === 'speaking') setState('idle'); }
 
     // ── 녹음 (16kHz 모노) ──
     async function startListening() {
@@ -196,6 +243,7 @@
     }
 
     // ── 인식 → 대화 ──
+    api.onProgress((p) => { if (preparing && p && p.total) $('modelState').textContent = `내려받는 중… ${Math.floor(p.loaded / p.total * 100)}% (${String(p.file || '').split('/').pop()})`; });
     api.onProgress((p) => { if (state === 'working' && p && p.total) setStatus(`음성 인식 모델을 내려받는 중… ${Math.floor(p.loaded / p.total * 100)}% (처음 한 번만)`, 'busy'); });
     async function handleAudio(samples) {
         setState('working', settings.stt === 'local' ? '인식하는 중… (PC 안에서)' : '인식하는 중… (클라우드)');
@@ -242,6 +290,9 @@
     fill($('sLocalModel'), Object.entries(info.localModels).map(([k, v]) => [k, `${k} — 약 ${v.mb}MB`]));
     fill($('sCloudStt'), Object.entries(info.sttPresets).map(([k, v]) => [k, v.label]));
     fill($('sLlm'), Object.entries(info.llmPresets).map(([k, v]) => [k, v.label]));
+    fill($('sFishModel'), Object.entries(info.fishCloud.models).map(([k, v]) => [k, `${k} — ${v}`]));
+    $('fishKeyLink').href = $('fishKeyLink').textContent = info.fishCloud.keyPage;
+    $('fishVoiceLink').href = $('fishVoiceLink').textContent = info.fishCloud.voicePage;
     function syncSettingsView() {
         const stt = $('sStt').value, llm = $('sLlm').value, lp = info.llmPresets[llm], sp = info.sttPresets[$('sCloudStt').value];
         $('localBox').style.display = stt === 'local' ? '' : 'none'; $('cloudBox').style.display = stt === 'cloud' ? '' : 'none';
@@ -255,7 +306,57 @@
         $('sLlmUrl').placeholder = lp.url; $('sLlmModel').placeholder = llm === 'ollama' ? '설치된 모델 이름 (예: qwen2.5-coder)' : '모델 이름';
         $('sLlmKey').placeholder = info.hasLlmKey ? '저장돼 있음 (바꾸려면 새로 입력)' : '키를 넣으세요';
         $('sRateText').textContent = Number($('sRate').value).toFixed(2);
+        const tts = $('sTts').value, fish = tts !== 'windows';
+        $('fishBox').style.display = tts === 'fish' ? '' : 'none'; $('fishCloudBox').style.display = tts === 'fish-cloud' ? '' : 'none'; $('windowsHint').style.display = fish ? 'none' : '';
+        $('btnFishCheck').parentElement.style.display = fish ? '' : 'none';
+        if (tts === 'fish-cloud' && $('btnFishCheck').parentElement.parentElement.id === 'fishBox') $('fishCloudBox').appendChild($('btnFishCheck').parentElement);
+        if (tts === 'fish' && $('btnFishCheck').parentElement.parentElement.id === 'fishCloudBox') $('fishBox').insertBefore($('btnFishCheck').parentElement, $('fishBox').lastElementChild);
+        $('voiceRow').firstElementChild.textContent = fish ? '대신 읽을 음성' : '음성';
+        $('sFishCloudKey').placeholder = info.hasFishCloudKey ? '저장돼 있음 (바꾸려면 새로 입력)' : '키를 넣으세요';
+        $('sFishUrl').placeholder = info.fishDefaultUrl;
+        $('sFishKey').placeholder = info.hasFishKey ? '저장돼 있음 (바꾸려면 새로 입력)' : '서버를 --api-key 로 띄웠을 때만';
     }
+    async function checkFish() {
+        await save();
+        $('fishState').style.color = 'var(--warn)'; $('fishState').textContent = '확인하는 중…'; $('btnFishCheck').disabled = true;
+        const res = await api.fishCheck();
+        $('btnFishCheck').disabled = false;
+        $('fishState').style.color = res.error ? 'var(--bad)' : 'var(--ok)';
+        $('fishState').textContent = res.error ? res.error : settings.tts === 'fish-cloud' ? `✅ 키가 맞고 읽을 수 있습니다 (${res.ms}ms). "읽어 주기 시험"으로 목소리를 들어 보세요.` : `✅ 켜져 있습니다 (${res.ms}ms). "읽어 주기 시험"으로 목소리를 들어 보세요.`;
+        return res;
+    }
+    $('btnFishCheck').onclick = checkFish;
+    // 음성 인식 모델: 받아 두었는지 보여 주고, 미리 받을 수 있게 한다 (처음 말할 때 오래 기다리지 않게)
+    let preparing = false;
+    async function refreshModelState() {
+        if (preparing) return;
+        const model = $('sLocalModel').value, st = await api.modelStatus(model);
+        if (preparing || model !== $('sLocalModel').value) return;
+        $('modelState').textContent = st && st.downloaded ? '✅ 받아 두었습니다' : '아직 받지 않았습니다';
+        $('modelState').style.color = st && st.downloaded ? 'var(--ok)' : 'var(--dim)';
+        $('btnPrepare').textContent = st && st.downloaded ? '불러 두기' : '지금 받아 두기';
+    }
+    async function prepareModel() {
+        if (preparing) return null;
+        preparing = true; $('btnPrepare').disabled = true; $('modelState').style.color = 'var(--warn)'; $('modelState').textContent = '준비하는 중…';
+        const res = await api.prepareModel($('sLocalModel').value);
+        preparing = false; $('btnPrepare').disabled = false;
+        if (res.error) { $('modelState').style.color = 'var(--bad)'; $('modelState').textContent = '준비하지 못했습니다: ' + res.error; return res; }
+        await refreshModelState();
+        $('modelState').textContent += ` · 불러 두었습니다 (${(res.ms / 1000).toFixed(1)}초)`;
+        return res;
+    }
+    $('btnPrepare').onclick = prepareModel;
+    async function testLlm() {
+        await save();
+        $('llmTest').style.color = 'var(--warn)'; $('llmTest').textContent = '보내는 중…'; $('btnTestLlm').disabled = true;
+        const res = await api.testLlm();
+        $('btnTestLlm').disabled = false;
+        $('llmTest').style.color = res.error ? 'var(--bad)' : 'var(--ok)';
+        $('llmTest').textContent = res.error ? res.error : `✅ ${(res.ms / 1000).toFixed(1)}초 만에 답했습니다: "${res.reply.slice(0, 60)}"`;
+        return res;
+    }
+    $('btnTestLlm').onclick = testLlm;
     async function refreshOllama() {
         if ($('sLlm').value !== 'ollama') return;
         const res = await api.ollamaModels();
@@ -267,28 +368,33 @@
     function showSettings() {
         $('sStt').value = settings.stt; $('sLocalModel').value = settings.localModel; $('sCloudStt').value = settings.cloudStt; $('sCloudSttUrl').value = settings.cloudSttUrl; $('sCloudSttModel').value = settings.cloudSttModel;
         $('sLanguage').value = settings.language; $('sLlm').value = settings.llm; $('sLlmUrl').value = settings.llmUrl; $('sLlmModel').value = settings.llmModel;
-        $('sSpeak').checked = settings.speak; $('sRate').value = settings.rate; $('sSttKey').value = ''; $('sLlmKey').value = ''; $('saveNote').textContent = '';
-        loadVoices(); syncSettingsView(); refreshOllama();
+        $('sSpeak').checked = settings.speak; $('sRate').value = settings.rate;
+        $('sTts').value = settings.tts; $('sFishUrl').value = settings.fishUrl; $('sFishReference').value = settings.fishReference; $('sFishKey').value = ''; $('fishState').textContent = '';
+        $('sFishModel').value = settings.fishModel; $('sFishCloudVoice').value = settings.fishCloudVoice; $('sFishCloudKey').value = ''; $('sSttKey').value = ''; $('sLlmKey').value = ''; $('saveNote').textContent = '';
+        $('llmTest').textContent = '';
+        loadVoices(); syncSettingsView(); refreshOllama(); refreshModelState();
         $('settings').classList.add('show');
     }
-    for (const id of ['sStt', 'sLocalModel', 'sCloudStt', 'sRate']) $(id).oninput = syncSettingsView;
+    for (const id of ['sStt', 'sLocalModel', 'sCloudStt', 'sRate', 'sTts']) $(id).oninput = syncSettingsView;
+    $('sLocalModel').addEventListener('input', refreshModelState);
     $('sLlm').oninput = () => { $('sLlmModel').value = ''; syncSettingsView(); refreshOllama(); };
     $('btnSettings').onclick = showSettings; $('btnSettingsClose').onclick = () => $('settings').classList.remove('show');
     async function save() {
         const next = { stt: $('sStt').value, localModel: $('sLocalModel').value, cloudStt: $('sCloudStt').value, cloudSttUrl: $('sCloudSttUrl').value, cloudSttModel: $('sCloudSttModel').value, language: $('sLanguage').value,
-            llm: $('sLlm').value, llmUrl: $('sLlmUrl').value, llmModel: $('sLlm').value === 'zero-key' ? '' : $('sLlmModel').value, speak: $('sSpeak').checked, voiceName: $('sVoice').value, rate: Number($('sRate').value) };
-        const keys = {}; if ($('sSttKey').value) keys.stt = $('sSttKey').value; if ($('sLlmKey').value) keys.llm = $('sLlmKey').value;
+            llm: $('sLlm').value, llmUrl: $('sLlmUrl').value, llmModel: $('sLlm').value === 'zero-key' ? '' : $('sLlmModel').value, speak: $('sSpeak').checked, voiceName: $('sVoice').value, rate: Number($('sRate').value),
+            tts: $('sTts').value, fishUrl: $('sFishUrl').value, fishReference: $('sFishReference').value, fishModel: $('sFishModel').value, fishCloudVoice: $('sFishCloudVoice').value };
+        const keys = {}; if ($('sSttKey').value) keys.stt = $('sSttKey').value; if ($('sLlmKey').value) keys.llm = $('sLlmKey').value; if ($('sFishKey').value) keys.fish = $('sFishKey').value; if ($('sFishCloudKey').value) keys.fishCloud = $('sFishCloudKey').value;
         info = await api.save(next, keys); settings = info.settings;
-        $('sSttKey').value = ''; $('sLlmKey').value = ''; syncSettingsView();
+        $('sSttKey').value = ''; $('sLlmKey').value = ''; $('sFishKey').value = ''; $('sFishCloudKey').value = ''; syncSettingsView();
         $('saveNote').textContent = '저장했습니다'; setTimeout(() => { $('saveNote').textContent = ''; }, 1500);
     }
     $('btnSave').onclick = save;
-    $('btnTest').onclick = () => { const keep = settings; settings = { ...settings, speak: true, voiceName: $('sVoice').value, rate: Number($('sRate').value), language: $('sLanguage').value }; speak(settings.language === 'en' ? 'This is how I will read answers to you.' : '이런 목소리로 답을 읽어 드립니다.').then(() => { settings = keep; }); };
+    $('btnTest').onclick = async () => { if ($('sTts').value !== 'windows') await save(); const keep = settings; settings = { ...settings, speak: true, voiceName: $('sVoice').value, rate: Number($('sRate').value), language: $('sLanguage').value, tts: $('sTts').value }; speak(settings.language === 'en' ? 'This is how I will read answers to you.' : '이런 목소리로 답을 읽어 드립니다.').then(() => { settings = keep; }); };
 
     for (const r of document.querySelectorAll('input[name=target]')) r.checked = r.value === settings.target;
     $('handsFree').checked = settings.handsFree;
     setState('idle');
-    window.__voice = { handleAudio, handleText, showSettings, save, speak, stopSpeaking, history, get state() { return state; }, get settings() { return settings; }, get voices() { return voices.map(v => `${v.name}|${v.lang}`); } };      // 자동 점검용
+    window.__voice = { handleAudio, handleText, showSettings, save, prepareModel, testLlm, checkFish, refreshModelState, speak, stopSpeaking, history, get lastEngine() { return lastEngine; }, get playing() { return Boolean(player); }, get state() { return state; }, get settings() { return settings; }, get voices() { return voices.map(v => `${v.name}|${v.lang}`); } };      // 자동 점검용
 })();
 </script>
 </body>

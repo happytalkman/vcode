@@ -49,6 +49,12 @@ function createVoice({ BrowserWindow, ipcMain, session, shell, state, log, appDi
         worker.on('error', (err) => { log(`voice: recognition worker failed: ${err && err.message}`); const w = worker; worker = null; for (const resolve of waiting.values()) resolve({ error: `음성 인식을 시작하지 못했습니다: ${err && err.message}` }); waiting.clear(); if (w) w.terminate().catch(() => {}); });
         return worker;
     }
+    const prepareModel = (model) => new Promise((resolve) => {
+        const id = ++seq;
+        waiting.set(id, resolve);
+        try { ensureWorker().postMessage({ type: 'load', id, model, cacheDir: modelDir() }); }
+        catch (err) { waiting.delete(id); resolve({ error: `음성 인식 모델을 불러오지 못했습니다: ${err && err.message}` }); }
+    });
     const localTranscribe = (samples, s) => new Promise((resolve) => {
         const id = ++seq;
         waiting.set(id, resolve);
@@ -64,7 +70,7 @@ function createVoice({ BrowserWindow, ipcMain, session, shell, state, log, appDi
             const text = await res.text();
             let json = null;
             try { json = JSON.parse(text); } catch (e) { /* JSON 이 아님 */ }
-            return { status: res.status, ok: res.ok, json, text };
+            return { status: res.status, ok: res.ok, json, text, retryAfter: engine.retryAfterSeconds(res.headers.get('retry-after')) };
         } catch (err) {
             return { status: 0, ok: false, json: null, text: '', failure: err && err.name === 'AbortError' ? '응답이 너무 늦어 멈췄습니다.' : `연결하지 못했습니다 (${(err && err.cause && err.cause.code) || (err && err.message) || '알 수 없는 오류'}).` };
         } finally { clearTimeout(timer); }
@@ -103,7 +109,10 @@ function createVoice({ BrowserWindow, ipcMain, session, shell, state, log, appDi
         if (res.failure) return { error: s.llm === 'ollama' ? `Ollama 에 ${res.failure} Ollama 가 켜져 있는지 확인하세요.` : `LLM 에 ${res.failure}` };
         if (!res.ok) {
             log(`voice: llm ${s.llm} answered ${res.status}`);
-            if (s.llm === 'zero-key' && (res.status === 402 || res.status === 429)) return { error: '무료 한도에 걸렸습니다 (요청 사이 간격 또는 하루 횟수). 잠시 뒤 다시 하거나, 설정에서 Ollama 로 바꾸세요.' };
+            if (res.status === 402 || res.status === 429) {
+                const wait = res.retryAfter ? ` ${engine.waitText(res.retryAfter)} 뒤에 다시 할 수 있습니다.` : ' 잠시 뒤 다시 하세요.';
+                return { error: (s.llm === 'zero-key' ? '무료 한도에 걸렸습니다 (요청 사이 간격 또는 하루 횟수).' : '요청 한도에 걸렸습니다.') + wait + (s.llm === 'zero-key' ? ' 자주 쓰려면 설정에서 Ollama 로 바꾸세요.' : ''), retryAfter: res.retryAfter };
+            }
             if (res.status === 401 || res.status === 403) return { error: 'LLM 키가 맞지 않습니다.' };
             return { error: `LLM 이 답하지 못했습니다 (${res.status}). ${errorDetail(res)}` };
         }
@@ -113,6 +122,55 @@ function createVoice({ BrowserWindow, ipcMain, session, shell, state, log, appDi
         return { reply, speech: engine.speakable(reply) };
     }
 
+    /** Fish 음성 서버에 읽어 달라고 해 WAV 를 받는다. 창은 받은 소리를 그대로 튼다. 실패하면 창이 Windows 음성으로 읽는다. */
+    // 클라우드 주소는 점검에서만 가짜 서버로 바꾼다
+    const fishCloudUrl = () => process.env.HYPERAGENT_FISH_CLOUD_URL || engine.FISH_CLOUD.url;
+    async function fishSpeak(text) {
+        const s = settings();
+        const cloud = s.tts === 'fish-cloud';
+        const who = cloud ? 'Fish Audio 클라우드' : 'Fish 음성 서버';
+        const req = engine.buildFishTtsRequest(s, text, key(cloud ? 'fishCloud' : 'fish'), fishCloudUrl());
+        if (req.error) return { error: req.error };
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), 120000);      // GPU 에서도 긴 답은 수십 초 걸린다
+        const began = Date.now();
+        try {
+            const res = await fetch(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(req.body), signal: ctl.signal });
+            const buf = Buffer.from(await res.arrayBuffer());
+            if (!res.ok) {
+                // 거절 이유(서버의 message)를 함께 남긴다: 403 이 키 권한 · 모델 · 요금제 중 무엇 때문인지 로그만으로 가리기 위해. 키는 남기지 않는다.
+                let reason = ''; try { const j = JSON.parse(buf.toString('utf8')); reason = String(j.message || j.code || '').replace(/\s+/g, ' ').slice(0, 160); } catch (e) { /* JSON 이 아님 */ }
+                log(`voice: fish tts${cloud ? ' (cloud ' + s.fishModel + ')' : ''} answered ${res.status}${reason ? ': ' + reason : ''}`);
+                // 403 은 키가 틀린 것이 아니라 권한(scope)이 모자란 경우가 있다: 실제 키로 확인한 응답 "does not have the required scope for this endpoint"
+                if (cloud && res.status === 403 && /scope/i.test(buf.toString('utf8'))) return { error: `이 Fish Audio 키에는 음성 합성(TTS) 권한이 없습니다. ${engine.FISH_CLOUD.keyPage} 에서 TTS 권한을 준 키를 새로 만들어 넣으세요.` };
+                if (res.status === 401 || res.status === 403) return { error: cloud ? `Fish Audio 클라우드 키가 맞지 않습니다. ${engine.FISH_CLOUD.keyPage} 에서 키를 확인하세요.` : 'Fish 음성 서버의 키가 맞지 않습니다.' };
+                if (cloud && res.status === 402) return { error: `Fish Audio 크레딧이 부족합니다. 무료(s3-pro-free) 모델로 바꾸거나 ${engine.FISH_CLOUD.billingPage} 에서 충전하세요.` };
+                if (cloud && res.status === 429) return { error: 'Fish Audio 요청 한도에 걸렸습니다. 잠시 뒤 다시 하세요.' };
+                return { error: `${who}가 읽지 못했습니다 (${res.status}). ${buf.toString('utf8').replace(/\s+/g, ' ').slice(0, 200)}` };
+            }
+            // WAV 머리말(RIFF....WAVE)이 아니면 틀 수 없다: 주소가 Fish 서버가 아닌 경우 등
+            if (buf.length < 44 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') return { error: `${who}가 WAV 소리를 보내지 않았습니다. 주소를 확인하세요.` };
+            log(`voice: fish tts${cloud ? ' (cloud ' + s.fishModel + ')' : ''} ${req.body.text.length} chars in ${Date.now() - began}ms`);
+            return { audio: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), ms: Date.now() - began };
+        } catch (err) {
+            const why = err && err.name === 'AbortError' ? '응답이 너무 늦어 멈췄습니다.' : `연결하지 못했습니다 (${(err && err.cause && err.cause.code) || (err && err.message) || '알 수 없는 오류'}).`;
+            log(`voice: fish tts unavailable: ${why}`);      // Windows 음성으로 대신 읽는 회복 가능한 상황이라 failed 로 남기지 않는다
+            return { error: cloud ? `Fish Audio 클라우드에 ${why} 인터넷 연결을 확인하세요.` : `Fish 음성 서버에 ${why} 서버가 켜져 있는지 확인하세요.` };
+        } finally { clearTimeout(timer); }
+    }
+    async function fishCheck() {
+        // 클라우드에는 상태 확인 주소가 없어 짧은 낱말 하나를 읽혀 본다 (키 · 크레딧 · 목소리 ID 를 한 번에 확인)
+        if (settings().tts === 'fish-cloud') { const r = await fishSpeak('안녕하세요.'); return r.error ? { error: r.error } : { ok: true, ms: r.ms }; }
+        const url = engine.fishHealthUrl(settings());
+        if (!url) return { error: 'Fish 음성 서버 주소가 올바르지 않습니다.' };
+        const began = Date.now();
+        const res = await request(url, { method: 'GET', headers: key('fish') ? { Authorization: `Bearer ${key('fish')}` } : {} }, 5000);
+        if (res.failure) return { error: `Fish 음성 서버에 ${res.failure}` };
+        if (res.status === 401 || res.status === 403) return { error: 'Fish 음성 서버의 키가 맞지 않습니다.' };
+        if (!res.ok || !res.json || res.json.status !== 'ok') return { error: `Fish 음성 서버가 아닌 것 같습니다 (${res.status}).` };
+        return { ok: true, ms: Date.now() - began };
+    }
+
     async function ollamaModels() {
         const res = await request('http://127.0.0.1:11434/api/tags', { method: 'GET' }, 4000);
         if (!res.ok || !res.json || !Array.isArray(res.json.models)) return { models: [], error: res.failure ? 'Ollama 가 켜져 있지 않습니다.' : 'Ollama 의 모델 목록을 읽지 못했습니다.' };
@@ -120,7 +178,7 @@ function createVoice({ BrowserWindow, ipcMain, session, shell, state, log, appDi
     }
 
     const publicState = () => ({
-        version, settings: settings(), hasLlmKey: Boolean(key('llm')), hasSttKey: Boolean(key('stt')),
+        version, settings: settings(), hasLlmKey: Boolean(key('llm')), hasSttKey: Boolean(key('stt')), hasFishKey: Boolean(key('fish')), hasFishCloudKey: Boolean(key('fishCloud')), fishDefaultUrl: engine.FISH_DEFAULT_URL, fishCloud: engine.FISH_CLOUD,
         llmPresets: Object.fromEntries(Object.entries(engine.LLM_PRESETS).map(([k, v]) => [k, { label: v.label, note: v.note, needsKey: v.needsKey, url: v.url, model: v.model }])),
         sttPresets: Object.fromEntries(Object.entries(engine.STT_PRESETS).map(([k, v]) => [k, { label: v.label, url: v.url, model: v.model }])),
         localModels: Object.fromEntries(Object.entries(require('./voice-stt-local.cjs').MODELS).map(([k, v]) => [k, { mb: v[1], note: v[2] }]))
@@ -131,7 +189,7 @@ function createVoice({ BrowserWindow, ipcMain, session, shell, state, log, appDi
         if (!fromVoice(e)) return null;
         const before = settings();
         state.set('voice', engine.normalizeSettings({ ...before, ...(next && typeof next === 'object' ? next : {}) }));
-        for (const name of ['llm', 'stt']) { const v = keys && keys[name]; if (typeof v === 'string') state.set(`secret:voice.${name}`, v.trim().slice(0, 400)); }
+        for (const name of ['llm', 'stt', 'fish', 'fishCloud']) { const v = keys && keys[name]; if (typeof v === 'string') state.set(`secret:voice.${name}`, v.trim().slice(0, 400)); }
         const after = settings();
         if (after.stt !== 'local' || after.localModel !== before.localModel) stopWorker();      // 모델을 바꾸면 앞의 것은 메모리에서 내린다
         return publicState();
@@ -140,6 +198,24 @@ function createVoice({ BrowserWindow, ipcMain, session, shell, state, log, appDi
     ipcMain.handle('voice:chat', (e, history) => (fromVoice(e) ? chat(history) : { error: '허용되지 않은 요청입니다.' }));
     ipcMain.handle('voice:ollama-models', (e) => (fromVoice(e) ? ollamaModels() : { models: [] }));
     ipcMain.handle('voice:studio', (e, text) => (fromVoice(e) ? putStudioPrompt(text) : false));
+    ipcMain.handle('voice:fish-speak', (e, text) => (fromVoice(e) ? fishSpeak(text) : { error: '허용되지 않은 요청입니다.' }));
+    ipcMain.handle('voice:fish-check', (e) => (fromVoice(e) ? fishCheck() : { error: '허용되지 않은 요청입니다.' }));
+    const stt = require('./voice-stt-local.cjs');
+    ipcMain.handle('voice:model-status', (e, model) => (fromVoice(e) ? { downloaded: stt.isDownloaded(stt.MODELS[model] ? model : settings().localModel, modelDir()) } : null));
+    ipcMain.handle('voice:prepare-model', async (e, model) => {
+        if (!fromVoice(e)) return { error: '허용되지 않은 요청입니다.' };
+        const name = stt.MODELS[model] ? model : settings().localModel;
+        const res = await prepareModel(name);
+        log(res.error ? `voice: model ${name} not ready: ${res.error}` : `voice: model ${name} ready in ${res.ms}ms`);
+        return res.error ? { error: res.error } : { ok: true, ms: res.ms, downloaded: stt.isDownloaded(name, modelDir()) };
+    });
+    // LLM 연결 시험: 저장된 설정으로 짧은 질문 하나를 보낸다
+    ipcMain.handle('voice:test-llm', async (e) => {
+        if (!fromVoice(e)) return { error: '허용되지 않은 요청입니다.' };
+        const began = Date.now();
+        const res = await chat([{ role: 'user', content: '연결 시험입니다. "잘 들립니다" 한 마디로만 답하세요.' }]);
+        return res.error ? res : { ok: true, reply: res.reply, ms: Date.now() - began };
+    });
 
     // 마이크는 음성 대화 창에만 내준다 (스튜디오 · 패널 · 작업대에는 주지 않는다). 다른 권한 요청은 지금까지처럼 둔다.
     session.defaultSession.setPermissionRequestHandler((contents, permission, callback) => {
@@ -163,7 +239,7 @@ function createVoice({ BrowserWindow, ipcMain, session, shell, state, log, appDi
         log('voice: window opened');
     }
 
-    return { show, transcribe, chat, get window() { return win; }, dispose: stopWorker };
+    return { show, transcribe, chat, fishSpeak, fishCheck, get window() { return win; }, dispose: stopWorker };
 }
 
 module.exports = { createVoice, asFloat32 };
