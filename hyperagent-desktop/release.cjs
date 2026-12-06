@@ -9,7 +9,8 @@
  *   2. 체크섬: dist/SHA256SUMS.txt (이 버전), dist/SHA256SUMS-site.txt (사이트에 있는 이전 버전 줄을 유지)
  *   3. GitHub 릴리스 hyperagent-studio-v<버전> 에 설치 파일 + 체크섬
  *   4. Cloudflare R2 (egov.weaid.ai 의 내려받기) 에 설치 파일 + 체크섬
- *   5. 사이트의 최신 버전(landing/wrangler.toml, index.html)과 README 의 내려받기 주소를 새 버전으로 고친다
+ *   5. 사이트의 최신 버전(landing/wrangler.toml, index.html)과 README 의 내려받기 주소를 새 버전으로 고치고,
+ *      공유 미리보기 그림(landing/public/og.png)을 새 버전으로 다시 만든다 (--share-image 면 이것만 한다)
  *   6. 사이트 배포 (wrangler deploy)
  *   7. 확인: version.json, /download/latest, 내려받은 파일의 체크섬
  *
@@ -72,9 +73,21 @@ function quote(value) {
     return `"${text}"`;
 }
 
+/** 공유 미리보기 그림(landing/public/og.png)을 지금의 소개 쪽으로 다시 만든다 (창 없는 Electron 으로 찍는다). */
+function makeShareImage(landing) {
+    try {
+        const env = { ...process.env };
+        delete env.ELECTRON_RUN_AS_NODE;
+        const res = cp.spawnSync(require('electron'), [path.join(landing, 'og.cjs')], { encoding: 'utf8', env, timeout: 120000, windowsHide: true });
+        const out = `${res.stdout || ''}${res.stderr || ''}`.trim().split('\n').filter(l => l.startsWith('og:')).pop() || `exit ${res.status}`;
+        return { ok: res.status === 0, out };
+    } catch (err) { return { ok: false, out: String(err && err.message) }; }
+}
+
 async function main() {
     const args = process.argv.slice(2);
     const has = (flag) => args.includes(flag);
+    if (has('--share-image')) { const res = makeShareImage(path.join(ROOT, 'landing')); console.log(res.out); process.exitCode = res.ok ? 0 : 1; return; }
     const argOf = (flag) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : ''; };
     const publish = has('--publish');
     const version = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'package.json'), 'utf8')).version;
@@ -123,7 +136,7 @@ async function main() {
         say('\n[올리면 하는 일]');
         say(`  gh release create ${tag} (${name}, SHA256SUMS.txt)`);
         say(`  R2 ${BUCKET}: ${name}, SHA256SUMS.txt`);
-        say('  landing/wrangler.toml · landing/public/index.html · README.md · HYPERAGENT_README.md 의 버전 표기');
+        say('  landing/wrangler.toml · landing/public/index.html · README.md · HYPERAGENT_README.md 의 버전 표기, 공유 미리보기 그림(og.png)');
         say('  wrangler deploy → version.json · /download/latest · 체크섬 확인');
         process.exitCode = problems.length ? 1 : 0;
         return;
@@ -165,6 +178,10 @@ async function main() {
         say(`  ${doc} (${bumped.count}곳)`);
     }
 
+    // 공유 미리보기 그림에도 버전이 찍혀 있다. 만들지 못해도 릴리스를 멈추지는 않는다 (이전 그림이 그대로 나간다).
+    const shareImage = makeShareImage(landing);
+    say(`  ${shareImage.ok ? '✓' : '!'} landing/public/og.png — ${shareImage.ok ? shareImage.out.replace(/^og:\s*/, '') : '다시 만들지 못했습니다 (' + shareImage.out + '). 나중에 node release.cjs --share-image 후 wrangler deploy 하세요.'}`);
+
     // 6) 사이트 배포
     say('\n[6] 사이트 배포');
     step('wrangler deploy', wrangler(['deploy']));
@@ -196,6 +213,6 @@ async function main() {
     process.exitCode = ok ? 0 : 1;
 }
 
-module.exports = { mergeChecksums, bumpReferences, setLatestVersion, setPageVersion, installerName, tagName };
+module.exports = { mergeChecksums, bumpReferences, setLatestVersion, setPageVersion, installerName, tagName, makeShareImage };
 
 if (require.main === module) main().catch(err => { console.error(String(err && err.message || err)); process.exitCode = 1; });
