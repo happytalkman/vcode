@@ -74,9 +74,16 @@ function refreshPageChangelog(pageFile, version) {
     return res.found;
 }
 
+/** sitemap.xml 의 <lastmod> 를 날짜(YYYY-MM-DD)로 바꾼다. */
+function setSitemapDate(xml, date) {
+    return String(xml).replace(/<lastmod>[^<]*<\/lastmod>/g, `<lastmod>${date}</lastmod>`);
+}
+
 function setPageVersion(html, version) {
     let count = 0;
-    const text = String(html).replace(/(<span data-version>)\d+\.\d+\.\d+(<\/span>)/g, (all, a, b) => { count++; return a + version + b; });
+    const bump = (all, a, b) => { count++; return a + version + b; };
+    // 화면에 보이는 버전과, 검색 엔진용 구조화 데이터(JSON-LD)의 softwareVersion
+    const text = String(html).replace(/(<span data-version>)\d+\.\d+\.\d+(<\/span>)/g, bump).replace(/("softwareVersion":")\d+\.\d+\.\d+(")/g, bump);
     return { text, count };
 }
 
@@ -199,6 +206,8 @@ async function main() {
     const page = setPageVersion(fs.readFileSync(pageFile, 'utf8'), version);
     fs.writeFileSync(pageFile, page.text);
     const logged = refreshPageChangelog(pageFile, version);
+    const sitemapFile = path.join(landing, 'public', 'sitemap.xml');
+    if (fs.existsSync(sitemapFile)) fs.writeFileSync(sitemapFile, setSitemapDate(fs.readFileSync(sitemapFile, 'utf8'), new Date().toISOString().slice(0, 10)));
     say(`  landing/wrangler.toml, landing/public/index.html (${page.count}곳${logged ? ', 변경 내역 구역' : ''})`);
     if (!logged) say('  ! 소개 쪽에서 변경 내역 구역(changelog:start / changelog:end)을 찾지 못해 그대로 두었습니다.');
     for (const doc of ['README.md', 'HYPERAGENT_README.md']) {
@@ -244,6 +253,6 @@ async function main() {
     process.exitCode = ok ? 0 : 1;
 }
 
-module.exports = { mergeChecksums, bumpReferences, setLatestVersion, setPageVersion, installerName, tagName, makeShareImage, setPageChangelog };
+module.exports = { mergeChecksums, bumpReferences, setLatestVersion, setPageVersion, installerName, tagName, makeShareImage, setPageChangelog, setSitemapDate };
 
 if (require.main === module) main().catch(err => { console.error(String(err && err.message || err)); process.exitCode = 1; });
