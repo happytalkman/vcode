@@ -300,7 +300,7 @@ npm run release                         (미리 보기: 준비 상태와 할 일
 npm run release -- --publish            (GitHub 릴리스 + egov.weaid.ai 에 올리고 배포 · 확인까지)
 ```
 
-릴리스하기 전에 `help/changelog.ko.md` 맨 위에 `## <버전> (<날짜>)` 항목을 적습니다. 이 항목이 앱의 "새로운 기능" 화면과 릴리스 노트의 본문이 됩니다 (없으면 올리지 않습니다. 다른 글을 쓰려면 `--notes <파일>`). `release.cjs` 가 체크섬 만들기, GitHub 릴리스, R2 업로드, 사이트 · README 의 버전 표기 고치기, 공유 미리보기 그림(`landing/public/og.png`) 다시 만들기, 사이트 배포, 내려받은 파일의 체크섬 확인을 차례로 합니다. 같은 버전의 릴리스가 이미 있으면 올리지 않습니다. 커밋 · 푸시는 하지 않으므로 끝난 뒤 바뀐 파일을 커밋합니다. 아래는 같은 일을 손으로 할 때의 명령입니다.
+릴리스하기 전에 `help/changelog.ko.md` 맨 위에 `## <버전> (<날짜>)` 항목을 적습니다. 이 항목이 앱의 "새로운 기능" 화면, 소개 사이트의 "변경 내역" 구역, 릴리스 노트의 본문이 됩니다 (없으면 올리지 않습니다. 다른 글을 쓰려면 `--notes <파일>`). `release.cjs` 가 체크섬 만들기, GitHub 릴리스, R2 업로드, 사이트 · README 의 버전 표기 고치기, 공유 미리보기 그림(`landing/public/og.png`) 다시 만들기, 사이트 배포, 내려받은 파일의 체크섬 확인을 차례로 합니다. 같은 버전의 릴리스가 이미 있으면 올리지 않습니다. 커밋 · 푸시는 하지 않으므로 끝난 뒤 바뀐 파일을 커밋합니다. 아래는 같은 일을 손으로 할 때의 명령입니다.
 
 ```
 gh release create hyperagent-studio-v<버전> "dist/HyperAgent-Studio-Setup-<버전>-x64.exe" dist/SHA256SUMS.txt --title "HyperAgent Studio <버전>" --notes-file <릴리스 노트>
