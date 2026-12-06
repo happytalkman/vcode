@@ -509,6 +509,11 @@ async function appTests() {
             const rx = await evaluate('workbench.html', "(async () => { const w = window.__workbench, $ = (id) => document.getElementById(id); $('btnSearchRegex').click(); $('searchInput').value = 's[a-z]ved'; await w.runSearch(); const hit = document.querySelector('#searchResults .shit b'); const on = $('btnSearchRegex').classList.contains('on'); const saved = localStorage.getItem('hyperagent.searchOptions'); $('searchInput').value = '('; await w.runSearch(); const note = document.querySelector('#searchResults .snote').textContent; $('btnSearchRegex').click(); return { bold: hit && hit.textContent, on, saved, note, off: !$('btnSearchRegex').classList.contains('on') }; })()");
             check('작업대: 파일에서 찾기의 정규식 선택이 동작하고 기억된다', rx && rx.bold === 'saved' && rx.on && /"regex":true/.test(rx.saved) && /정규식이 올바르지 않습니다/.test(rx.note) && rx.off, rx);
         }
+        {
+            // 대소문자 구분 · 단어 단위 단추
+            const tog = await evaluate('workbench.html', "(async () => { const w = window.__workbench, $ = (id) => document.getElementById(id); const count = async (q) => { $('searchInput').value = q; await w.runSearch(); return document.querySelectorAll('#searchResults .shit').length; }; const loose = await count('SAVED'); $('btnSearchCase').click(); const strict = await count('SAVED'); $('btnSearchCase').click(); const part = await count('save'); $('btnSearchWord').click(); const word = await count('save'); $('btnSearchWord').click(); return { loose, strict, part, word, left: localStorage.getItem('hyperagent.searchOptions') }; })()");
+            check('작업대: 파일에서 찾기의 대소문자 구분 · 단어 단위 단추가 결과를 좁힌다', tog && tog.loose >= 1 && tog.strict === 0 && tog.part >= 1 && tog.word === 0 && !/true/.test(tog.left), tog);
+        }
         await evaluate('workbench.html', "(async () => { document.getElementById('searchInput').value = ''; await window.__workbench.runSearch(); })()");
         // 빠른 열기
         const quick = await evaluate('workbench.html', "(async () => { await window.__workbench.quickOpen(); const input = document.getElementById('dlgInput'); input.value = 'readme'; input.dispatchEvent(new Event('input')); const first = document.querySelector('#pickList .pick'); const label = first ? first.textContent : ''; input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); await new Promise(r => setTimeout(r, 1500)); return { label, tabs: [...window.__workbench.tabs.values()].map(t => t.title) }; })()");
@@ -672,6 +677,28 @@ async function appTests() {
         // 업데이트 확인: 시험용 서버의 version.json (99.0.0) 을 읽어 새 버전으로 판정한다 (알림 창은 누르지 않는다)
         await evaluate('workbench.html', "window.desktop.command('app.checkUpdates')");
         check('업데이트 확인: 배포 사이트의 버전 정보를 읽어 새 버전을 알아챈다', await waitFor(() => /update check: newer 99\.0\.0/.test(readLog()), 30000, 500), readLog().split('\n').filter(l => l.includes('update check')));
+        // Git 쪽만 바뀌는 일: 가지 바꾸기 · 원격보다 앞섬 · HEAD 분리 — 작업 폴더의 파일은 하나도 달라지지 않는다
+        if (hasGit) {
+            const g = (...args) => cp.spawnSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', ...args], { cwd: workspaceRoot, encoding: 'utf8' });
+            const branch = () => evaluate('workbench.html', "({ text: document.getElementById('stBranch').textContent, title: document.getElementById('stBranch').title })");
+            const shows = (text) => waitFor(async () => (await branch()).text === text, 30000, 500);
+            const original = g('symbolic-ref', '--short', 'HEAD').stdout.trim();
+            g('checkout', '-q', '-b', 'feature-x');
+            check('상태 줄: 터미널에서 가지를 바꾸면 따라 바뀐다 (파일이 달라지지 않아도)', await shows('Git: feature-x'), await branch());
+            const remote = fs.mkdtempSync(path.join(os.tmpdir(), 'hyperagent-remote-'));
+            g('init', '-q', '--bare', remote); g('remote', 'add', 'origin', remote); g('push', '-q', '-u', 'origin', 'feature-x');
+            // index 는 건드리지 않고 빈 커밋 하나를 가지 끝에 붙인다
+            const tip = g('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'ahead').stdout.trim();
+            g('update-ref', 'refs/heads/feature-x', tip);
+            const aheadShown = await shows('Git: feature-x ↑1');
+            const aheadInfo = await branch();
+            check('상태 줄: 원격보다 앞선 커밋 수가 보인다', aheadShown && aheadInfo.title.includes('origin/feature-x') && aheadInfo.title.includes('1개 앞'), aheadInfo);
+            g('checkout', '-q', '--detach');
+            check('상태 줄: 특정 커밋을 보고 있으면 HEAD 분리됨으로 보인다', await shows('Git: HEAD 분리됨'), await branch());
+            g('checkout', '-q', original); g('remote', 'remove', 'origin');
+            await shows(`Git: ${original}`);
+            fs.rmSync(remote, { recursive: true, force: true });
+        }
         // 탭 다루기: 우클릭 메뉴, 닫은 탭 다시 열기, Ctrl+Tab, 자동 줄바꿈
         {
             const names = ['tabs-a.txt', 'tabs-b.txt', 'tabs-c.txt'];
