@@ -298,6 +298,12 @@ async function showWelcome(firstRun) {
         toShell('workbench:help', { title: '시작하기', prompts: true, text: envCheck.buildWelcome({ product: APP_META.name, version: APP_META.version, env, firstRun: Boolean(firstRun) }) });
     } catch (err) { log(`welcome failed: ${err && err.message}`); } finally { welcomeBusy = false; }
 }
+/** 새로운 기능: 변경 내역을 탭으로 연다. previous 는 올리기 전 버전 (올린 뒤 처음 켰을 때만). */
+function showWhatsNew(previous) {
+    const text = readFirst(path.join(APP_DIR, 'help', 'changelog.ko.md'));
+    if (!text) { toShell('workbench:toast', { type: 'warning', message: '변경 내역 파일을 찾지 못했습니다.' }); return; }
+    toShell('workbench:help', { title: '새로운 기능', text: require('./changelog.cjs').whatsNewMarkdown(text, APP_META.version, previous || '') });
+}
 /** 진단 정보: 문제를 알릴 때 함께 보낼 버전 · 환경 요약을 탭으로 연다 (복사 단추가 달린다). */
 async function showDiagnostics() {
     try {
@@ -307,9 +313,16 @@ async function showDiagnostics() {
         toShell('workbench:help', { title: '진단 정보', text: envCheck.buildDiagnostics({ product: APP_META.name, version: APP_META.version, extension: extensionVersion(), versions: process.versions, system: `${os.type()} ${os.release()} ${os.arch()}`, locale: app.getLocale(), packaged: app.isPackaged, env }) });
     } catch (err) { log(`diagnostics failed: ${err && err.message}`); }
 }
-/** 작업대가 준비됐을 때: 이 컴퓨터에서 처음 켠 것이면 시작하기 화면을 한 번 보여주고, 하루에 한 번 새 버전이 있는지 알아본다. */
+/**
+ * 작업대가 준비됐을 때: 이 컴퓨터에서 처음 켠 것이면 시작하기 화면을, 더 높은 버전으로 올린 뒤 처음 켠 것이면
+ * 새로운 기능 화면을 한 번 보여준다. 그리고 하루에 한 번 새 버전이 있는지 알아본다.
+ */
 function onWorkbenchReady() {
-    if (!state.get('welcomed', false)) { state.set('welcomed', true); showWelcome(true); }
+    const previous = String(state.get('lastVersion', '') || '');
+    const view = require('./changelog.cjs').startupView({ welcomed: state.get('welcomed', false), lastVersion: previous }, APP_META.version);
+    if (previous !== APP_META.version) state.set('lastVersion', APP_META.version);
+    if (view === 'welcome') { state.set('welcomed', true); showWelcome(true); }
+    else if (view === 'whatsnew') { log(`what's new: ${previous || '(이전 버전)'} → ${APP_META.version}`); showWhatsNew(previous || '이전 버전'); }
     autoCheckUpdates().catch(err => log(`update check (auto) failed: ${err && err.message}`));
 }
 
@@ -427,6 +440,7 @@ function buildMenu(pkg) {
             label: '도움말', submenu: [
                 { label: '시작하기 · 환경 점검', click: () => { showWelcome(false); } },
                 { label: '사용 설명서', accelerator: 'F1', click: showManual },
+                { label: '새로운 기능 (변경 내역)', click: () => showWhatsNew('') },
                 { label: '오픈 소스 라이선스', click: showLicenses },
                 { type: 'separator' },
                 { label: '업데이트 확인', enabled: Boolean(APP_META.updateUrl || APP_META.releases), click: () => { checkForUpdates().catch(err => log(`update check failed: ${err && err.message}`)); } },
@@ -657,7 +671,7 @@ function registerIpc() {
         if ((editorState && editorState.fsPath) !== prevPath) hostEvents.emit('activeEditor'); else hostEvents.emit('selection');
     });
     ipcMain.on('workbench:ui-response', (e, { id, value }) => { const resolve = uiRequests.get(id); if (resolve) { uiRequests.delete(id); resolve(value === null ? undefined : value); } });
-    const APP_COMMANDS = { 'app.workbenchReady': onWorkbenchReady, 'app.welcome': () => { showWelcome(false); }, 'app.manual': showManual, 'app.licenses': showLicenses, 'app.about': showAbout, 'app.diagnostics': () => { showDiagnostics(); }, 'app.checkUpdates': () => { checkForUpdates().catch(err => log(`update check failed: ${err && err.message}`)); } };
+    const APP_COMMANDS = { 'app.workbenchReady': onWorkbenchReady, 'app.welcome': () => { showWelcome(false); }, 'app.manual': showManual, 'app.licenses': showLicenses, 'app.about': showAbout, 'app.diagnostics': () => { showDiagnostics(); }, 'app.whatsNew': () => showWhatsNew(''), 'app.checkUpdates': () => { checkForUpdates().catch(err => log(`update check failed: ${err && err.message}`)); } };
     ipcMain.on('workbench:command', (e, id) => { if (APP_COMMANDS[id]) { APP_COMMANDS[id](); return; } if (shim && id) shim.api.commands.executeCommand(id).then(() => {}, err => log(`command ${id} failed: ${err && err.message}`)); });
     ipcMain.on('workbench:resize-studio', (e, width) => { studioWidth = Number(width) || studioWidth; state.set('studioWidth', studioWidth); layout(); });
     ipcMain.on('workbench:open-folder', () => { openFolder(); });
