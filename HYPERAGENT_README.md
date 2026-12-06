@@ -276,6 +276,7 @@ cd hyperagent-desktop && npm run dist:installer      (-- --fast 를 붙이면 �
 | --- | --- |
 | 시작하기 · 환경 점검 | JDK 17 · Maven(또는 프로젝트의 `mvnw`, `HYPERAGENT_MVN`) · Git 이 있는지 살펴보고, 없는 것의 설치 방법과 바로 써 볼 요청 문장을 탭으로 보여 줍니다. 이 컴퓨터에서 처음 켰을 때 한 번 자동으로 열립니다. 요청 문장에는 **입력창에 넣기** 단추가 있어 왼쪽 스튜디오의 입력창에 바로 넣을 수 있고(실행은 Enter), 모든 코드 블록에는 복사 단추가 있습니다 |
 | 사용 설명서 (F1) | `help/manual.ko.md` 를 편집기 영역의 탭으로 엽니다. 설치본의 시작 메뉴 "사용 설명서"는 같은 내용을 한 장짜리 HTML(`Manual.html`)로 만든 것입니다 |
+| 새로운 기능 (변경 내역) | `help/changelog.ko.md` 를 탭으로 엽니다. 더 높은 버전으로 올린 뒤 처음 켜면 한 번 저절로 열립니다 (처음 설치했을 때는 시작하기 화면만 열립니다) |
 | 오픈 소스 라이선스 | 사용권 전문(Apache 2.0)과 포함된 오픈 소스 고지를 읽기 전용 문서로 엽니다 |
 | 업데이트 확인 | 배포 사이트의 버전 정보(`https://egov.weaid.ai/version.json`)를 읽어 새 버전이 있는지 알려 주고, 있으면 내려받기 쪽을 엽니다. 보내는 정보는 없습니다. 같은 확인을 프로그램을 켤 때도 하루에 한 번 하며, 이때는 새 버전이 있을 때만 왼쪽 아래 알림으로 알립니다 (누르면 이 창이 열립니다). "시작할 때 새 버전 확인" 항목으로 끌 수 있습니다. 사이트에서 알 수 없으면 GitHub 릴리스 목록을 봅니다. 주소는 `package.json` 의 `hyperagent.updateUrl` (시험할 때는 `HYPERAGENT_UPDATE_URL`) |
 | 홈페이지 · 내려받기 / 문제 신고 | 배포 사이트와 GitHub 이슈 쪽을 브라우저로 엽니다 |
@@ -296,10 +297,10 @@ cd hyperagent-desktop
 npm test && npm run test:app            (점검)
 npm run dist:installer                  (dist/HyperAgent-Studio-Setup-<버전>-x64.exe)
 npm run release                         (미리 보기: 준비 상태와 할 일만 보여 주고 아무것도 올리지 않음)
-npm run release -- --publish --notes <릴리스 노트>     (GitHub 릴리스 + egov.weaid.ai 에 올리고 배포 · 확인까지)
+npm run release -- --publish            (GitHub 릴리스 + egov.weaid.ai 에 올리고 배포 · 확인까지)
 ```
 
-`release.cjs` 가 체크섬 만들기, GitHub 릴리스, R2 업로드, 사이트 · README 의 버전 표기 고치기, 공유 미리보기 그림(`landing/public/og.png`) 다시 만들기, 사이트 배포, 내려받은 파일의 체크섬 확인을 차례로 합니다. 같은 버전의 릴리스가 이미 있으면 올리지 않습니다. 커밋 · 푸시는 하지 않으므로 끝난 뒤 바뀐 파일을 커밋합니다. 아래는 같은 일을 손으로 할 때의 명령입니다.
+릴리스하기 전에 `help/changelog.ko.md` 맨 위에 `## <버전> (<날짜>)` 항목을 적습니다. 이 항목이 앱의 "새로운 기능" 화면과 릴리스 노트의 본문이 됩니다 (없으면 올리지 않습니다. 다른 글을 쓰려면 `--notes <파일>`). `release.cjs` 가 체크섬 만들기, GitHub 릴리스, R2 업로드, 사이트 · README 의 버전 표기 고치기, 공유 미리보기 그림(`landing/public/og.png`) 다시 만들기, 사이트 배포, 내려받은 파일의 체크섬 확인을 차례로 합니다. 같은 버전의 릴리스가 이미 있으면 올리지 않습니다. 커밋 · 푸시는 하지 않으므로 끝난 뒤 바뀐 파일을 커밋합니다. 아래는 같은 일을 손으로 할 때의 명령입니다.
 
 ```
 gh release create hyperagent-studio-v<버전> "dist/HyperAgent-Studio-Setup-<버전>-x64.exe" dist/SHA256SUMS.txt --title "HyperAgent Studio <버전>" --notes-file <릴리스 노트>
@@ -321,6 +322,7 @@ gh release create hyperagent-studio-v<버전> "dist/HyperAgent-Studio-Setup-<버
 | `app-icon.cjs` | 창 · 작업 표시줄 아이콘(PNG), 실행 파일 아이콘(.ico), 설치 마법사 그림(BMP)을 코드로 그린다 |
 | `markdown.js` · `manual-html.cjs` | Markdown 변환기(미리보기 · 도움말 탭 공용)와, 사용 설명서를 한 장짜리 HTML 로 만드는 빌드 도구 |
 | `env-check.cjs` | 시작하기 화면: 도구 버전 읽기(`java -version` · `mvn -v` · `git --version`)와 안내문 만들기 |
+| `changelog.cjs` | 변경 내역 나누기, 릴리스 노트 만들기, 켰을 때 보여 줄 화면(시작하기 / 새로운 기능) 정하기 |
 | `update-check.cjs` | 업데이트 확인의 버전 비교 · 릴리스 고르기 (네트워크 호출은 `main.cjs`) |
 | `help/` · `legal/` | 사용 설명서(`manual.ko.md`), 포함된 오픈 소스 고지, 설치 마법사의 사용권 · 안내 글 |
 | `build.cjs` | 배포용 패키지 만들기 (`npm run dist`) |
