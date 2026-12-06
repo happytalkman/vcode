@@ -15,7 +15,9 @@ const EXTENSION_DIR = path.join(__dirname, '..', 'hyperagent-data', 'extensions'
 const WITH_APP = process.argv.includes('--app');
 let passed = 0;
 const failures = [];
+const checkTimes = [];
 function check(name, cond, detail) {
+    checkTimes.push({ at: new Date().toISOString(), name });
     if (cond) { passed++; console.log(`  ✓ ${name}`); }
     else { failures.push(name); console.log(`  ✗ ${name}${detail !== undefined ? ' — ' + (typeof detail === 'string' ? detail : JSON.stringify(detail)) : ''}`); }
 }
@@ -404,6 +406,19 @@ async function appTests() {
             if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception ? result.exceptionDetails.exception.description : result.exceptionDetails.text);
             return result.result.value;
         }
+        // 창의 자리 · 크기를 재는 점검은 창이 최소화돼 있으면 할 수 없다 (최소화된 창의 화면은 크기가 바뀌지 않는다).
+        // 그럴 때는 같은 폴더로 한 번 더 실행해 창을 되살린다 (앱이 원래 하는 동작), 그리고 언제 최소화됐는지 알려 준다.
+        async function ensureWindowShown(where) {
+            const minimized = async () => (await evaluate('workbench.html', 'window.screenX')) <= -30000;
+            if (!(await minimized())) return;
+            const when = (readLog().split('\n').filter(l => l.includes('window: minimized')).pop() || '').slice(0, 24);
+            const before = when ? checkTimes.filter(c => c.at <= when).pop() : null, after = when ? checkTimes.find(c => c.at > when) : null;
+            console.log(`    (창이 최소화돼 있어 되살립니다: ${where}. 최소화된 때 ${when || '?'} — 직전에 끝난 점검 "${before ? before.name : '?'}", 그때 하던 점검 "${after ? after.name : '?'}")`);
+            const envShow = { ...env }; delete envShow.HYPERAGENT_DESKTOP_DEBUG_PORT;
+            await new Promise((resolve) => { const c = packagedExe ? cp.spawn(packagedExe, [workspaceRoot], { env: envShow, stdio: 'ignore' }) : cp.spawn(electron, [__dirname, workspaceRoot], { env: envShow, stdio: 'ignore' }); extraChildren.push(c); const timer = setTimeout(() => { try { c.kill(); } catch (e) { /* 무시 */ } resolve(); }, 60000); c.on('exit', () => { clearTimeout(timer); resolve(); }); });
+            await waitFor(async () => !(await minimized()), 15000, 500);
+            await sleep(800);
+        }
         const file = path.join(workspaceRoot, 'src', 'math.js');
         const fileJs = JSON.stringify(file);
 
@@ -542,6 +557,7 @@ async function appTests() {
             {
                 // 패널은 작업대가 알려 준 자리(쪽 좌표)에 놓인다: 화면 배율을 키워도 편집기 자리에 꼭 맞아야 한다
                 const fit = async () => { const wrap = await evaluate('workbench.html', "(() => { const r = document.getElementById('editorWrap').getBoundingClientRect(); return { w: r.width, h: r.height, dpr: window.devicePixelRatio }; })()"); const view = await evaluate('panel-', '({ w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio })'); return { wrap, view, ok: Math.abs(view.w - wrap.w) <= 2.5 && Math.abs(view.h - wrap.h) <= 2.5 && Math.abs(view.dpr - wrap.dpr) < 0.01 }; };
+                await ensureWindowShown('패널 자리 점검');
                 const fit0 = await waitFor(async () => { const m = await fit(); return m.ok ? m : null; }, 10000, 500);
                 await evaluate('workbench.html', "window.desktop.command('app.zoomIn')");
                 const fit1 = await waitFor(async () => { const m = await fit(); return fit0 && m.ok && Math.abs(m.wrap.dpr / fit0.wrap.dpr - 1.2) < 0.02 ? m : null; }, 15000, 500);
@@ -574,6 +590,7 @@ async function appTests() {
             const measure = async () => ({ wb: await evaluate('workbench.html', "({ dpr: window.devicePixelRatio, studio: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--studio')), inner: window.innerWidth })"), st: await evaluate('studio.html', 'window.devicePixelRatio') });
             const readZoom = () => { try { return JSON.parse(fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8')).zoomLevel; } catch (e) { return undefined; } };
             const near = (a, b, tolerance) => Math.abs(a - b) <= tolerance;
+            await ensureWindowShown('화면 배율 점검');
             const z0 = await measure();
             await evaluate('workbench.html', "window.desktop.command('app.zoomIn')");
             const z1 = await waitFor(async () => { const m = await measure(); return near(m.wb.dpr / z0.wb.dpr, 1.2, 0.02) && near(m.st / z0.st, 1.2, 0.02) && near(m.wb.studio * 1.2, z0.wb.studio, 3) ? m : null; }, 15000, 500);
@@ -601,14 +618,16 @@ async function appTests() {
         await evaluate('workbench.html', "window.desktop.command('app.checkUpdates')");
         check('업데이트 확인: 배포 사이트의 버전 정보를 읽어 새 버전을 알아챈다', await waitFor(() => /update check: newer 99\.0\.0/.test(readLog()), 30000, 500), readLog().split('\n').filter(l => l.includes('update check')));
         // 창 크기 · 위치 기억
+        await ensureWindowShown('창 크기 점검');
         const winSize = await evaluate('workbench.html', '({ w: window.outerWidth, h: window.outerHeight, x: window.screenX, y: window.screenY })');
         // 점검 도중 창이 최소화돼 있으면(-32000) 지금 값으로는 알 수 없다: 그때는 뜰 때 남긴 로그로 확인한다
         const minimizedNow = winSize && winSize.x <= -30000;
         const openedAt = (/window: restored (\d+)x(\d+) at (-?\d+),(-?\d+)/.exec(readLog()) || []).slice(1).map(Number);
         const liveOk = winSize && Math.abs(winSize.w - 1240) <= 20 && Math.abs(winSize.h - 760) <= 60 && Math.abs(winSize.x - 60) <= 20 && Math.abs(winSize.y - 40) <= 20;
         const loggedOk = openedAt.length === 4 && Math.abs(openedAt[0] - 1240) <= 20 && Math.abs(openedAt[1] - 760) <= 60 && Math.abs(openedAt[2] - 60) <= 20 && Math.abs(openedAt[3] - 40) <= 20;
-        check('창: 저장해 둔 크기 · 위치로 뜬다', loggedOk && (minimizedNow || liveOk), [winSize, openedAt, readLog().split('\n').filter(l => l.includes('window:'))]);
-        if (minimizedNow) console.log('    (창이 최소화된 상태라 뜰 때의 로그로 확인했습니다: ' + readLog().split('\n').filter(l => l.includes('window: minimized')).length + '번 최소화됨)');
+        // 판정은 앱이 뜰 때 남긴 로그로 한다: 점검이 도는 몇 분 사이에 창을 밖에서(사람이) 옮기거나 내릴 수 있기 때문이다
+        check('창: 저장해 둔 크기 · 위치로 뜬다', loggedOk, [winSize, openedAt, readLog().split('\n').filter(l => l.includes('window:'))]);
+        if (loggedOk && !liveOk) console.log(`    (뜬 뒤에 창이 밖에서 옮겨지거나 내려졌습니다 — 지금 ${JSON.stringify(winSize)}${minimizedNow ? ', 최소화됨' : ''})`);
         // 이미 실행 중일 때 또 실행: 같은 폴더면 창만 앞으로, 다른 폴더면 열지 묻는다 (묻는 창은 누르지 않는다)
         {
             const env2 = { ...env }; delete env2.HYPERAGENT_DESKTOP_DEBUG_PORT;
