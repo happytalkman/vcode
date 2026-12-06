@@ -1,6 +1,9 @@
 /**
  * HyperAgent Studio 릴리스 올리기.  node release.cjs [--build] [--notes <파일>] [--publish] [--skip-download-check]
  *
+ * 릴리스 노트는 변경 내역(help/changelog.ko.md)의 이 버전 항목으로 만든다 (dist/release-notes-<버전>.md).
+ * --notes 로 파일을 주면 그것을 대신 쓴다. 변경 내역에 이 버전 항목이 없으면 올리지 않는다.
+ *
  * 기본은 "미리 보기"다: 무엇을 할지와 준비 상태만 보여 주고 아무것도 올리지 않는다.
  * --publish 를 붙여야 실제로 올린다 (되돌리기 어려운 작업이라 일부러 따로 켠다).
  *
@@ -127,9 +130,17 @@ async function main() {
     let siteSums = '';
     try { const r = await fetch(`${SITE}/download/SHA256SUMS.txt`, { signal: AbortSignal.timeout(20000) }); if (r.ok) siteSums = await r.text(); } catch (e) { /* 사이트에 아직 없음 */ }
     say(`  사이트의 체크섬 파일: ${siteSums ? siteSums.trim().split('\n').length + '줄' : '없음'}`);
-    const notes = argOf('--notes');
+    let notes = argOf('--notes');
     if (notes && !fs.existsSync(notes)) problems.push(`릴리스 노트 파일이 없습니다: ${notes}`);
-    say(`  릴리스 노트: ${notes || '(없음 — 한 줄짜리 기본 문구를 씁니다)'}`);
+    if (!notes) {
+        // 변경 내역의 이 버전 항목으로 릴리스 노트를 만든다
+        let changelog = '';
+        try { changelog = fs.readFileSync(path.join(APP_DIR, 'help', 'changelog.ko.md'), 'utf8'); } catch (e) { /* 아래에서 알린다 */ }
+        const body = require('./changelog.cjs').releaseNotes(changelog, version, { site: SITE, installer: name });
+        if (!body) problems.push(`변경 내역(help/changelog.ko.md)에 ${version} 항목이 없습니다. "## ${version} (날짜)" 아래에 내용을 적거나 --notes 로 파일을 주세요.`);
+        else { notes = path.join(dist, `release-notes-${version}.md`); fs.mkdirSync(dist, { recursive: true }); fs.writeFileSync(notes, body); }
+        say(`  릴리스 노트: ${body ? '변경 내역의 ' + version + ' 항목 → ' + notes : '(없음)'}`);
+    } else say(`  릴리스 노트: ${notes}`);
 
     if (problems.length) { say('\n[문제]'); for (const p of problems) say(`  - ${p}`); }
     if (!publish) {
