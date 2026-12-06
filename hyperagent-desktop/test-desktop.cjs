@@ -559,6 +559,20 @@ async function appTests() {
         await evaluate('workbench.html', "window.desktop.command('app.whatsNew')");
         const newsTab = await waitFor(() => evaluate('workbench.html', "(() => { const t = [...window.__workbench.tabs.values()].find(x => x.path === 'view:help:새로운 기능'); if (!t) return null; const v = document.getElementById('viewer'); const h = [...v.querySelectorAll('h2')].map(e => e.textContent); return h.length && document.querySelector('#tabs .tab.active .nm').textContent === t.title ? { h2: h, lead: v.querySelector('p') ? v.querySelector('p').textContent : '' } : null; })()"), 15000, 500);
         check('새로운 기능: 변경 내역이 탭으로 열리고 지금 버전이 맨 위에 있다 (처음 켰을 때는 저절로 열리지 않는다)', autoOpened === false && newsTab && newsTab.h2.length >= 6 && newsTab.h2[0].startsWith(appVersion) && newsTab.lead.includes(appVersion) && /lastVersion/.test(fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8')), [autoOpened, newsTab]);
+        // 화면 배율: 크게 하면 작업대와 스튜디오가 함께 커지고, 스튜디오 자리(창 좌표)는 그대로이며, 원래대로 돌아온다
+        {
+            const measure = async () => ({ wb: await evaluate('workbench.html', "({ dpr: window.devicePixelRatio, studio: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--studio')), inner: window.innerWidth })"), st: await evaluate('studio.html', 'window.devicePixelRatio') });
+            const readZoom = () => { try { return JSON.parse(fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8')).zoomLevel; } catch (e) { return undefined; } };
+            const near = (a, b, tolerance) => Math.abs(a - b) <= tolerance;
+            const z0 = await measure();
+            await evaluate('workbench.html', "window.desktop.command('app.zoomIn')");
+            const z1 = await waitFor(async () => { const m = await measure(); return near(m.wb.dpr / z0.wb.dpr, 1.2, 0.02) && near(m.st / z0.st, 1.2, 0.02) && near(m.wb.studio * 1.2, z0.wb.studio, 3) ? m : null; }, 15000, 500);
+            const saved = await waitFor(() => readZoom() === 1, 10000, 500);
+            check('화면 배율: 크게 하면 작업대 · 스튜디오가 함께 1.2배가 되고 스튜디오 자리는 그대로다 (설정에 남는다)', z1 && near(z1.wb.inner * 1.2, z0.wb.inner, 4) && saved && /zoom: 1 \(120%\)/.test(readLog()), [z0, z1 || await measure(), readZoom()]);
+            await evaluate('workbench.html', "window.desktop.command('app.zoomReset')");
+            const z2 = await waitFor(async () => { const m = await measure(); return near(m.wb.dpr, z0.wb.dpr, 0.01) && near(m.st, z0.st, 0.01) && near(m.wb.studio, z0.wb.studio, 1) ? m : null; }, 15000, 500);
+            check('화면 배율: 원래대로 돌아온다', z2 && await waitFor(() => readZoom() === 0, 10000, 500), [z0, z2 || await measure(), readZoom()]);
+        }
         // 진단 정보: 버전 · 환경 요약이 복사 단추가 달린 탭으로 열린다
         await evaluate('workbench.html', "window.desktop.command('app.diagnostics')");
         const diagTab = await waitFor(() => evaluate('workbench.html', "(() => { const t = [...window.__workbench.tabs.values()].find(x => x.path === 'view:help:진단 정보'); if (!t) return null; const pre = document.querySelector('#viewer .md pre'); return pre && document.querySelector('#tabs .tab.active .nm').textContent === t.title ? { text: pre.querySelector('code').textContent, copy: pre.querySelectorAll('.copyBtn').length, use: pre.querySelectorAll('.useBtn').length } : null; })()"), 60000, 500);
