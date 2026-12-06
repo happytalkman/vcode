@@ -160,7 +160,9 @@
 (async function () {
     const desktop = window.desktop;
     const $ = (id) => document.getElementById(id);
+    const marks = { script: performance.now() };      // 시작 시간 재기: 쪽을 불러오기 시작한 때부터의 ms
     const info = await desktop.info();
+    marks.info = performance.now();
     const sep = info.workspaceRoot.includes('\\') ? '\\' : '/';
     const samePath = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
     const baseName = (p) => String(p).split(/[\\/]/).pop();
@@ -537,9 +539,11 @@
     function loadScript(src) { return new Promise((resolve, reject) => { const s = document.createElement('script'); s.src = src; s.onload = resolve; s.onerror = () => reject(new Error('불러오지 못했습니다: ' + src)); document.head.appendChild(s); }); }
     try {
         await loadScript(monacoUrl + '/vs/loader.js');
+        marks.loader = performance.now();
         window.MonacoEnvironment = { getWorkerUrl: () => monacoUrl + '/vs/base/worker/workerMain.js' };
         window.require.config({ paths: { vs: monacoUrl + '/vs' }, 'vs/nls': { availableLanguages: { '*': 'ko' } } });
         monaco = await new Promise((resolve, reject) => window.require(['vs/editor/editor.main'], () => resolve(window.monaco), reject));
+        marks.monaco = performance.now();
         editor = monaco.editor.create($('editor'), { model: null, theme: 'vs-dark', automaticLayout: true, fontSize: 13, fontFamily: 'Consolas, "D2Coding", monospace', minimap: { enabled: true }, scrollBeyondLastLine: false, renderWhitespace: 'selection' });
         editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveActive());
         editor.onDidChangeCursorSelection(() => { updatePos(); pushState(); });
@@ -913,6 +917,9 @@
         if (session.active && tabs.has(keyOf(session.active))) activate(session.active, { focus: false });
     }
     sessionReady = true;
+    marks.ready = performance.now();
+    { const nav = performance.getEntriesByType('navigation')[0]; if (nav) { marks.dom = nav.domContentLoadedEventEnd; marks.load = nav.loadEventEnd; } }
+    desktop.timing(marks);
     desktop.command('app.workbenchReady');        // 처음 켠 것이면 메인 프로세스가 시작하기 화면을 보내 준다
     refreshChanges();
     window.__workbench = { tabs, openFile, openPreview, renderMarkdown, ready: Boolean(editor), refreshChanges, revertChange, toggleFollow, get agentRunning() { return agentRunning; }, reviewChange, createEntry, renameEntry, trashEntry, saveAll, get changes() { return [...changeMap.values()]; }, toggleDiff, diffShown, toggleWrap, reopenClosed, get closedTabs() { return closedTabs.slice(); }, quickOpen, runSearch, toggleInline, get monaco() { return monaco; }, get editor() { return editor; } };   // 자동 점검용

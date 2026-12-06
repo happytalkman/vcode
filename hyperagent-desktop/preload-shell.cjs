@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('desktop', {
     gitRevert: (file, status) => ipcRenderer.invoke('workbench:git-revert', file, status),
     fsOp: (request) => ipcRenderer.invoke('workbench:fs-op', request),
     dirty: (count) => ipcRenderer.send('workbench:dirty', count),
+    timing: (marks) => ipcRenderer.send('workbench:timing', marks),
     runBase: (file) => ipcRenderer.invoke('workbench:run-base', file),
     runRevert: (file) => ipcRenderer.invoke('workbench:run-revert', file),
     shell: (command) => ipcRenderer.send('workbench:shell', command),

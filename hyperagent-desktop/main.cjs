@@ -859,6 +859,12 @@ function registerIpc() {
             return { error: '알 수 없는 작업입니다.' };
         } catch (err) { return { error: err.message }; }
     });
+    // 작업대 화면이 스스로 잰 시작 시간 (쪽을 불러오기 시작한 때부터의 ms)
+    ipcMain.on('workbench:timing', (e, marks) => {
+        if (!marks || typeof marks !== 'object') return;
+        const parts = Object.entries(marks).filter(([k, v]) => /^[a-z ]{1,24}$/i.test(k) && Number.isFinite(v)).slice(0, 12).map(([k, v]) => `${k} ${Math.round(v)}ms`);
+        log(`startup: workbench page inside (${parts.join(', ')})`);
+    });
     ipcMain.on('workbench:dirty', (e, count) => {
         dirtyCount = Number(count) || 0;
         if (closeAfterSave && dirtyCount === 0) { forceClose = true; if (win && !win.isDestroyed()) win.close(); }
@@ -888,19 +894,27 @@ async function start() {
     process.chdir(workspaceRoot);
     log(`workspace: ${workspaceRoot}`);
     log(`extension: ${EXTENSION_DIR}`);
+    // 시작 단계마다 걸린 시간을 남긴다 ("켜는 데 오래 걸린다"가 어느 단계인지 볼 때 쓴다)
+    const startupBegan = Date.now(), startupSteps = [];
+    let startupLast = startupBegan;
+    const step = (name) => { const now = Date.now(); startupSteps.push(`${name} ${now - startupLast}ms`); log(`startup: ${name} ${now - startupLast}ms`); startupLast = now; };
+    log(`startup: main process ready ${Math.round(process.uptime() * 1000)}ms after launch`);
 
     registerIpc();
     // 저장해 둔 화면 배율: 어느 화면이든 다 불러온 뒤에 건다 (새로 열리는 패널 · 정보 창 포함)
     app.on('web-contents-created', (e, contents) => { contents.on('did-finish-load', () => { try { if (!contents.getURL().startsWith('devtools://')) contents.setZoomLevel(zoomLevel); } catch (err) { /* 닫히는 중 */ } }); });
 
     const bounds = savedWindowBounds();
+    const windowIcon = (() => { try { return nativeImage.createFromBuffer(makeIconPng(256)); } catch (e) { return undefined; } })();
+    step('icon');
     win = new BrowserWindow({
         width: bounds ? bounds.width : 1500, height: bounds ? bounds.height : 940, ...(bounds ? { x: bounds.x, y: bounds.y } : {}), minWidth: 900, minHeight: 600,
         title: `${path.basename(workspaceRoot)} - HyperAgent Studio`,
         backgroundColor: '#0b1120',
-        icon: (() => { try { return nativeImage.createFromBuffer(makeIconPng(256)); } catch (e) { return undefined; } })(),
+        icon: windowIcon,
         webPreferences: { preload: path.join(APP_DIR, 'preload-shell.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: false }
     });
+    step('window');
     if (bounds && bounds.maximized) win.maximize();
     trackWindowBounds(win);
     // 창이 어디에 어떤 크기로 떴는지, 언제 최소화 · 복원됐는지 남긴다 (창 상태 문제를 볼 때 쓴다)
@@ -941,12 +955,16 @@ async function start() {
     installVscodeModule(shim.api);
     const pkg = JSON.parse(fs.readFileSync(path.join(EXTENSION_DIR, 'package.json'), 'utf8'));
     buildMenu(pkg);
+    step('studio view, menu');
     await win.loadFile(path.join(APP_DIR, 'workbench.html'));
     layout();
+    step('workbench page');
 
     const extension = require(path.join(EXTENSION_DIR, 'extension.js'));
+    step('extension load');
     const context = shim.createContext(EXTENSION_DIR);
     await extension.activate(context);
+    step('extension activate');
     log(`extension activated: ${shim.commands.size} commands`);
     watchWorkspace();
     // 에이전트 실행 상태를 작업대에 알린다 (실행 중 표시 · 따라가기 · 끝났을 때 요약)
@@ -986,6 +1004,8 @@ async function start() {
         show: () => {}
     };
     await provider.resolveWebviewView(webviewView, {}, { isCancellationRequested: false });
+    step('studio view resolve');
+    log(`startup: ready in ${Date.now() - startupBegan}ms (${startupSteps.join(', ')})`);
     log('studio view resolved');
     app.on('before-quit', () => { state.flush(); try { viewDispose.fire(); if (extension.deactivate) extension.deactivate(); } catch (e) { /* 무시 */ } for (const w of watchers.values()) w.close(); stopCommands(); });
 }
