@@ -146,6 +146,33 @@ async function shimTests() {
     fs.writeFileSync(path.join(workspaceRoot, 'node_modules', 'x', 'index.js'), 'module.exports = 1;\n');
     const found = (await vscode.workspace.findFiles('**/*.{js,md}', '**/node_modules/**', 10)).map(u => vscode.workspace.asRelativePath(u)).sort();
     check('workspace.findFiles 가 글롭으로 찾고 무시 폴더는 뺀다', found.join(',') === 'README.md,src/math.js', found);
+    {
+        // 음성 대화: 소리 다루기 · 설정 · 요청 만들기
+        const va = require('./voice-audio.cjs'), ve = require('./voice-engine.cjs'), vm = require('./voice-main.cjs');
+        const tone = new Float32Array(16000); for (let i = 0; i < tone.length; i++) tone[i] = Math.sin(i / 16000 * 2 * Math.PI * 440) * 0.5;
+        const back = va.decodeWav(va.encodeWav(tone));
+        const stereo48 = new Float32Array(48000 * 2); for (let i = 0; i < 48000; i++) { stereo48[i * 2] = 0.4; stereo48[i * 2 + 1] = 0.2; }
+        const mono = va.toMono16k(stereo48, 48000, 2);
+        let badWav = ''; try { va.decodeWav(Buffer.from('not a wav file at all, just some text that is long enough')); } catch (e) { badWav = e.message; }
+        check('음성: WAV 를 쓰고 읽으면 같은 소리가 되고, 48kHz 스테레오를 16kHz 모노로 맞춘다', back.samples.length === 16000 && Math.abs(back.samples[100] - tone[100]) < 0.001 && back.seconds === 1 && mono.length === 16000 && Math.abs(mono[500] - 0.3) < 0.001 && Math.abs(va.loudness(tone).peak - 0.5) < 0.001 && va.loudness(new Float32Array(100)).peak === 0 && /WAV/.test(badWav), { n: back.samples.length, mono: mono.length, v: mono[500], badWav });
+        const bytes = new Uint8Array(new Float32Array([0.25, -0.5, 1]).buffer);
+        check('음성: 창에서 온 소리 데이터를 어느 모양으로 와도 같은 값으로 읽는다', Array.from(vm.asFloat32(bytes.buffer)).join() === '0.25,-0.5,1' && Array.from(vm.asFloat32(bytes)).join() === '0.25,-0.5,1' && Array.from(vm.asFloat32(Buffer.from(bytes))).join() === '0.25,-0.5,1' && vm.asFloat32(null).length === 0);
+        const norm = ve.normalizeSettings({ stt: 'evil', localModel: 'small', llm: 'ollama', llmModel: '  qwen  ', rate: 99, speak: 'yes', extra: 1 });
+        check('음성 설정: 모르는 값은 기본값으로 돌리고 범위를 지킨다', norm.stt === 'local' && norm.localModel === 'small' && norm.llm === 'ollama' && norm.llmModel === 'qwen' && norm.rate === 2 && norm.speak === true && !('extra' in norm) && ve.normalizeSettings(null).llm === 'zero-key', norm);
+        const hist = [{ role: 'user', content: '안녕' }, { role: 'assistant', content: '네' }, { role: 'system', content: '끼어들기' }, { role: 'user', content: '날씨 어때' }];
+        const zero = ve.buildChatRequest(ve.normalizeSettings({}), hist, 'ignored-key');
+        const oll = ve.buildChatRequest(ve.normalizeSettings({ llm: 'ollama' }), hist), oll2 = ve.buildChatRequest(ve.normalizeSettings({ llm: 'ollama', llmModel: 'qwen2.5-coder' }), hist);
+        const custNoKey = ve.buildChatRequest(ve.normalizeSettings({ llm: 'custom', llmModel: 'm' }), hist), cust = ve.buildChatRequest(ve.normalizeSettings({ llm: 'custom', llmModel: 'm:free' }), hist, 'sk-x');
+        const custHttp = ve.buildChatRequest(ve.normalizeSettings({ llm: 'custom', llmModel: 'm', llmUrl: 'http://example.com/v1/chat/completions' }), hist, 'sk-x');
+        check('음성 LLM 요청: 키 없는 길에는 키를 싣지 않고, 필요한 것이 없으면 알려 준다', zero.url === 'https://text.pollinations.ai/openai' && !zero.headers.Authorization && zero.body.messages[0].role === 'system' && zero.body.messages.length === 4 && zero.body.messages[3].content === '날씨 어때' && zero.body.stream === false
+            && /모델/.test(oll.error) && oll2.url.startsWith('http://127.0.0.1:11434/') && !oll2.headers.Authorization && /키/.test(custNoKey.error) && cust.headers.Authorization === 'Bearer sk-x' && cust.url.startsWith('https://openrouter.ai/') && /주소/.test(custHttp.error), { zero: zero.url, oll: oll.error, custNoKey: custNoKey.error, custHttp: custHttp.error });
+        check('음성: LLM 답에서 글만 꺼내고, 읽기 좋게 다듬는다', ve.parseChatReply({ choices: [{ message: { content: '<think>속생각</think>안녕하세요' } }] }) === '안녕하세요' && ve.parseChatReply({ choices: [{ message: { content: [{ type: 'text', text: '가' }, { type: 'text', text: '나' }] } }] }) === '가나' && ve.parseChatReply({}) === ''
+            && ve.speakable('## 제목\n- **굵게** 와 `코드`\n```js\nlet a = 1;\n```\n[문서](https://x.y/z) 참고 https://a.b 😀') === '제목\n굵게 와 코드\n(코드는 화면에서 보세요)\n문서 참고', ve.speakable('## 제목\n- **굵게** 와 `코드`\n```js\nlet a = 1;\n```\n[문서](https://x.y/z) 참고 https://a.b 😀'));
+        const tr = ve.buildTranscriptionRequest(ve.normalizeSettings({ stt: 'cloud' }), Buffer.from('WAVDATA'), 'gsk-1', 'BOUND');
+        const trBody = tr.body ? tr.body.toString('latin1') : '';
+        check('음성 인식 요청(클라우드): 모델 · 언어 · 파일을 실어 보내고, 키가 없으면 알려 준다', tr.url === 'https://api.groq.com/openai/v1/audio/transcriptions' && tr.headers.Authorization === 'Bearer gsk-1' && tr.headers['Content-Type'] === 'multipart/form-data; boundary=BOUND' && trBody.includes('name="model"\r\n\r\nwhisper-large-v3-turbo') && trBody.includes('name="language"\r\n\r\nko') && trBody.includes('filename="speech.wav"') && trBody.includes('WAVDATA') && trBody.endsWith('--BOUND--\r\n') && /키/.test(ve.buildTranscriptionRequest(ve.normalizeSettings({ stt: 'cloud' }), Buffer.from('x'), '').error), trBody.slice(0, 300));
+        check('음성: 무음에서 지어낸 말과 빈 결과를 거른다', ve.cleanTranscript('  시청해주셔서 감사합니다. ') === '' && ve.cleanTranscript('[음악] ...') === '' && ve.cleanTranscript('Thank you.') === '' && ve.cleanTranscript('게시판 (웃음) 만들어 줘') === '게시판 만들어 줘' && ve.isHttpUrl('http://localhost:1234/v1') && !ve.isHttpUrl('http://example.com') && !ve.isHttpUrl('file:///c:/x'));
+    }
     const wf = require('./workspace-files.cjs');
     check('Git 가지: 상태 첫 줄에서 가지 · 원격 · 앞섬 · 뒤처짐을 읽는다', (() => {
         const p = wf.parseBranchLine;
@@ -388,6 +415,7 @@ async function appTests() {
     } catch (e) { hasGit = false; }
     // 가짜 LLM (OpenAI 호환): 도구 결과가 아직 없으면 edit_file 을 부르고, 있으면 마무리 문장을 돌려준다
     const llmRequests = [];
+    const voiceRequests = [];      // 음성 대화가 보낸 요청
     const llm = http.createServer((req, res) => {
         // 업데이트 확인용 버전 정보도 같은 서버가 내준다
         if (req.url === '/version.json') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ version: '99.0.0', installer: 'HyperAgent-Studio-Setup-99.0.0-x64.exe' })); return; }
@@ -396,6 +424,12 @@ async function appTests() {
         req.on('end', () => {
             let parsed = {};
             try { parsed = JSON.parse(body); } catch (e) { /* 무시 */ }
+            if (!Array.isArray(parsed.tools)) {
+                voiceRequests.push({ body: parsed, auth: req.headers.authorization || '' });
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: '네, **들립니다**. `npm test` 로 확인해 보세요.' }, finish_reason: 'stop' }] }));
+                return;
+            }
             llmRequests.push(parsed);
             const toolResults = (parsed.messages || []).filter(m => m.role === 'tool').length;
             const hasToolResult = toolResults >= 2;
@@ -677,6 +711,41 @@ async function appTests() {
         // 업데이트 확인: 시험용 서버의 version.json (99.0.0) 을 읽어 새 버전으로 판정한다 (알림 창은 누르지 않는다)
         await evaluate('workbench.html', "window.desktop.command('app.checkUpdates')");
         check('업데이트 확인: 배포 사이트의 버전 정보를 읽어 새 버전을 알아챈다', await waitFor(() => /update check: newer 99\.0\.0/.test(readLog()), 30000, 500), readLog().split('\n').filter(l => l.includes('update check')));
+        // 음성 대화: 창이 열리고, 글로 건 말에 (가짜) LLM 이 답하고, 받아쓰기는 스튜디오 입력창으로 간다
+        {
+            const micDenied = await evaluate('workbench.html', "navigator.mediaDevices.getUserMedia({ audio: true }).then(s => { s.getTracks().forEach(t => t.stop()); return 'allowed'; }, e => e.name)");
+            check('음성: 마이크는 작업대 화면에 내주지 않는다', micDenied !== 'allowed' && /voice: microphone request from another view denied/.test(readLog()), micDenied);
+            await evaluate('workbench.html', "window.desktop.command('app.voice')");
+            const opened = await waitFor(async () => (await targets()).some(t => /voice\.html/.test(t.url)) && evaluate('voice.html', 'Boolean(window.__voice)').catch(() => false), 60000, 500);
+            check('음성: 메뉴 명령으로 음성 대화 창이 열린다', opened && /voice: window opened/.test(readLog()), readLog().split('\n').filter(l => l.includes('voice')));
+            if (opened) {
+                const first = await evaluate('voice.html', "({ s: window.__voice.settings, state: window.__voice.state })");
+                check('음성: 처음에는 PC 안 인식 · 키 없는 LLM · 읽어 주기 켬', first.s.stt === 'local' && first.s.localModel === 'base' && first.s.llm === 'zero-key' && first.s.speak === true && first.s.target === 'chat' && first.state === 'idle', first);
+                // 설정 화면에서 가짜 LLM(직접 입력 + 키)으로 바꾸고 읽어 주기는 끈다 (점검 중에 소리가 나지 않게)
+                const saved = await evaluate('voice.html', `(async () => { const w = window.__voice, $ = (id) => document.getElementById(id); w.showSettings(); $('sLlm').value = 'custom'; $('sLlm').oninput(); $('sLlmUrl').value = ${JSON.stringify(llmUrl)}; $('sLlmModel').value = 'voice-test'; $('sLlmKey').value = 'voice-key'; $('sSpeak').checked = false; await w.save(); $('btnSettingsClose').click(); return { s: w.settings, keyBox: $('sLlmKey').value, hint: $('sLlmKey').placeholder }; })()`);
+                const stored = (() => { try { return JSON.parse(fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8')); } catch (e) { return {}; } })();
+                await waitFor(() => { try { return 'secret:voice.llm' in JSON.parse(fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8')); } catch (e) { return false; } }, 10000, 500);
+                const storedText = (() => { try { return fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8'); } catch (e) { return ''; } })();
+                check('음성 설정: 저장되고, 키는 설정 파일에 그대로 남지 않는다', saved.s.llm === 'custom' && saved.s.llmModel === 'voice-test' && saved.s.speak === false && saved.keyBox === '' && /저장돼 있음/.test(saved.hint) && storedText.includes('"voice"') && !storedText.includes('voice-key'), { saved, hasSecret: storedText.includes('secret:voice.llm'), stored: Object.keys(stored) });
+                const talk = await evaluate('voice.html', "(async () => { const w = window.__voice; await w.handleText('내 말 들려?'); return { msgs: [...document.querySelectorAll('#log .msg')].map(m => m.className.replace('msg ', '') + ':' + m.firstChild.textContent), history: w.history.map(h => h.role), state: w.state }; })()");
+                const vr = voiceRequests[voiceRequests.length - 1];
+                check('음성 대화: 건 말에 LLM 이 답하고, 요청에 대화 지침과 키가 실린다', talk && talk.msgs[0] === 'user:내 말 들려?' && /^assistant:네, \*\*들립니다/.test(talk.msgs[1] || '') && talk.history.join() === 'user,assistant' && talk.state === 'idle' && vr && vr.auth === 'Bearer voice-key' && vr.body.model === 'voice-test' && /음성 대화 어시스턴트/.test(vr.body.messages[0].content) && vr.body.messages[1].content === '내 말 들려?', { talk, vr });
+                // 받아쓰기 → 스튜디오 입력창
+                await evaluate('voice.html', "(async () => { const r = document.querySelector('input[name=target][value=studio]'); r.checked = true; await r.onchange(); await window.__voice.handleText('음성으로 넣은 요청입니다'); return true; })()");
+                const studioValue = await waitFor(async () => (await evaluate('studio.html', "document.getElementById('promptInput').value")) === '음성으로 넣은 요청입니다', 15000, 500);
+                check('음성 받아쓰기: 말한 내용이 스튜디오 입력창에 들어간다 (실행은 하지 않는다)', studioValue && voiceRequests.length === 1, { studioValue, requests: voiceRequests.length });
+                await evaluate('studio.html', "(() => { const el = document.getElementById('promptInput'); el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+                // PC 안 음성 인식: 모델을 받아 둔 곳이 있을 때만 (약 80MB 를 점검 때마다 받지 않으려고)
+                const fixture = path.join(__dirname, 'test-fixtures', 'voice-en.wav');
+                if (process.env.HYPERAGENT_VOICE_MODELS && fs.existsSync(fixture)) {
+                    const pcm = fs.readFileSync(fixture).subarray(44).toString('base64');
+                    const heardText = await evaluate('voice.html', `(async () => { const w = window.__voice; const r = document.querySelector('input[name=target][value=chat]'); r.checked = true; await r.onchange(); const $ = (id) => document.getElementById(id); w.showSettings(); $('sLanguage').value = 'en'; await w.save(); $('btnSettingsClose').click(); const raw = atob(${JSON.stringify(pcm)}); const n = raw.length >> 1; const f = new Float32Array(n); for (let i = 0; i < n; i++) { let v = raw.charCodeAt(i * 2) | (raw.charCodeAt(i * 2 + 1) << 8); if (v >= 32768) v -= 65536; f[i] = v / 32768; } return await w.handleAudio(f); })()`);
+                    check('음성 인식(PC 안): 녹음된 영어 문장을 받아쓰고, 그 말로 대화가 이어진다', /notice board/i.test(String(heardText)) && voiceRequests.length === 2 && /notice board/i.test(voiceRequests[1].body.messages.slice(-1)[0].content) && /voice: recognized [\d.]+s in \d+ms \(local base\)/.test(readLog()), { heardText, requests: voiceRequests.length });
+                } else console.log('    (PC 안 음성 인식 점검은 건너뜁니다 — HYPERAGENT_VOICE_MODELS 에 모델을 받아 둘 폴더를 주면 돌립니다)');
+                await evaluate('voice.html', 'window.close()').catch(() => {});
+                check('음성: 창을 닫으면 정리된다', await waitFor(() => /voice: window closed/.test(readLog()), 15000, 500));
+            }
+        }
         // Git 쪽만 바뀌는 일: 가지 바꾸기 · 원격보다 앞섬 · HEAD 분리 — 작업 폴더의 파일은 하나도 달라지지 않는다
         if (hasGit) {
             const g = (...args) => cp.spawnSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', ...args], { cwd: workspaceRoot, encoding: 'utf8' });
