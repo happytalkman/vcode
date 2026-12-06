@@ -582,7 +582,13 @@ async function appTests() {
         check('업데이트 확인: 배포 사이트의 버전 정보를 읽어 새 버전을 알아챈다', await waitFor(() => /update check: newer 99\.0\.0/.test(readLog()), 30000, 500), readLog().split('\n').filter(l => l.includes('update check')));
         // 창 크기 · 위치 기억
         const winSize = await evaluate('workbench.html', '({ w: window.outerWidth, h: window.outerHeight, x: window.screenX, y: window.screenY })');
-        check('창: 저장해 둔 크기 · 위치로 뜬다', winSize && Math.abs(winSize.w - 1240) <= 20 && Math.abs(winSize.h - 760) <= 60 && Math.abs(winSize.x - 60) <= 20 && Math.abs(winSize.y - 40) <= 20, winSize);
+        // 점검 도중 창이 최소화돼 있으면(-32000) 지금 값으로는 알 수 없다: 그때는 뜰 때 남긴 로그로 확인한다
+        const minimizedNow = winSize && winSize.x <= -30000;
+        const openedAt = (/window: restored (\d+)x(\d+) at (-?\d+),(-?\d+)/.exec(readLog()) || []).slice(1).map(Number);
+        const liveOk = winSize && Math.abs(winSize.w - 1240) <= 20 && Math.abs(winSize.h - 760) <= 60 && Math.abs(winSize.x - 60) <= 20 && Math.abs(winSize.y - 40) <= 20;
+        const loggedOk = openedAt.length === 4 && Math.abs(openedAt[0] - 1240) <= 20 && Math.abs(openedAt[1] - 760) <= 60 && Math.abs(openedAt[2] - 60) <= 20 && Math.abs(openedAt[3] - 40) <= 20;
+        check('창: 저장해 둔 크기 · 위치로 뜬다', loggedOk && (minimizedNow || liveOk), [winSize, openedAt, readLog().split('\n').filter(l => l.includes('window:'))]);
+        if (minimizedNow) console.log('    (창이 최소화된 상태라 뜰 때의 로그로 확인했습니다: ' + readLog().split('\n').filter(l => l.includes('window: minimized')).length + '번 최소화됨)');
         // 이미 실행 중일 때 또 실행: 같은 폴더면 창만 앞으로, 다른 폴더면 열지 묻는다 (묻는 창은 누르지 않는다)
         {
             const env2 = { ...env }; delete env2.HYPERAGENT_DESKTOP_DEBUG_PORT;
@@ -593,6 +599,8 @@ async function appTests() {
             const code2 = await again(other);
             check('두 번째 실행: 다른 폴더를 넘기면 실행 중인 앱이 그 폴더를 열지 묻는다', code2 !== null && await waitFor(() => readLog().includes(`second instance: open request ${other}`), 15000, 500), [code2, readLog().split('\n').filter(l => l.includes('second instance'))]);
             check('두 번째 실행: 묻기만 하고 앱은 그대로 있다', await evaluate('workbench.html', 'Boolean(window.__workbench.ready)'));
+            // 두 번째 실행이 켜져 있는 앱의 로그를 넘겨 버리면 안 된다: 이번 실행의 첫 줄과 직전 실행의 기록이 그대로 있어야 한다
+            check('두 번째 실행: 켜져 있는 앱의 로그를 건드리지 않는다', /workspace: /.test(readLog()) && readLog().includes('studio view resolved') && (() => { try { return fs.readFileSync(`${logFile}.1`, 'utf8').includes('previous-session-marker'); } catch (e) { return false; } })(), readLog().split('\n').slice(0, 3));
             fs.rmSync(other, { recursive: true, force: true });
         }
         const log = readLog();
