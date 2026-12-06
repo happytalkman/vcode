@@ -109,6 +109,8 @@
     #toasts { position: absolute; left: 13px; bottom: 34px; display: flex; flex-direction: column; gap: 8px; z-index: 50; width: 224px; }   /* 탐색기 위: 패널 뷰에 가리지 않는 자리 */
     .toast { background: #17223c; border: 1px solid var(--line); border-left: 4px solid var(--accent); padding: 8px 12px; border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.4); white-space: pre-wrap; word-break: break-word; }
     .toast.warning { border-left-color: #f0b24a; }
+    .toast.action { cursor: pointer; }
+    .toast.action:hover { background: #1f2d4f; }
     .toast.error { border-left-color: #ef5d6b; }
     #overlay { position: absolute; inset: 0; background: rgba(4,8,18,.55); display: none; justify-content: center; align-items: flex-start; padding-top: 12vh; z-index: 60; }
     #overlay.show { display: flex; }
@@ -180,14 +182,16 @@
     });
 
     // ── 알림 ──
-    function toast(type, message) {
+    // options.duration: 보여 줄 시간(ms), options.command: 누르면 실행할 앱 명령 (예: 새 버전 알림 → 업데이트 확인)
+    function toast(type, message, options) {
         const el = document.createElement('div');
         el.className = 'toast ' + (type || 'info'); el.textContent = message;
+        if (options && options.command) { el.classList.add('action'); el.title = '눌러서 열기'; el.onclick = () => { desktop.command(options.command); el.remove(); }; }
         $('toasts').appendChild(el);
-        setTimeout(() => el.remove(), type === 'error' ? 9000 : 5000);
+        setTimeout(() => el.remove(), Math.min(Number(options && options.duration) || (type === 'error' ? 9000 : 5000), 60000));
         while ($('toasts').children.length > 5) $('toasts').firstChild.remove();
     }
-    desktop.on('toast', (p) => toast(p.type, p.message));
+    desktop.on('toast', (p) => toast(p.type, p.message, p));
 
     // ── 입력창 · 선택창 ──
     const uiQueue = []; let uiCurrent = null;

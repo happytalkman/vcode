@@ -66,4 +66,15 @@ function isAllowedUpdateUrl(value) {
     try { const u = new URL(String(value || '')); return u.protocol === 'https:' || (u.protocol === 'http:' && (u.hostname === '127.0.0.1' || u.hostname === 'localhost')); } catch (e) { return false; }
 }
 
-module.exports = { compareVersions, pickLatest, releasesApiUrl, evaluate, evaluateSite, isAllowedUpdateUrl };
+/**
+ * 켤 때 새 버전을 알아봐도 되는가: 사용자가 끄지 않았고, 마지막으로 알아본 지 하루가 지났을 때만.
+ * (시계가 뒤로 돌아가 마지막 시각이 미래로 남아 있으면 다시 알아본다.)
+ */
+function shouldAutoCheck(now, last, enabled, intervalMs = 24 * 60 * 60 * 1000) {
+    if (enabled === false) return false;
+    const at = Number(last);
+    if (!(at > 0)) return true;
+    return at > now || now - at >= intervalMs;
+}
+
+module.exports = { compareVersions, pickLatest, releasesApiUrl, evaluate, evaluateSite, isAllowedUpdateUrl, shouldAutoCheck };

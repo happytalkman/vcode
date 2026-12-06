@@ -118,4 +118,31 @@ function buildWelcome({ product, version, env, firstRun }) {
     return lines.join('\n');
 }
 
-module.exports = { parseJavaVersion, parseMavenVersion, parseGitVersion, inspect, buildWelcome, EXAMPLES };
+/**
+ * 진단 정보(Markdown): 문제를 알릴 때 함께 보낼 버전 · 환경 요약.
+ * 폴더 경로, 사용자 이름, 파일 내용, 키는 넣지 않는다.
+ */
+function buildDiagnostics({ product, version, extension, versions, system, locale, packaged, env }) {
+    const v = versions || {};
+    const info = [
+        `${product} ${version} (${packaged ? '설치판' : '개발 실행'})`,
+        `hyperagent-core ${extension || '?'}`,
+        `Electron ${v.electron || '?'} · Chromium ${v.chrome || '?'} · Node ${v.node || '?'}`,
+        `${system || '?'} · ${locale || '?'}`,
+        `JDK ${env.java.raw || '없음'} · Maven ${env.mavenSource === 'mvnw' ? '프로젝트의 mvnw' : env.maven ? `${env.maven} (${env.mavenSource})` : '없음'} · Git ${env.git || '없음'}`
+    ];
+    return [
+        '# 진단 정보',
+        '',
+        '문제를 알릴 때 아래 내용을 **복사**해서 함께 보내 주세요. 폴더 경로, 파일 내용, 설정한 키는 들어 있지 않습니다.',
+        '',
+        '```',
+        ...info,
+        '```',
+        '',
+        '더 자세한 기록은 도움말 → 로그 파일 열기 에 있습니다. 로그에는 작업 폴더 경로가 들어 있으니 보내기 전에 확인하세요.',
+        ''
+    ].join('\n');
+}
+
+module.exports = { parseJavaVersion, parseMavenVersion, parseGitVersion, inspect, buildWelcome, buildDiagnostics, EXAMPLES };

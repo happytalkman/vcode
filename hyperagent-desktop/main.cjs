@@ -298,11 +298,19 @@ async function showWelcome(firstRun) {
         toShell('workbench:help', { title: '시작하기', prompts: true, text: envCheck.buildWelcome({ product: APP_META.name, version: APP_META.version, env, firstRun: Boolean(firstRun) }) });
     } catch (err) { log(`welcome failed: ${err && err.message}`); } finally { welcomeBusy = false; }
 }
-/** 작업대가 준비됐을 때: 이 컴퓨터에서 처음 켠 것이면 시작하기 화면을 한 번 보여준다. */
+/** 진단 정보: 문제를 알릴 때 함께 보낼 버전 · 환경 요약을 탭으로 연다 (복사 단추가 달린다). */
+async function showDiagnostics() {
+    try {
+        const envCheck = require('./env-check.cjs');
+        const os = require('os');
+        const env = await envCheck.inspect(workspaceRoot);
+        toShell('workbench:help', { title: '진단 정보', text: envCheck.buildDiagnostics({ product: APP_META.name, version: APP_META.version, extension: extensionVersion(), versions: process.versions, system: `${os.type()} ${os.release()} ${os.arch()}`, locale: app.getLocale(), packaged: app.isPackaged, env }) });
+    } catch (err) { log(`diagnostics failed: ${err && err.message}`); }
+}
+/** 작업대가 준비됐을 때: 이 컴퓨터에서 처음 켠 것이면 시작하기 화면을 한 번 보여주고, 하루에 한 번 새 버전이 있는지 알아본다. */
 function onWorkbenchReady() {
-    if (state.get('welcomed', false)) return;
-    state.set('welcomed', true);
-    showWelcome(true);
+    if (!state.get('welcomed', false)) { state.set('welcomed', true); showWelcome(true); }
+    autoCheckUpdates().catch(err => log(`update check (auto) failed: ${err && err.message}`));
 }
 
 /** 사용권 전문과 포함된 오픈 소스 고지를 읽기 전용 문서로 연다. */
@@ -422,8 +430,10 @@ function buildMenu(pkg) {
                 { label: '오픈 소스 라이선스', click: showLicenses },
                 { type: 'separator' },
                 { label: '업데이트 확인', enabled: Boolean(APP_META.updateUrl || APP_META.releases), click: () => { checkForUpdates().catch(err => log(`update check failed: ${err && err.message}`)); } },
+                { label: '시작할 때 새 버전 확인', type: 'checkbox', checked: state.get('autoUpdateCheck', true) !== false, enabled: Boolean(APP_META.updateUrl || APP_META.releases), click: (item) => { state.set('autoUpdateCheck', Boolean(item.checked)); log(`auto update check: ${item.checked ? 'on' : 'off'}`); } },
                 { label: '홈페이지 · 내려받기', enabled: Boolean(APP_META.homepage), click: () => shell.openExternal(APP_META.homepage) },
                 { label: '문제 신고', enabled: Boolean(APP_META.issues), click: () => shell.openExternal(APP_META.issues) },
+                { label: '진단 정보 (문제 신고용)', click: () => { showDiagnostics(); } },
                 { type: 'separator' },
                 { label: '로그 파일 열기', click: () => shell.openPath(logFile) },
                 { label: '앱 데이터 폴더 열기', click: () => shell.openPath(DATA_DIR) },
@@ -503,9 +513,8 @@ function trackWindowBounds(w) {
 
 // ── 업데이트 확인 (사용자가 메뉴에서 고를 때만 네트워크에 접속한다) ──
 let updateCheckBusy = false;
-async function checkForUpdates() {
-    if (updateCheckBusy) return;
-    updateCheckBusy = true;
+/** 버전 정보를 읽어 판정한다 (창은 띄우지 않는다). label 은 로그에 남길 이름. */
+async function fetchUpdateStatus(label, timeoutMs = 15000) {
     const updates = require('./update-check.cjs');
     const api = updates.releasesApiUrl(APP_META.releases);
     const headersOf = (accept) => ({ Accept: accept, 'User-Agent': 'HyperAgent-Studio' });
@@ -513,18 +522,42 @@ async function checkForUpdates() {
     // 1) 배포 사이트의 version.json
     try {
         if (updates.isAllowedUpdateUrl(APP_META.updateUrl)) {
-            const res = await net.fetch(APP_META.updateUrl, { headers: headersOf('application/json'), cache: 'no-store', signal: AbortSignal.timeout(15000) });
+            const res = await net.fetch(APP_META.updateUrl, { headers: headersOf('application/json'), cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
             result = updates.evaluateSite(APP_META.version, res.status, res.status === 200 ? await res.json() : null, APP_META.updateUrl);
         }
     } catch (err) { result = { status: 'unknown', reason: String(err && err.message) }; }
     // 2) 거기서 알 수 없으면 GitHub 릴리스 목록
     if (result.status === 'unknown') try {
         if (api) {
-            const res = await net.fetch(api, { headers: headersOf('application/vnd.github+json'), signal: AbortSignal.timeout(15000) });
+            const res = await net.fetch(api, { headers: headersOf('application/vnd.github+json'), signal: AbortSignal.timeout(timeoutMs) });
             result = updates.evaluate(APP_META.version, res.status, res.status === 200 ? await res.json() : null);
         }
     } catch (err) { if (result.status === 'unknown') result = { status: 'unknown', reason: String(err && err.message) }; }
-    log(`update check: ${result.status}${result.latest ? ' ' + result.latest.version : ''}${result.reason ? ' (' + result.reason + ')' : ''}`);
+    log(`${label}: ${result.status}${result.latest ? ' ' + result.latest.version : ''}${result.reason ? ' (' + result.reason + ')' : ''}`);
+    return result;
+}
+
+/**
+ * 켤 때 하는 확인: 하루에 한 번, 새 버전이 있을 때만 조용히 알린다 (창을 띄우지 않는다).
+ * 도움말 → "시작할 때 새 버전 확인" 으로 끌 수 있다. 확인하지 못했으면 다음에 켤 때 다시 해 본다.
+ */
+async function autoCheckUpdates() {
+    if (!(APP_META.updateUrl || APP_META.releases) || updateCheckBusy) return;
+    if (!require('./update-check.cjs').shouldAutoCheck(Date.now(), state.get('lastUpdateCheck', 0), state.get('autoUpdateCheck', true))) return;
+    // 켠 직후에는 첫 네트워크 요청이 느릴 수 있다 (프록시 자동 찾기 등): 잠깐 기다렸다가, 넉넉한 제한 시간으로 읽는다
+    await new Promise(r => setTimeout(r, 4000));
+    if (updateCheckBusy) return;
+    const result = await fetchUpdateStatus('update check (auto)', 45000);
+    if (result.status === 'unknown') return;
+    state.set('lastUpdateCheck', Date.now());
+    if (result.status === 'newer') toShell('workbench:toast', { type: 'info', message: `새 버전 ${result.latest.version} 이 있습니다 (지금 ${APP_META.version}). 여기를 누르면 내려받기 안내를 엽니다.`, duration: 60000, command: 'app.checkUpdates' });
+}
+
+async function checkForUpdates() {
+    if (updateCheckBusy) return;
+    updateCheckBusy = true;
+    let result;
+    try { result = await fetchUpdateStatus('update check'); } catch (err) { updateCheckBusy = false; throw err; }
     try {
         const parent = win && !win.isDestroyed() ? win : undefined;
         if (result.status === 'newer') {
@@ -624,7 +657,7 @@ function registerIpc() {
         if ((editorState && editorState.fsPath) !== prevPath) hostEvents.emit('activeEditor'); else hostEvents.emit('selection');
     });
     ipcMain.on('workbench:ui-response', (e, { id, value }) => { const resolve = uiRequests.get(id); if (resolve) { uiRequests.delete(id); resolve(value === null ? undefined : value); } });
-    const APP_COMMANDS = { 'app.workbenchReady': onWorkbenchReady, 'app.welcome': () => { showWelcome(false); }, 'app.manual': showManual, 'app.licenses': showLicenses, 'app.about': showAbout, 'app.checkUpdates': () => { checkForUpdates().catch(err => log(`update check failed: ${err && err.message}`)); } };
+    const APP_COMMANDS = { 'app.workbenchReady': onWorkbenchReady, 'app.welcome': () => { showWelcome(false); }, 'app.manual': showManual, 'app.licenses': showLicenses, 'app.about': showAbout, 'app.diagnostics': () => { showDiagnostics(); }, 'app.checkUpdates': () => { checkForUpdates().catch(err => log(`update check failed: ${err && err.message}`)); } };
     ipcMain.on('workbench:command', (e, id) => { if (APP_COMMANDS[id]) { APP_COMMANDS[id](); return; } if (shim && id) shim.api.commands.executeCommand(id).then(() => {}, err => log(`command ${id} failed: ${err && err.message}`)); });
     ipcMain.on('workbench:resize-studio', (e, width) => { studioWidth = Number(width) || studioWidth; state.set('studioWidth', studioWidth); layout(); });
     ipcMain.on('workbench:open-folder', () => { openFolder(); });
