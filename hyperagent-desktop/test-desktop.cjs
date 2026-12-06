@@ -391,7 +391,15 @@ async function appTests() {
     const readLog = () => { try { return fs.readFileSync(logFile, 'utf8'); } catch (e) { return ''; } };
     try {
         const started = await waitFor(() => /studio view resolved|start failed/.test(readLog()), 240000, 1000);
-        check('앱이 뜨고 확장이 구동된다', started && readLog().includes('studio view resolved'), readLog().slice(-600));
+        check('앱이 뜨고 확장이 구동된다', started && readLog().includes('studio view resolved'), readLog().slice(-900));
+        {
+            const ready = readLog().split('\n').find(l => l.includes('startup: ready in ')) || '', launch = readLog().split('\n').find(l => l.includes('startup: main process ready ')) || '';
+            check('로그: 시작 단계별로 걸린 시간이 남는다', /startup: ready in \d+ms \(icon \d+ms, window \d+ms, studio view, menu \d+ms, workbench page \d+ms, extension load \d+ms, extension activate \d+ms, studio view resolve \d+ms\)/.test(ready) && /main process ready \d+ms after launch/.test(launch), [launch, ready]);
+            console.log(`    (시작: ${launch.replace(/^.*startup: /, '')}; ${ready.replace(/^.*startup: /, '')})`);
+            const inside = await waitFor(() => readLog().split('\n').find(l => l.includes('startup: workbench page inside ')) || '', 120000, 500) || '';
+            check('로그: 작업대 화면이 스스로 잰 시작 시간이 남는다', /inside \(script \d+ms, info \d+ms, loader \d+ms, monaco \d+ms, ready \d+ms/.test(inside), inside);
+            console.log(`    (${inside.replace(/^.*startup: /, '')})`);
+        }
         if (!readLog().includes('studio view resolved')) return;
         check('로그: 이전 실행의 기록이 desktop.log.1 로 남는다', (() => { try { return fs.readFileSync(`${logFile}.1`, 'utf8').includes('previous-session-marker') && !readLog().includes('previous-session-marker'); } catch (e) { return false; } })());
         // (창이 뜬 뒤) 처음 켠 것이므로 시작하기 화면이 한 번 열려야 한다 — 아래 작업대 점검에서 확인한다
