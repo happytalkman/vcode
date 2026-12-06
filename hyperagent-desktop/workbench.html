@@ -32,6 +32,8 @@
     #searchBox { display: flex; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
     #searchBox input, #cmdInput { flex: 1; min-width: 0; background: #0a1122; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 7px; font: inherit; outline: none; }
     #searchBox input:focus, #cmdInput:focus { border-color: var(--accent); }
+    #searchBox button.tog { font-size: 11px; padding: 2px 4px; font-family: Consolas, monospace; border: 1px solid transparent; }
+    #searchBox button.tog.on { color: #fff; border-color: var(--accent); background: #1c2945; }
     #searchResults { flex: 1; overflow: auto; display: none; padding: 4px 0; }
     #searchResults .sfile { padding: 4px 8px 2px; color: #b9c8e2; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #searchResults .shit { padding: 1px 8px 1px 18px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 12px/1.5 Consolas, "D2Coding", monospace; color: var(--dim); }
@@ -134,7 +136,7 @@
                 <button class="icon" id="btnRefresh" title="새로 고침">⟳</button>
                 <button class="icon" id="btnFolder" title="다른 폴더 열기">📂</button>
             </div>
-            <div id="searchBox"><input id="searchInput" placeholder="파일에서 찾기 (Enter)" spellcheck="false"><button class="icon" id="btnSearchClear" title="검색 지우기">✕</button></div>
+            <div id="searchBox"><input id="searchInput" placeholder="파일에서 찾기 (Enter)" spellcheck="false"><button class="icon tog" id="btnSearchCase" title="대소문자 구분">Aa</button><button class="icon tog" id="btnSearchWord" title="단어 단위로 찾기">ab</button><button class="icon tog" id="btnSearchRegex" title="정규식으로 찾기">.*</button><button class="icon" id="btnSearchClear" title="검색 지우기">✕</button></div>
             <div id="tree"></div>
             <div id="searchResults"></div>
             <div id="changes"><div id="changesHead"><span>변경된 파일 <b id="changesCount"></b></span><button class="icon" id="btnChangesRefresh" title="새로 고침">⟳</button></div><div id="changesList"></div></div>
@@ -473,14 +475,21 @@
         ctx.style.left = Math.min(e.clientX, window.innerWidth - ctx.offsetWidth - 6) + 'px';
         ctx.style.top = Math.min(e.clientY, window.innerHeight - ctx.offsetHeight - 6) + 'px';
     }
-    // 파일에서 찾기
+    // 파일에서 찾기. 선택(대소문자 구분 · 단어 단위 · 정규식)은 다음에 켜도 유지된다.
+    let searchOptions = { caseSensitive: false, wholeWord: false, regex: false };
+    try { const saved = JSON.parse(localStorage.getItem('hyperagent.searchOptions') || '{}'); for (const k of Object.keys(searchOptions)) searchOptions[k] = saved[k] === true; } catch (e) { /* 기본값 */ }
+    const SEARCH_TOGGLES = [['btnSearchCase', 'caseSensitive'], ['btnSearchWord', 'wholeWord'], ['btnSearchRegex', 'regex']];
+    function renderSearchOptions() { for (const [id, key] of SEARCH_TOGGLES) $(id).classList.toggle('on', searchOptions[key]); }
+    for (const [id, key] of SEARCH_TOGGLES) $(id).onclick = () => { searchOptions[key] = !searchOptions[key]; localStorage.setItem('hyperagent.searchOptions', JSON.stringify(searchOptions)); renderSearchOptions(); if ($('searchInput').value.trim()) runSearch(); };
+    renderSearchOptions();
     async function runSearch() {
         const q = $('searchInput').value;
         const box = $('searchResults');
         if (!q.trim()) { box.style.display = 'none'; $('tree').style.display = ''; return; }
         $('tree').style.display = 'none'; box.style.display = 'block'; box.innerHTML = '<div class="snote">찾는 중…</div>';
-        const res = await desktop.search(q, {});
-        if ($('searchInput').value !== q) return;
+        const options = { ...searchOptions };
+        const res = await desktop.search(q, options);
+        if ($('searchInput').value !== q || JSON.stringify(options) !== JSON.stringify(searchOptions)) return;
         box.innerHTML = '';
         const note = document.createElement('div'); note.className = 'snote';
         note.textContent = res.error ? '검색 실패: ' + res.error : res.matches.length ? `${res.files}개 파일, ${res.matches.length}곳${res.truncated ? ' (일부만 표시)' : ''}` : '결과가 없습니다.';
@@ -491,8 +500,9 @@
             const hit = document.createElement('div'); hit.className = 'shit'; hit.title = `${m.rel}:${m.line + 1}`;
             const lead = m.text.slice(0, m.character).trimStart().slice(-40);
             hit.append(document.createTextNode(`${m.line + 1}: ${lead}`));
-            const b = document.createElement('b'); b.textContent = m.text.slice(m.character, m.character + q.length); hit.appendChild(b);
-            hit.append(document.createTextNode(m.text.slice(m.character + q.length)));
+            const len = Number.isInteger(m.length) ? m.length : q.length;
+            const b = document.createElement('b'); b.textContent = m.text.slice(m.character, m.character + len); hit.appendChild(b);
+            hit.append(document.createTextNode(m.text.slice(m.character + len)));
             hit.onclick = () => openFile(m.file, { line: m.line, character: m.character });
             box.appendChild(hit);
         }
