@@ -109,4 +109,25 @@ async function searchFiles(root, query, options = {}) {
     return { matches, files: filesWithMatch, truncated };
 }
 
-module.exports = { listFiles, globToRegExp, findFiles, searchFiles, IGNORE_DIRS };
+/**
+ * `git status --porcelain=v1 -b` 의 첫 줄("## main...origin/main [ahead 1, behind 2]")을 읽는다.
+ * @returns {{ branch: string, upstream: string, ahead: number, behind: number, detached: boolean } | null}
+ */
+function parseBranchLine(line) {
+    const text = String(line || '');
+    if (!text.startsWith('## ')) return null;
+    let rest = text.slice(3).trim();
+    if (/^HEAD \(no branch\)/.test(rest)) return { branch: '', upstream: '', ahead: 0, behind: 0, detached: true };
+    rest = rest.replace(/^No commits yet on /, '').replace(/^Initial commit on /, '');
+    let ahead = 0, behind = 0;
+    const track = /\s\[([^\]]*)\]$/.exec(rest);
+    if (track) {
+        rest = rest.slice(0, track.index);
+        const a = /ahead (\d+)/.exec(track[1]), b = /behind (\d+)/.exec(track[1]);
+        ahead = a ? Number(a[1]) : 0; behind = b ? Number(b[1]) : 0;
+    }
+    const dots = rest.indexOf('...');
+    return { branch: dots >= 0 ? rest.slice(0, dots) : rest, upstream: dots >= 0 ? rest.slice(dots + 3) : '', ahead, behind, detached: false };
+}
+
+module.exports = { listFiles, globToRegExp, findFiles, searchFiles, parseBranchLine, IGNORE_DIRS };

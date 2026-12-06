@@ -18,7 +18,7 @@ const os = require('os');
 const cp = require('child_process');
 const NodeEvents = require('events');
 const { createVscodeShim, installVscodeModule } = require('./vscode-shim.cjs');
-const { listFiles, searchFiles, IGNORE_DIRS } = require('./workspace-files.cjs');
+const { listFiles, searchFiles, parseBranchLine, IGNORE_DIRS } = require('./workspace-files.cjs');
 const { runBase, runChanges, runRevert } = require('./run-checkpoint.cjs');
 const { makeIconPng } = require('./app-icon.cjs');
 
@@ -777,10 +777,11 @@ function registerIpc() {
     const gitChanges = async () => {
         const top = await git(['rev-parse', '--show-toplevel'], workspaceRoot);
         if (!top.ok) return { git: false, changes: [] };
-        const status = await git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', '.'], workspaceRoot);
+        const status = await git(['status', '--porcelain=v1', '-b', '-z', '--untracked-files=all', '--', '.'], workspaceRoot);
         if (!status.ok) return { git: true, changes: [], error: status.err.slice(0, 200) };
         const root = top.out.trim();
         const parts = status.out.split('\0');
+        const branch = parts.length && parts[0].startsWith('## ') ? parseBranchLine(parts.shift()) : null;      // 첫 칸은 가지 정보
         const changes = [];
         for (let i = 0; i < parts.length; i++) {
             const entry = parts[i];
@@ -791,9 +792,9 @@ function registerIpc() {
             if (!abs) continue;
             const kind = code === '??' ? 'U' : code.includes('D') ? 'D' : code.includes('A') ? 'A' : 'M';
             changes.push({ path: abs, rel: path.relative(workspaceRoot, abs).replace(/\\/g, '/'), status: kind });
-            if (changes.length >= 300) return { git: true, changes, truncated: true };
+            if (changes.length >= 300) return { git: true, branch, changes, truncated: true };
         }
-        return { git: true, changes };
+        return { git: true, branch, changes };
     };
     // 변경된 파일 = Git 상태 + 가장 최근 에이전트 실행이 바꾼 파일(체크포인트 기준, Git 이 없어도 나온다)
     ipcMain.handle('workbench:changes', async () => {

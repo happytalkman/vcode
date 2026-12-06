@@ -150,7 +150,7 @@
             <div id="output"><div id="outputHead"><span id="outputName" style="flex:none">출력</span><input id="cmdInput" placeholder="셸 명령 (Enter) — cd 와 환경 변수가 유지됩니다. 예: cd src" spellcheck="false"><button class="icon" id="btnOutStop" title="실행 중인 명령과 셸을 끝냅니다" style="display:none">■ 중지</button><button class="icon" id="btnOutClear" title="지우기">🗑</button><button class="icon" id="btnOutClose" title="닫기">✕</button></div><pre id="outputBody"></pre></div>
         </div>
     </div>
-    <div id="status"><span class="item" id="stFile"></span><span class="item" id="stPos"></span><span class="item cmd" id="stProblems" title="열린 파일의 문제 — 누르면 다음 문제로 이동"></span><span class="grow"></span><span class="item" id="stAgent" style="color:#6fd08c"></span><span class="item cmd" id="stFollow" title="에이전트 실행 중에 바뀐 파일을 편집기에서 자동으로 엽니다"></span><span class="item cmd" id="stWrap" title="긴 줄을 편집기 너비에 맞춰 접어 보여 줍니다 (Alt+Z)"></span><span class="item cmd" id="stInline" title="입력 중 AI 인라인 완성 (Tab 으로 수락)"></span><span id="stItems" style="display:flex;gap:12px"></span></div>
+    <div id="status"><span class="item" id="stFile"></span><span class="item" id="stPos"></span><span class="item" id="stBranch"></span><span class="item cmd" id="stProblems" title="열린 파일의 문제 — 누르면 다음 문제로 이동"></span><span class="grow"></span><span class="item" id="stAgent" style="color:#6fd08c"></span><span class="item cmd" id="stFollow" title="에이전트 실행 중에 바뀐 파일을 편집기에서 자동으로 엽니다"></span><span class="item cmd" id="stWrap" title="긴 줄을 편집기 너비에 맞춰 접어 보여 줍니다 (Alt+Z)"></span><span class="item cmd" id="stInline" title="입력 중 AI 인라인 완성 (Tab 으로 수락)"></span><span id="stItems" style="display:flex;gap:12px"></span></div>
     <div id="toasts"></div>
     <div id="ctx"></div>
     <div id="overlay"><div id="dialog"><div class="prompt" id="dlgPrompt"></div><input id="dlgInput"><div id="pickList"></div></div></div>
@@ -358,6 +358,11 @@
         changeMap = map;
         const list = $('changesList'); list.innerHTML = '';
         $('changesCount').textContent = map.size ? `(${map.size}${res.truncated ? '+' : ''})` : '';
+        {   // 상태 줄: Git 가지와 원격보다 앞선 · 뒤처진 커밋 수
+            const b = res.branch, el = $('stBranch');
+            el.textContent = !b ? '' : b.detached ? 'Git: HEAD 분리됨' : `Git: ${b.branch}${b.ahead ? ' ↑' + b.ahead : ''}${b.behind ? ' ↓' + b.behind : ''}`;
+            el.title = !b ? '' : b.detached ? '가지가 아닌 특정 커밋을 보고 있습니다' : `Git 가지: ${b.branch}` + (b.upstream ? ` · 원격 ${b.upstream}` + (b.ahead || b.behind ? ` 보다 ${[b.ahead ? b.ahead + '개 앞' : '', b.behind ? b.behind + '개 뒤' : ''].filter(Boolean).join(', ')}` : ' 와 같음') : ' · 원격 가지 없음');
+        }
         if (!map.size) { const em = document.createElement('div'); em.id = 'changesEmpty'; em.textContent = res.git === false ? 'Git 저장소가 아닙니다. 열어 둔 파일이 바깥에서 바뀌면 여기에 나옵니다.' : '변경이 없습니다.'; list.appendChild(em); }
         for (const c of map.values()) {
             const row = document.createElement('div'); row.className = 'chg'; row.dataset.path = c.path; row.title = `${c.rel} — ${STATUS_TITLE[c.status] || ''}${c.session ? ' · 이번 세션에서 바뀜' : ''}${c.run ? ' · 가장 최근 에이전트 실행에서 바뀜' : ''}`;

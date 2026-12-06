@@ -1,7 +1,7 @@
 {
   "name": "hyperagent-desktop",
   "productName": "HyperAgent Studio",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "description": "HyperAgent coding engine as a standalone Electron app (studio UI + built-in editor)",
   "private": true,
   "main": "main.cjs",
