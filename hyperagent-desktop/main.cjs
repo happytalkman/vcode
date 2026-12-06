@@ -900,6 +900,14 @@ async function start() {
     trackWindowBounds(win);
     // 창이 어디에 어떤 크기로 떴는지, 언제 최소화 · 복원됐는지 남긴다 (창 상태 문제를 볼 때 쓴다)
     { const at = win.getBounds(); log(`window: ${bounds ? 'restored' : 'default'} ${at.width}x${at.height} at ${at.x},${at.y}${bounds && bounds.maximized ? ' (maximized)' : ''}`); }
+    // 화면이나 보조 프로세스가 죽거나 멈추면 남긴다 (원인을 알 수 없는 "갑자기 꺼짐" · "빈 화면"을 볼 때 쓴다)
+    win.webContents.on('render-process-gone', (e, details) => log(`workbench render process gone: ${details && details.reason} (exit ${details && details.exitCode})`));
+    win.webContents.on('did-start-navigation', (e, url, isInPlace, isMainFrame) => { if (isMainFrame && !isInPlace) log(`workbench navigation: ${String(url).slice(0, 120)}`); });
+    win.on('unresponsive', () => log('window: unresponsive'));
+    win.on('responsive', () => log('window: responsive again'));
+    win.on('closed', () => log('window: closed'));
+    app.on('child-process-gone', (e, details) => log(`child process gone: ${details && details.type} ${details && details.reason} (exit ${details && details.exitCode})`));
+    app.on('will-quit', () => log('app: quitting'));
     win.on('minimize', () => log('window: minimized'));
     win.on('restore', () => log('window: restored from minimize'));
     win.on('page-title-updated', (e) => e.preventDefault());
