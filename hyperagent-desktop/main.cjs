@@ -11,7 +11,7 @@
  *   HYPERAGENT_DESKTOP_DEBUG_PORT   Chromium 원격 디버깅 포트 (자동 점검용)
  */
 
-const { app, BrowserWindow, WebContentsView, ipcMain, dialog, shell, Menu, clipboard, safeStorage, nativeImage, screen, net } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, dialog, shell, Menu, clipboard, safeStorage, nativeImage, screen, net, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -456,7 +456,7 @@ function buildMenu(pkg) {
             ]
         },
         { label: '편집', submenu: [{ role: 'undo', label: '실행 취소' }, { role: 'redo', label: '다시 실행' }, { type: 'separator' }, { role: 'cut', label: '잘라내기' }, { role: 'copy', label: '복사' }, { role: 'paste', label: '붙여넣기' }, { role: 'selectAll', label: '모두 선택' }] },
-        { label: 'HyperAgent', submenu: commandItems },
+        { label: 'HyperAgent', submenu: [{ label: '음성 대화 (어시스턴트)', accelerator: 'Ctrl+Alt+V', click: showVoice }, { type: 'separator' }, ...commandItems] },
         {
             label: '보기', submenu: [
                 { label: '스튜디오 넓히기', accelerator: 'Ctrl+Alt+Right', click: () => { studioWidth += 60; state.set('studioWidth', studioWidth); layout(); } },
@@ -731,7 +731,7 @@ function registerIpc() {
         if ((editorState && editorState.fsPath) !== prevPath) hostEvents.emit('activeEditor'); else hostEvents.emit('selection');
     });
     ipcMain.on('workbench:ui-response', (e, { id, value }) => { const resolve = uiRequests.get(id); if (resolve) { uiRequests.delete(id); resolve(value === null ? undefined : value); } });
-    const APP_COMMANDS = { 'app.workbenchReady': onWorkbenchReady, 'app.welcome': () => { showWelcome(false); }, 'app.manual': showManual, 'app.licenses': showLicenses, 'app.about': showAbout, 'app.diagnostics': () => { showDiagnostics(); }, 'app.whatsNew': () => showWhatsNew(''), 'app.zoomIn': () => setZoom(zoomLevel + 1), 'app.zoomOut': () => setZoom(zoomLevel - 1), 'app.zoomReset': () => setZoom(0), 'app.checkUpdates': () => { checkForUpdates().catch(err => log(`update check failed: ${err && err.message}`)); } };
+    const APP_COMMANDS = { 'app.workbenchReady': onWorkbenchReady, 'app.welcome': () => { showWelcome(false); }, 'app.manual': showManual, 'app.licenses': showLicenses, 'app.about': showAbout, 'app.diagnostics': () => { showDiagnostics(); }, 'app.whatsNew': () => showWhatsNew(''), 'app.zoomIn': () => setZoom(zoomLevel + 1), 'app.zoomOut': () => setZoom(zoomLevel - 1), 'app.zoomReset': () => setZoom(0), 'app.voice': showVoice, 'app.checkUpdates': () => { checkForUpdates().catch(err => log(`update check failed: ${err && err.message}`)); } };
     ipcMain.on('workbench:command', (e, id) => { if (APP_COMMANDS[id]) { APP_COMMANDS[id](); return; } if (shim && id) shim.api.commands.executeCommand(id).then(() => {}, err => log(`command ${id} failed: ${err && err.message}`)); });
     ipcMain.on('workbench:resize-studio', (e, width) => { studioWidth = Math.round(Number(width) * zoomFactor()) || studioWidth; state.set('studioWidth', studioWidth); layout(); });
     ipcMain.on('workbench:open-folder', () => { openFolder(); });
@@ -896,16 +896,35 @@ function registerIpc() {
         if (switchAfterSave && dirtyCount === 0) { const folder = switchAfterSave; switchAfterSave = ''; relaunchInto(folder); }
     });
     // 시작하기 화면의 요청 예시를 스튜디오(왼쪽)의 입력창에 넣는다. 실행은 사용자가 Enter 로 한다.
-    ipcMain.handle('workbench:studio-prompt', async (e, text) => {
+    ipcMain.handle('workbench:studio-prompt', (e, text) => putStudioPrompt(text));
+    ipcMain.on('workbench:reveal', (e, file) => { const abs = insideWorkspace(file); if (abs) shell.showItemInFolder(abs); });
+}
+
+/** 스튜디오 입력창에 문장을 넣는다 (실행은 하지 않는다 — Enter 는 사용자가 누른다). 시작하기 화면과 음성 대화가 쓴다. */
+async function putStudioPrompt(text) {
+    {
         if (typeof text !== 'string' || !text.trim() || text.length > 4000 || !studioView || studioView.webContents.isDestroyed()) return false;
         try {
             const ok = await studioView.webContents.executeJavaScript(`(() => { const el = document.getElementById('promptInput'); if (!el) return false; if (typeof switchTab === 'function') switchTab('chat'); el.value = ${JSON.stringify(text)}; el.dispatchEvent(new Event('input', { bubbles: true })); el.focus(); el.setSelectionRange(el.value.length, el.value.length); return true; })()`);
             if (ok) studioView.webContents.focus();
             return Boolean(ok);
         } catch (err) { log(`studio prompt failed: ${err && err.message}`); return false; }
-    });
-    ipcMain.on('workbench:reveal', (e, file) => { const abs = insideWorkspace(file); if (abs) shell.showItemInFolder(abs); });
+    }
 }
+
+/** 음성 대화 어시스턴트 (voice-main.cjs). 처음 열 때 만든다. */
+let voice = null;
+function ensureVoice() {
+    if (!voice) {
+        voice = require('./voice-main.cjs').createVoice({
+            BrowserWindow, ipcMain, session, shell, state, log, appDir: APP_DIR, dataDir: DATA_DIR, version: APP_META.version, zoomFactor,
+            icon: () => { try { return nativeImage.createFromBuffer(makeIconPng(256)); } catch (e) { return undefined; } },
+            parentWindow: () => (win && !win.isDestroyed() ? win : null), putStudioPrompt
+        });
+    }
+    return voice;
+}
+function showVoice() { ensureVoice().show(); }
 
 async function start() {
     workspaceRoot = pickWorkspace();
@@ -926,6 +945,7 @@ async function start() {
     log(`startup: main process ready ${Math.round(process.uptime() * 1000)}ms after launch`);
 
     registerIpc();
+    ensureVoice();      // 창은 열지 않는다: 마이크를 음성 대화 창에만 내주는 규칙을 처음부터 걸어 둔다
     // 저장해 둔 화면 배율: 어느 화면이든 다 불러온 뒤에 건다 (새로 열리는 패널 · 정보 창 포함)
     app.on('web-contents-created', (e, contents) => { contents.on('did-finish-load', () => { try { if (!contents.getURL().startsWith('devtools://')) contents.setZoomLevel(zoomLevel); } catch (err) { /* 닫히는 중 */ } }); });
 

@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>음성 대화 — HyperAgent Studio</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob:">
+<style>
+    :root { --bg: #0f172b; --panel: #151f38; --line: #26355a; --text: #d7e0ee; --dim: #8496b3; --accent: #5b8cff; --ok: #6fd08c; --warn: #f0b24a; --bad: #ff7b7b; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.5 "Segoe UI", "Malgun Gothic", sans-serif; }
+    body { display: flex; flex-direction: column; }
+    header { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+    header h1 { margin: 0; font-size: 15px; font-weight: 600; color: #fff; flex: 1; }
+    button { background: #22335a; color: #fff; border: 1px solid #34487a; border-radius: 5px; padding: 4px 10px; font: inherit; cursor: pointer; }
+    button:hover { background: #2b4070; }
+    button:disabled { opacity: .5; cursor: default; }
+    button.plain { background: none; border-color: transparent; color: var(--dim); }
+    button.plain:hover { color: #fff; background: #1c2945; }
+    #log { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+    .msg { max-width: 88%; padding: 7px 10px; border-radius: 10px; white-space: pre-wrap; word-break: break-word; user-select: text; }
+    .msg.user { align-self: flex-end; background: #24407a; color: #fff; border-bottom-right-radius: 3px; }
+    .msg.assistant { align-self: flex-start; background: var(--panel); border: 1px solid var(--line); border-bottom-left-radius: 3px; }
+    .msg.note { align-self: center; color: var(--dim); font-size: 12px; background: none; text-align: center; max-width: 100%; }
+    .msg.error { align-self: center; color: var(--bad); font-size: 12px; background: none; text-align: center; max-width: 100%; }
+    .msg .act { display: block; margin-top: 4px; }
+    .msg .act button { font-size: 11px; padding: 1px 7px; }
+    #empty { margin: auto; color: var(--dim); text-align: center; padding: 0 20px; }
+    #dock { border-top: 1px solid var(--line); padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 8px; }
+    #status { text-align: center; color: var(--dim); min-height: 20px; font-size: 12px; }
+    #status.busy { color: var(--warn); } #status.live { color: var(--ok); }
+    #micRow { display: flex; align-items: center; justify-content: center; gap: 14px; }
+    #mic { width: 68px; height: 68px; border-radius: 50%; font-size: 26px; padding: 0; background: #22335a; border: 2px solid #34487a; position: relative; }
+    #mic.live { background: #a12a3a; border-color: #ff7b7b; }
+    #mic.busy { background: #5a4a1f; border-color: var(--warn); }
+    #level { width: 110px; height: 6px; background: #0a1122; border-radius: 3px; overflow: hidden; }
+    #level i { display: block; height: 100%; width: 0; background: var(--ok); transition: width .08s linear; }
+    #typeRow { display: flex; gap: 6px; }
+    #typeRow input { flex: 1; min-width: 0; }
+    input, select { background: #0a1122; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 7px; font: inherit; outline: none; }
+    input:focus, select:focus { border-color: var(--accent); }
+    #modeRow { display: flex; gap: 12px; justify-content: center; color: var(--dim); font-size: 12px; flex-wrap: wrap; }
+    label { cursor: pointer; }
+    #settings { display: none; position: absolute; inset: 0; background: var(--bg); overflow-y: auto; padding: 0 16px 16px; z-index: 5; }
+    #settings.show { display: block; }
+    #settings h2 { font-size: 13px; color: #fff; margin: 16px 0 6px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+    #settings .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+    #settings .row > span:first-child { width: 96px; color: var(--dim); flex: none; }
+    #settings .row > select, #settings .row > input[type=text], #settings .row > input[type=password] { flex: 1; min-width: 0; }
+    #settings .hint { color: var(--dim); font-size: 12px; margin: 2px 0 6px 104px; }
+    #settings .top { display: flex; align-items: center; position: sticky; top: 0; background: var(--bg); padding: 10px 0 6px; }
+    #settings .top h1 { flex: 1; margin: 0; font-size: 15px; color: #fff; }
+</style>
+</head>
+<body>
+<header><h1>음성 대화</h1><button class="plain" id="btnClear" title="대화 지우기">지우기</button><button class="plain" id="btnSettings" title="음성 인식 · LLM · 읽어 주기 설정">설정</button></header>
+<div id="log"><div id="empty">마이크 단추를 누르고 말하세요.<br>말을 멈추면 알아서 인식합니다.<br><br><small>글로 적어도 됩니다.</small></div></div>
+<div id="dock">
+    <div id="status"></div>
+    <div id="micRow"><div id="level"><i></i></div><button id="mic" title="누르고 말하기 (Space). 한 번 더 누르면 바로 인식합니다.">🎙</button><button class="plain" id="btnStop" title="읽어 주기 멈춤 (Esc)">■ 멈춤</button></div>
+    <div id="typeRow"><input id="typed" placeholder="글로 적기 (Enter)" spellcheck="false"><button id="btnSend">보내기</button></div>
+    <div id="modeRow">
+        <label title="어시스턴트(무료 LLM)와 말로 대화합니다"><input type="radio" name="target" value="chat"> 어시스턴트와 대화</label>
+        <label title="받아쓴 말을 스튜디오 입력창에 넣습니다. Enter 는 직접 눌러야 실행됩니다."><input type="radio" name="target" value="studio"> 스튜디오에 받아쓰기</label>
+        <label title="답을 다 읽으면 다시 듣기 시작합니다"><input type="checkbox" id="handsFree"> 계속 듣기</label>
+    </div>
+</div>
+<div id="settings">
+    <div class="top"><h1>설정</h1><button id="btnSettingsClose">닫기</button></div>
+    <h2>음성 인식 (말 → 글)</h2>
+    <div class="row"><span>처리하는 곳</span><select id="sStt"><option value="local">PC 안에서 (Whisper, 무료)</option><option value="cloud">클라우드 (본인 키)</option></select></div>
+    <div id="localBox">
+        <div class="row"><span>모델</span><select id="sLocalModel"></select></div>
+        <div class="hint" id="localHint"></div>
+    </div>
+    <div id="cloudBox">
+        <div class="row"><span>서비스</span><select id="sCloudStt"></select></div>
+        <div class="row"><span>주소</span><input type="text" id="sCloudSttUrl" spellcheck="false"></div>
+        <div class="row"><span>모델</span><input type="text" id="sCloudSttModel" spellcheck="false"></div>
+        <div class="row"><span>키</span><input type="password" id="sSttKey" placeholder="" autocomplete="off"></div>
+        <div class="hint">녹음한 소리가 이 서비스로 전송됩니다. 키 없이 되는 무료 음성 인식 서비스는 확인하지 못했습니다.</div>
+    </div>
+    <div class="row"><span>언어</span><select id="sLanguage"><option value="ko">한국어</option><option value="en">English</option><option value="ja">日本語</option><option value="zh">中文</option><option value="auto">자동</option></select></div>
+    <h2>답을 만드는 LLM</h2>
+    <div class="row"><span>종류</span><select id="sLlm"></select></div>
+    <div class="hint" id="llmHint"></div>
+    <div class="row" id="llmUrlRow"><span>주소</span><input type="text" id="sLlmUrl" spellcheck="false"></div>
+    <div class="row" id="llmModelRow"><span>모델</span><input type="text" id="sLlmModel" spellcheck="false" list="ollamaList"><datalist id="ollamaList"></datalist></div>
+    <div class="row" id="llmKeyRow"><span>키</span><input type="password" id="sLlmKey" autocomplete="off"></div>
+    <h2>읽어 주기 (글 → 소리)</h2>
+    <div class="row"><span>답을 읽어 주기</span><label><input type="checkbox" id="sSpeak"> 켬</label></div>
+    <div class="row"><span>음성</span><select id="sVoice"></select></div>
+    <div class="row"><span>빠르기</span><input type="range" id="sRate" min="0.6" max="1.8" step="0.05"><span id="sRateText" style="width:36px"></span></div>
+    <div class="hint">Windows 에 설치된 음성으로 이 PC 안에서 읽습니다. 네트워크를 쓰지 않습니다.</div>
+    <div class="row" style="margin-top:14px"><span></span><button id="btnSave">저장</button><button class="plain" id="btnTest">읽어 주기 시험</button><span id="saveNote" style="color:var(--ok)"></span></div>
+</div>
+<script>
+(async function () {
+    const api = window.voice;
+    const $ = (id) => document.getElementById(id);
+    const RATE = 16000, MAX_SECONDS = 30, SILENCE_MS = 1300, START_LEVEL = 0.02;
+    let info = await api.init();
+    let settings = info.settings;
+    const history = [];                 // { role, content } — LLM 에 보내는 대화
+    let state = 'idle';                 // idle | listening | working | speaking
+    let stream = null, ctx = null, node = null, chunks = [], heard = false, quietSince = 0, startedAt = 0;
+
+    // ── 화면 ──
+    function setStatus(text, cls) { const el = $('status'); el.textContent = text || ''; el.className = cls || ''; }
+    function setState(next, text) {
+        state = next;
+        $('mic').className = next === 'listening' ? 'live' : next === 'working' ? 'busy' : '';
+        $('mic').textContent = next === 'listening' ? '■' : '🎙';
+        $('mic').disabled = next === 'working';
+        setStatus(text !== undefined ? text : next === 'listening' ? '듣는 중… 말을 멈추면 인식합니다' : next === 'speaking' ? '읽어 주는 중…' : '', next === 'listening' ? 'live' : next === 'working' ? 'busy' : '');
+        if (next !== 'listening') $('level').firstElementChild.style.width = '0';
+    }
+    function add(kind, text, actions) {
+        const empty = $('empty'); if (empty) empty.remove();
+        const el = document.createElement('div'); el.className = 'msg ' + kind; el.textContent = text;
+        if (actions && actions.length) { const row = document.createElement('span'); row.className = 'act'; for (const [label, fn] of actions) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => fn(b); row.appendChild(b); } el.appendChild(row); }
+        $('log').appendChild(el); $('log').scrollTop = $('log').scrollHeight;
+        return el;
+    }
+    const studioAction = (text) => ['스튜디오에 넣기', async (b) => { const ok = await api.toStudio(text); b.textContent = ok ? '넣었습니다 — Enter 로 실행' : '넣지 못했습니다'; }];
+
+    // ── 읽어 주기 (Windows 에 설치된 음성) ──
+    let voices = [];
+    function loadVoices() {
+        voices = speechSynthesis.getVoices();
+        const sel = $('sVoice'), want = settings.voiceName;
+        sel.innerHTML = '<option value="">자동 (언어에 맞는 음성)</option>';
+        for (const v of voices) { const o = document.createElement('option'); o.value = v.name; o.textContent = `${v.name} (${v.lang})`; sel.appendChild(o); }
+        sel.value = voices.some(v => v.name === want) ? want : '';
+    }
+    speechSynthesis.onvoiceschanged = loadVoices; loadVoices();
+    function pickVoice(text) {
+        const named = voices.find(v => v.name === settings.voiceName); if (named) return named;
+        const lang = settings.language !== 'auto' ? settings.language : /[가-힣]/.test(text) ? 'ko' : 'en';
+        return voices.find(v => v.lang.toLowerCase().startsWith(lang)) || null;
+    }
+    function speak(text) {
+        return new Promise((resolve) => {
+            if (!settings.speak || !text) { resolve(false); return; }
+            const u = new SpeechSynthesisUtterance(text);
+            const v = pickVoice(text); if (v) { u.voice = v; u.lang = v.lang; }
+            u.rate = settings.rate;
+            u.onend = () => resolve(true); u.onerror = () => resolve(false);
+            speechSynthesis.cancel(); speechSynthesis.speak(u);
+        });
+    }
+    function stopSpeaking() { speechSynthesis.cancel(); if (state === 'speaking') setState('idle'); }
+
+    // ── 녹음 (16kHz 모노) ──
+    async function startListening() {
+        if (state === 'listening' || state === 'working') return;
+        stopSpeaking();
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        } catch (err) {
+            add('error', err && err.name === 'NotFoundError' ? '마이크를 찾지 못했습니다. 마이크를 연결하고 다시 눌러 주세요.' : `마이크를 쓸 수 없습니다 (${(err && err.name) || '오류'}). Windows 설정 → 개인 정보 → 마이크에서 데스크톱 앱의 마이크 사용을 허용했는지 확인하세요.`);
+            setState('idle'); return;
+        }
+        ctx = new AudioContext({ sampleRate: RATE });
+        const source = ctx.createMediaStreamSource(stream);
+        node = ctx.createScriptProcessor(4096, 1, 1);
+        chunks = []; heard = false; quietSince = 0; startedAt = Date.now();
+        node.onaudioprocess = (e) => {
+            const data = e.inputBuffer.getChannelData(0);
+            chunks.push(new Float32Array(data));
+            let sum = 0; for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
+            const level = Math.sqrt(sum / data.length);
+            $('level').firstElementChild.style.width = Math.min(100, Math.round(level * 500)) + '%';
+            const now = Date.now();
+            if (level > START_LEVEL) { heard = true; quietSince = 0; }
+            else if (heard && !quietSince) quietSince = now;
+            if ((heard && quietSince && now - quietSince > SILENCE_MS) || now - startedAt > MAX_SECONDS * 1000) finishListening();
+            else if (!heard && now - startedAt > 8000) finishListening(true);      // 아무 말이 없으면 그만 듣는다
+        };
+        source.connect(node); node.connect(ctx.destination);
+        setState('listening');
+    }
+    function releaseMic() {
+        if (node) { node.onaudioprocess = null; try { node.disconnect(); } catch (e) { /* 이미 끊김 */ } node = null; }
+        if (ctx) { ctx.close().catch(() => {}); ctx = null; }
+        if (stream) { for (const t of stream.getTracks()) t.stop(); stream = null; }
+    }
+    async function finishListening(silent) {
+        if (state !== 'listening') return;
+        const parts = chunks; chunks = [];
+        releaseMic();
+        if (silent || !parts.length) { setState('idle', silent ? '아무 말도 들리지 않았습니다.' : ''); return; }
+        const total = parts.reduce((n, p) => n + p.length, 0);
+        const samples = new Float32Array(total);
+        let at = 0; for (const p of parts) { samples.set(p, at); at += p.length; }
+        await handleAudio(samples);
+    }
+
+    // ── 인식 → 대화 ──
+    api.onProgress((p) => { if (state === 'working' && p && p.total) setStatus(`음성 인식 모델을 내려받는 중… ${Math.floor(p.loaded / p.total * 100)}% (처음 한 번만)`, 'busy'); });
+    async function handleAudio(samples) {
+        setState('working', settings.stt === 'local' ? '인식하는 중… (PC 안에서)' : '인식하는 중… (클라우드)');
+        const res = await api.transcribe(samples.buffer);
+        if (res.error) { add('error', res.error); setState('idle'); return null; }
+        if (!res.text) { setState('idle', res.quiet ? '소리가 너무 작습니다. 마이크를 확인하세요.' : '알아듣지 못했습니다. 다시 말해 주세요.'); if (settings.handsFree && !res.quiet) startListening(); return ''; }
+        await handleText(res.text);
+        return res.text;
+    }
+    async function handleText(text) {
+        text = String(text || '').trim(); if (!text) return;
+        if (settings.target === 'studio') {
+            const ok = await api.toStudio(text);
+            add('user', text);
+            add(ok ? 'note' : 'error', ok ? '스튜디오 입력창에 넣었습니다. 고칠 곳을 고친 뒤 Enter 를 누르면 실행됩니다.' : '스튜디오 입력창에 넣지 못했습니다.');
+            setState('idle'); return;
+        }
+        add('user', text, [studioAction(text)]);
+        history.push({ role: 'user', content: text });
+        setState('working', '답을 만드는 중…');
+        const res = await api.chat(history);
+        if (res.error) { history.pop(); add('error', res.error); setState('idle'); return; }
+        history.push({ role: 'assistant', content: res.reply });
+        add('assistant', res.reply);
+        if (settings.speak) { setState('speaking'); await speak(res.speech || res.reply); }
+        if (state === 'speaking' || state === 'working') setState('idle');
+        if (settings.handsFree && state === 'idle') startListening();
+    }
+
+    $('mic').onclick = () => { if (state === 'listening') finishListening(); else startListening(); };
+    $('btnStop').onclick = () => { stopSpeaking(); if (state === 'listening') { chunks = []; releaseMic(); setState('idle'); } };
+    $('btnSend').onclick = () => { const t = $('typed').value; $('typed').value = ''; if (state !== 'working') handleText(t); };
+    $('typed').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnSend').click(); });
+    $('btnClear').onclick = () => { history.length = 0; $('log').innerHTML = ''; stopSpeaking(); };
+    addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') { if ($('settings').classList.contains('show')) $('settings').classList.remove('show'); else $('btnStop').click(); }
+        else if (e.code === 'Space' && !/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(document.activeElement.tagName) && !$('settings').classList.contains('show')) { e.preventDefault(); $('mic').click(); }
+    });
+    for (const r of document.querySelectorAll('input[name=target]')) r.onchange = async () => { if (r.checked) { info = await api.save({ target: r.value }); settings = info.settings; } };
+    $('handsFree').onchange = async () => { info = await api.save({ handsFree: $('handsFree').checked }); settings = info.settings; };
+
+    // ── 설정 ──
+    function fill(sel, entries) { sel.innerHTML = ''; for (const [value, label] of entries) { const o = document.createElement('option'); o.value = value; o.textContent = label; sel.appendChild(o); } }
+    fill($('sLocalModel'), Object.entries(info.localModels).map(([k, v]) => [k, `${k} — 약 ${v.mb}MB`]));
+    fill($('sCloudStt'), Object.entries(info.sttPresets).map(([k, v]) => [k, v.label]));
+    fill($('sLlm'), Object.entries(info.llmPresets).map(([k, v]) => [k, v.label]));
+    function syncSettingsView() {
+        const stt = $('sStt').value, llm = $('sLlm').value, lp = info.llmPresets[llm], sp = info.sttPresets[$('sCloudStt').value];
+        $('localBox').style.display = stt === 'local' ? '' : 'none'; $('cloudBox').style.display = stt === 'cloud' ? '' : 'none';
+        const lm = info.localModels[$('sLocalModel').value];
+        $('localHint').textContent = `${lm.note}. 처음 쓸 때 모델(약 ${lm.mb}MB)을 huggingface.co 에서 한 번 내려받습니다. 그 뒤로는 소리가 PC 밖으로 나가지 않습니다.`;
+        $('sCloudSttUrl').placeholder = sp.url; $('sCloudSttModel').placeholder = sp.model;
+        $('sSttKey').placeholder = info.hasSttKey ? '저장돼 있음 (바꾸려면 새로 입력)' : '키를 넣으세요';
+        $('llmHint').textContent = lp.note;
+        $('llmUrlRow').style.display = llm === 'custom' ? '' : 'none'; $('llmKeyRow').style.display = lp.needsKey ? '' : 'none';
+        $('llmModelRow').style.display = llm === 'zero-key' ? 'none' : '';
+        $('sLlmUrl').placeholder = lp.url; $('sLlmModel').placeholder = llm === 'ollama' ? '설치된 모델 이름 (예: qwen2.5-coder)' : '모델 이름';
+        $('sLlmKey').placeholder = info.hasLlmKey ? '저장돼 있음 (바꾸려면 새로 입력)' : '키를 넣으세요';
+        $('sRateText').textContent = Number($('sRate').value).toFixed(2);
+    }
+    async function refreshOllama() {
+        if ($('sLlm').value !== 'ollama') return;
+        const res = await api.ollamaModels();
+        $('ollamaList').innerHTML = ''; for (const m of res.models) { const o = document.createElement('option'); o.value = m; $('ollamaList').appendChild(o); }
+        if (res.error) $('llmHint').textContent = info.llmPresets.ollama.note + ' — ' + res.error;
+        else if (!res.models.length) $('llmHint').textContent = info.llmPresets.ollama.note + ' — 설치된 모델이 없습니다. 터미널에서 ollama pull 로 받으세요.';
+        else if (!$('sLlmModel').value) $('sLlmModel').value = res.models[0];
+    }
+    function showSettings() {
+        $('sStt').value = settings.stt; $('sLocalModel').value = settings.localModel; $('sCloudStt').value = settings.cloudStt; $('sCloudSttUrl').value = settings.cloudSttUrl; $('sCloudSttModel').value = settings.cloudSttModel;
+        $('sLanguage').value = settings.language; $('sLlm').value = settings.llm; $('sLlmUrl').value = settings.llmUrl; $('sLlmModel').value = settings.llmModel;
+        $('sSpeak').checked = settings.speak; $('sRate').value = settings.rate; $('sSttKey').value = ''; $('sLlmKey').value = ''; $('saveNote').textContent = '';
+        loadVoices(); syncSettingsView(); refreshOllama();
+        $('settings').classList.add('show');
+    }
+    for (const id of ['sStt', 'sLocalModel', 'sCloudStt', 'sRate']) $(id).oninput = syncSettingsView;
+    $('sLlm').oninput = () => { $('sLlmModel').value = ''; syncSettingsView(); refreshOllama(); };
+    $('btnSettings').onclick = showSettings; $('btnSettingsClose').onclick = () => $('settings').classList.remove('show');
+    async function save() {
+        const next = { stt: $('sStt').value, localModel: $('sLocalModel').value, cloudStt: $('sCloudStt').value, cloudSttUrl: $('sCloudSttUrl').value, cloudSttModel: $('sCloudSttModel').value, language: $('sLanguage').value,
+            llm: $('sLlm').value, llmUrl: $('sLlmUrl').value, llmModel: $('sLlm').value === 'zero-key' ? '' : $('sLlmModel').value, speak: $('sSpeak').checked, voiceName: $('sVoice').value, rate: Number($('sRate').value) };
+        const keys = {}; if ($('sSttKey').value) keys.stt = $('sSttKey').value; if ($('sLlmKey').value) keys.llm = $('sLlmKey').value;
+        info = await api.save(next, keys); settings = info.settings;
+        $('sSttKey').value = ''; $('sLlmKey').value = ''; syncSettingsView();
+        $('saveNote').textContent = '저장했습니다'; setTimeout(() => { $('saveNote').textContent = ''; }, 1500);
+    }
+    $('btnSave').onclick = save;
+    $('btnTest').onclick = () => { const keep = settings; settings = { ...settings, speak: true, voiceName: $('sVoice').value, rate: Number($('sRate').value), language: $('sLanguage').value }; speak(settings.language === 'en' ? 'This is how I will read answers to you.' : '이런 목소리로 답을 읽어 드립니다.').then(() => { settings = keep; }); };
+
+    for (const r of document.querySelectorAll('input[name=target]')) r.checked = r.value === settings.target;
+    $('handsFree').checked = settings.handsFree;
+    setState('idle');
+    window.__voice = { handleAudio, handleText, showSettings, save, speak, stopSpeaking, history, get state() { return state; }, get settings() { return settings; }, get voices() { return voices.map(v => `${v.name}|${v.lang}`); } };      // 자동 점검용
+})();
+</script>
+</body>
+</html>

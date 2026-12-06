@@ -1,7 +1,7 @@
 {
   "name": "hyperagent-desktop",
   "productName": "HyperAgent Studio",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "description": "HyperAgent coding engine as a standalone Electron app (studio UI + built-in editor)",
   "private": true,
   "main": "main.cjs",
@@ -30,6 +30,7 @@
     "release": "node release.cjs"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "monaco-editor": "0.52.2"
   }
 }
