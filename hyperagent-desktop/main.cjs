@@ -658,6 +658,24 @@ function watchWorkspace() {
         watcher.on('error', (err) => log(`workspace watch error: ${err.message}`));
         app.on('before-quit', () => { try { watcher.close(); } catch (e) { /* 무시 */ } });
     } catch (err) { log(`workspace watch unavailable: ${err.message}`); }
+    // Git 쪽만 바뀌는 일(커밋 · 가지 바꾸기 · 가져오기 · 올리기)은 위 감시에 잡히지 않는다 (.git 은 건너뛰므로).
+    // 저장소의 HEAD · index · refs 만 따로 보고, 바뀌면 변경된 파일 목록과 가지 표시를 새로 고치게 한다.
+    git(['rev-parse', '--absolute-git-dir'], workspaceRoot).then((res) => {
+        const gitDir = res.ok ? res.out.trim() : '';
+        if (!gitDir) return;
+        const NAMES = new Set(['HEAD', 'index', 'FETCH_HEAD', 'ORIG_HEAD', 'packed-refs', 'logs/HEAD']);
+        let gitTimer = null;
+        try {
+            const gitWatcher = fs.watch(gitDir, { recursive: true }, (event, filename) => {
+                const rel = String(filename || '').replace(/\\/g, '/');
+                if (!NAMES.has(rel) && !rel.startsWith('refs/')) return;
+                clearTimeout(gitTimer);
+                gitTimer = setTimeout(() => toShell('workbench:fs-changed', { files: [], count: 0, git: true }), 600);
+            });
+            gitWatcher.on('error', (err) => log(`git watch error: ${err.message}`));
+            app.on('before-quit', () => { try { gitWatcher.close(); } catch (e) { /* 무시 */ } });
+        } catch (err) { log(`git watch unavailable: ${err.message}`); }
+    });
 }
 
 function registerIpc() {
@@ -783,7 +801,7 @@ function registerIpc() {
     const gitChanges = async () => {
         const top = await git(['rev-parse', '--show-toplevel'], workspaceRoot);
         if (!top.ok) return { git: false, changes: [] };
-        const status = await git(['status', '--porcelain=v1', '-b', '-z', '--untracked-files=all', '--', '.'], workspaceRoot);
+        const status = await git(['--no-optional-locks', 'status', '--porcelain=v1', '-b', '-z', '--untracked-files=all', '--', '.'], workspaceRoot);      // index 를 고쳐 쓰지 않는다 (Git 감시가 되풀이되지 않게)
         if (!status.ok) return { git: true, changes: [], error: status.err.slice(0, 200) };
         const root = top.out.trim();
         const parts = status.out.split('\0');
