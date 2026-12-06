@@ -248,6 +248,19 @@ async function shimTests() {
         check('시작하기: 준비됐으면 설치 안내가 없고, 없으면 무엇을 설치할지 알려 준다', mdOk.includes('✅ 17.0.9') && mdOk.includes('준비가 되어 있습니다') && !mdOk.includes('adoptium') && mdOk.includes('설치해 주셔서') && mdBad.includes('⚠️ 1.8.0_392 (17 이상이 필요합니다)') && mdBad.includes('adoptium.net') && mdBad.includes('HYPERAGENT_MVN') && mdBad.includes('git-scm.com') && !mdBad.includes('설치해 주셔서') && mdWrap.includes('이 폴더의 mvnw') && !mdWrap.includes('maven.apache.org') && mdWrap.includes('adoptium.net'));
         const welcomeHtml = require('./markdown.js').renderMarkdown(mdBad);
         check('시작하기: 표 · 요청 예시(코드 블록) · 링크로 그려진다', (welcomeHtml.match(/<pre>/g) || []).length === ec.EXAMPLES.length && /<table>/.test(welcomeHtml) && /<a href="https:\/\/adoptium\.net"/.test(welcomeHtml) && welcomeHtml.includes('공지사항 게시판 만들어서 실행해줘'), welcomeHtml.slice(0, 300));
+        // 변경 내역 (순수 함수 + 실제 파일)
+        const cl = require('./changelog.cjs');
+        const sample = '# 변경 내역\n\n머리말\n\n## 1.2.0 (2026-01-02)\n\n### 새로 생긴 것\n\n- 가\n\n## 1.1.9\n\n- 나\n\n### 덧붙임\n- 다\n';
+        const parsed = cl.parse(sample);
+        check('변경 내역: 버전별로 나누고, 없는 버전은 없다고 한다', parsed.length === 2 && parsed[0].version === '1.2.0' && parsed[0].date === '2026-01-02' && parsed[0].body === '### 새로 생긴 것\n\n- 가' && parsed[1].date === '' && parsed[1].body.endsWith('- 다') && cl.entryFor(sample, '9.9.9') === null && cl.releaseNotes(sample, '9.9.9') === '', parsed);
+        check('변경 내역: 켰을 때 보여 줄 화면 (처음 → 시작하기, 올린 뒤 → 새로운 기능, 그 밖에는 없음)', cl.startupView({}, '1.0.6') === 'welcome' && cl.startupView({ welcomed: true }, '1.0.6') === 'whatsnew' && cl.startupView({ welcomed: true, lastVersion: '1.0.5' }, '1.0.6') === 'whatsnew' && cl.startupView({ welcomed: true, lastVersion: '1.0.6' }, '1.0.6') === null && cl.startupView({ welcomed: true, lastVersion: '1.10.0' }, '1.9.0') === null && cl.startupView({ welcomed: false, lastVersion: '1.0.5' }, '1.0.6') === 'welcome');
+        const notesMd = cl.releaseNotes(sample, '1.2.0', { site: 'https://site.example', installer: 'Setup-1.2.0.exe' });
+        check('변경 내역: 릴리스 노트에 내려받기 안내와 그 버전의 내용만 들어간다', notesMd.startsWith('## HyperAgent Studio 1.2.0\n') && notesMd.includes('**https://site.example**') && notesMd.includes('`Setup-1.2.0.exe`') && notesMd.includes('- 가') && !notesMd.includes('- 나') && notesMd.includes('SmartScreen') && notesMd.trim().endsWith('Apache License 2.0.'), notesMd);
+        const realLog = fs.readFileSync(path.join(__dirname, 'help', 'changelog.ko.md'), 'utf8');
+        const thisVersion = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version;
+        const realEntries = cl.parse(realLog);
+        const wn = cl.whatsNewMarkdown(realLog, thisVersion, '1.0.0');
+        check('변경 내역: 지금 버전의 항목이 맨 위에 있고, 새로운 기능 화면으로 그려진다', realEntries.length >= 6 && realEntries[0].version === thisVersion && realEntries[0].body.length > 20 && realEntries.every(e => e.date) && wn.startsWith('# 새로운 기능\n') && wn.includes(`**${thisVersion}** 로 올렸습니다 (이전: 1.0.0)`) && !wn.includes('# 변경 내역') && (require('./markdown.js').renderMarkdown(wn).match(/<h2/g) || []).length === realEntries.length, [realEntries.map(e => e.version), wn.slice(0, 200)]);
         // 릴리스 올리기 도구 (순수 함수)
         const rel2 = require('./release.cjs');
         const A = 'a'.repeat(64), B = 'b'.repeat(64), C = 'c'.repeat(64);
@@ -346,6 +359,7 @@ async function appTests() {
     const packagedExe = process.env.HYPERAGENT_DESKTOP_EXE || '';
     const child = packagedExe ? cp.spawn(packagedExe, [workspaceRoot], { env, stdio: 'ignore' }) : cp.spawn(electron, [__dirname, workspaceRoot], { env, stdio: 'ignore' });
     const logFile = path.join(dataDir, 'desktop.log');
+    const extraChildren = [];   // 시험 도중 따로 띄운 실행들 — 끝날 때 함께 정리한다
     const readLog = () => { try { return fs.readFileSync(logFile, 'utf8'); } catch (e) { return ''; } };
     try {
         const started = await waitFor(() => /studio view resolved|start failed/.test(readLog()), 240000, 1000);
@@ -516,6 +530,11 @@ async function appTests() {
         const appVersion = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version;
         check('정보 창: 이름 · 버전 · 구성 요소 · 저작권 · 로고 · 링크가 보인다', about && about.title.includes('HyperAgent Studio') && about.text.includes(appVersion) && about.text.includes('hyperagent-core') && about.text.includes('Electron') && about.text.includes('Copyright ©') && about.text.includes('Apache-2.0') && about.img === 176 && about.links.some(l => l.endsWith('/releases')), about);
         if (about) { await evaluate('about.html', 'window.close()').catch(() => {}); check('정보 창을 닫을 수 있다', await waitFor(async () => !(await targets()).some(t => t.url.includes('about.html')), 10000, 500)); }
+        // 새로운 기능: 변경 내역이 탭으로 열린다. 처음 켠 것이므로 저절로 열리지는 않았어야 한다 (시작하기 화면만)
+        const autoOpened = await evaluate('workbench.html', "[...window.__workbench.tabs.values()].some(x => x.path === 'view:help:새로운 기능')");
+        await evaluate('workbench.html', "window.desktop.command('app.whatsNew')");
+        const newsTab = await waitFor(() => evaluate('workbench.html', "(() => { const t = [...window.__workbench.tabs.values()].find(x => x.path === 'view:help:새로운 기능'); if (!t) return null; const v = document.getElementById('viewer'); const h = [...v.querySelectorAll('h2')].map(e => e.textContent); return h.length && document.querySelector('#tabs .tab.active .nm').textContent === t.title ? { h2: h, lead: v.querySelector('p') ? v.querySelector('p').textContent : '' } : null; })()"), 15000, 500);
+        check('새로운 기능: 변경 내역이 탭으로 열리고 지금 버전이 맨 위에 있다 (처음 켰을 때는 저절로 열리지 않는다)', autoOpened === false && newsTab && newsTab.h2.length >= 6 && newsTab.h2[0].startsWith(appVersion) && newsTab.lead.includes(appVersion) && /lastVersion/.test(fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8')), [autoOpened, newsTab]);
         // 진단 정보: 버전 · 환경 요약이 복사 단추가 달린 탭으로 열린다
         await evaluate('workbench.html', "window.desktop.command('app.diagnostics')");
         const diagTab = await waitFor(() => evaluate('workbench.html', "(() => { const t = [...window.__workbench.tabs.values()].find(x => x.path === 'view:help:진단 정보'); if (!t) return null; const pre = document.querySelector('#viewer .md pre'); return pre && document.querySelector('#tabs .tab.active .nm').textContent === t.title ? { text: pre.querySelector('code').textContent, copy: pre.querySelectorAll('.copyBtn').length, use: pre.querySelectorAll('.useBtn').length } : null; })()"), 60000, 500);
@@ -529,7 +548,7 @@ async function appTests() {
         // 이미 실행 중일 때 또 실행: 같은 폴더면 창만 앞으로, 다른 폴더면 열지 묻는다 (묻는 창은 누르지 않는다)
         {
             const env2 = { ...env }; delete env2.HYPERAGENT_DESKTOP_DEBUG_PORT;
-            const again = (folder) => new Promise((resolve) => { const c = packagedExe ? cp.spawn(packagedExe, [folder], { env: env2, stdio: 'ignore' }) : cp.spawn(electron, [__dirname, folder], { env: env2, stdio: 'ignore' }); const timer = setTimeout(() => { try { c.kill(); } catch (e) { /* 무시 */ } resolve(null); }, 90000); c.on('exit', (code) => { clearTimeout(timer); resolve(code); }); });
+            const again = (folder) => new Promise((resolve) => { const c = packagedExe ? cp.spawn(packagedExe, [folder], { env: env2, stdio: 'ignore' }) : cp.spawn(electron, [__dirname, folder], { env: env2, stdio: 'ignore' }); extraChildren.push(c); const timer = setTimeout(() => { try { c.kill(); } catch (e) { /* 무시 */ } resolve(null); }, 90000); c.on('exit', (code) => { clearTimeout(timer); resolve(code); }); });
             const code1 = await again(workspaceRoot);
             check('두 번째 실행: 바로 끝나고, 같은 폴더면 열기를 묻지 않는다', code1 !== null && await waitFor(() => readLog().includes('second instance: same folder'), 15000, 500) && !readLog().includes('second instance: open request'), code1);
             const other = fs.mkdtempSync(path.join(process.env.TEMP || os.tmpdir(), 'hyperagent-desktop-other-'));
@@ -541,7 +560,10 @@ async function appTests() {
         const log = readLog();
         check('앱 로그에 오류 · 미구현 API 가 없다', !/uncaughtException|unhandledRejection|구현하지 않은 API|failed/.test(log), log.split('\n').filter(l => /uncaught|unhandled|구현하지 않은|failed/.test(l)).slice(0, 5));
     } finally {
-        try { if (process.platform === 'win32') cp.execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); else child.kill(); } catch (e) { /* 이미 끝남 */ }
+        for (const c of [child, ...extraChildren]) {
+            if (c.exitCode !== null) continue;
+            try { if (process.platform === 'win32') cp.execFileSync('taskkill', ['/pid', String(c.pid), '/T', '/F'], { stdio: 'ignore' }); else c.kill(); } catch (e) { /* 이미 끝남 */ }
+        }
         llm.close();
         await sleep(1500);
         // HYPERAGENT_TEST_KEEP=1 이면 앱 데이터(로그)를 지우지 않고 위치를 알려준다 (실패 원인을 볼 때)
