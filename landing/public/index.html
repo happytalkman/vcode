@@ -118,6 +118,12 @@
   summary::after { content: "+"; color: var(--gold); font-size: 20px; line-height: 1; }
   details[open] summary::after { content: "–"; }
   details p { color: var(--dim); margin: 12px 0 2px; font-size: 15px; }
+  summary .when { margin-left: auto; color: var(--dim); font-weight: 400; font-size: 13.5px; }
+  .log h3 { margin: 14px 0 6px; font-size: 14.5px; color: var(--fg); }
+  .log ul { margin: 0; padding-left: 20px; color: var(--dim); font-size: 15px; }
+  .log li + li { margin-top: 6px; }
+  .log strong { color: var(--fg); }
+  .log code { font: 13px Consolas, monospace; color: #b8c6e3; }
 
   footer { border-top: 1px solid var(--line); padding: 36px 0 48px; color: var(--dim); font-size: 13.5px; }
   footer .row { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
@@ -143,6 +149,7 @@
       <a href="#egov">전자정부 바이브 코딩</a>
       <a href="#features">기능</a>
       <a href="#how">시작하기</a>
+      <a href="#changelog">변경 내역</a>
       <a href="#faq">자주 묻는 질문</a>
     </nav>
     <a class="btn primary small" href="#download">내려받기</a>
@@ -297,6 +304,26 @@
           <b>설치할 때 파란 경고 창이 뜨면</b> — 설치 파일에 코드 서명이 없어 Windows SmartScreen 이 "알 수 없는 게시자"라고 알립니다. <b>추가 정보 → 실행</b>을 누르면 설치가 진행됩니다. 받은 파일이 맞는지는 체크섬으로 확인할 수 있습니다.<br>
           <code style="display:block;margin-top:8px;color:#b8c6e3">Get-FileHash .\HyperAgent-Studio-Setup-<span data-version>1.0.6</span>-x64.exe -Algorithm SHA256</code>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="changelog">
+    <div class="wrap" style="max-width:860px">
+      <div class="center reveal">
+        <div class="eyebrow">변경 내역</div>
+        <h2>버전마다 달라진 것</h2>
+        <p class="sub">앱 안에서는 도움말 → 새로운 기능 (변경 내역) 에서 같은 내용을 볼 수 있습니다.</p>
+      </div>
+      <div class="reveal">
+        <!-- changelog:start -->
+        <details open><summary><span>버전 1.0.6</span><span class="when">2026-12-06</span></summary><div class="log"><h3>새로 생긴 것</h3><ul><li><strong>새로운 기능 화면</strong>: 새 버전으로 올린 뒤 처음 켜면 무엇이 달라졌는지 한 번 보여 줍니다. 도움말 → 새로운 기능 (변경 내역) 으로 언제든 다시 열 수 있습니다.</li></ul></div></details>
+        <details><summary><span>버전 1.0.5</span><span class="when">2026-12-06</span></summary><div class="log"><h3>새로 생긴 것</h3><ul><li><strong>새 버전 알림</strong>: 프로그램을 켤 때 하루에 한 번 새 버전이 있는지 알아보고, 있을 때만 왼쪽 아래에 알림을 띄웁니다. 알림을 누르면 내려받기 안내가 열립니다.</li><li><strong>진단 정보</strong>: 도움말 → 진단 정보 (문제 신고용) 가 프로그램 · 엔진 버전과 운영체제, JDK · Maven · Git 버전을 복사하기 쉽게 보여 줍니다. 폴더 경로나 파일 내용은 들어 있지 않습니다.</li></ul><h3>알아 둘 점</h3><ul><li>새 버전 알림을 위해 프로그램을 켤 때 하루에 한 번 egov.weaid.ai 의 버전 정보를 읽습니다. 보내는 정보는 없습니다. 도움말 → 시작할 때 새 버전 확인 에서 끌 수 있습니다.</li><li>자동으로 설치하지는 않습니다. 새 버전은 설치 파일을 받아 직접 실행해야 합니다.</li></ul></div></details>
+        <details><summary><span>버전 1.0.4</span><span class="when">2026-12-06</span></summary><div class="log"><h3>새로 생긴 것</h3><ul><li>시작하기 화면의 요청 예시에 <strong>입력창에 넣기</strong> 단추가 생겼습니다. 누르면 왼쪽 스튜디오의 입력창에 문장이 들어가고, 고칠 곳을 고친 뒤 Enter 를 누르면 실행됩니다. (누르는 것만으로는 실행되지 않습니다.)</li></ul></div></details>
+        <details><summary><span>버전 1.0.3</span><span class="when">2026-12-06</span></summary><div class="log"><h3>새로 생긴 것</h3><ul><li><strong>시작하기 화면</strong>: 처음 켜면 한 번 열립니다. JDK 17 · Maven · Git 이 준비됐는지 알려 주고, 없는 것은 어디서 어떻게 설치하는지 안내합니다. 바로 써 볼 수 있는 요청 문장도 보여 줍니다. 도움말 → 시작하기 · 환경 점검 으로 다시 열 수 있습니다.</li><li>Markdown 미리보기의 코드 블록에 <strong>복사</strong> 단추가 생겼습니다.</li></ul></div></details>
+        <details><summary><span>버전 1.0.2</span><span class="when">2026-12-06</span></summary><div class="log"><h3>바뀐 것</h3><ul><li><strong>업데이트 확인이 동작합니다.</strong> 도움말 → 업데이트 확인 이 배포 사이트(egov.weaid.ai)의 버전 정보를 읽어 새 버전이 있는지 알려 주고, 있으면 내려받기 쪽을 엽니다.</li><li>프로그램 정보 · 도움말 메뉴 · 설치 프로그램의 홈페이지 주소가 egov.weaid.ai 로 바뀌었습니다.</li></ul></div></details>
+        <details><summary><span>버전 1.0.1</span><span class="when">2026-12-05</span></summary><div class="log"><h3>고친 것</h3><ul><li>프로그램이 켜져 있을 때 탐색기의 폴더 우클릭 → &quot;HyperAgent Studio 로 열기&quot;가 아무 일도 하지 않던 문제. 이제 창이 앞으로 나오고 그 폴더로 바꿀지 묻습니다.</li><li>다른 폴더로 바꿀 때 저장하지 않은 편집이 묻지 않고 사라지던 문제. 이제 저장할지 먼저 묻습니다.</li></ul><h3>새로 생긴 것</h3><ul><li>창의 크기 · 위치 · 최대화 여부를 기억합니다.</li><li>프로그램을 다시 켜도 직전 실행의 로그가 <code>desktop.log.1</code> 로 남습니다.</li><li>도움말 → 업데이트 확인 이 생겼습니다.</li></ul></div></details>
+        <!-- changelog:end -->
       </div>
     </div>
   </section>
