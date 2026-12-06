@@ -147,6 +147,17 @@ async function shimTests() {
     const found = (await vscode.workspace.findFiles('**/*.{js,md}', '**/node_modules/**', 10)).map(u => vscode.workspace.asRelativePath(u)).sort();
     check('workspace.findFiles 가 글롭으로 찾고 무시 폴더는 뺀다', found.join(',') === 'README.md,src/math.js', found);
     const wf = require('./workspace-files.cjs');
+    check('Git 가지: 상태 첫 줄에서 가지 · 원격 · 앞섬 · 뒤처짐을 읽는다', (() => {
+        const p = wf.parseBranchLine;
+        const eq = (line, want) => JSON.stringify(p(line)) === JSON.stringify(want);
+        return eq('## main...origin/main [ahead 1, behind 2]', { branch: 'main', upstream: 'origin/main', ahead: 1, behind: 2, detached: false })
+            && eq('## feature/x...origin/feature/x', { branch: 'feature/x', upstream: 'origin/feature/x', ahead: 0, behind: 0, detached: false })
+            && eq('## main...origin/main [behind 3]', { branch: 'main', upstream: 'origin/main', ahead: 0, behind: 3, detached: false })
+            && eq('## work', { branch: 'work', upstream: '', ahead: 0, behind: 0, detached: false })
+            && eq('## No commits yet on master', { branch: 'master', upstream: '', ahead: 0, behind: 0, detached: false })
+            && eq('## HEAD (no branch)', { branch: '', upstream: '', ahead: 0, behind: 0, detached: true })
+            && p('M  a.txt') === null && p('') === null;
+    })());
     check('글롭: ** · * · {a,b}', wf.globToRegExp('**/*.{ts,js}').test('a/b/c.js') && wf.globToRegExp('**/*.{ts,js}').test('c.ts') && !wf.globToRegExp('src/*.js').test('src/a/b.js') && !wf.globToRegExp('*.js').test('a.json'));
     const searched = await wf.searchFiles(workspaceRoot, 'RETURN a');
     check('파일 내용 검색 (대소문자 무시, 줄 · 열 위치)', searched.matches.length === 1 && searched.matches[0].rel === 'src/math.js' && searched.matches[0].line === 1 && searched.matches[0].character === 2, searched);
@@ -493,6 +504,11 @@ async function appTests() {
         const answer = "const answer = async (text) => { await new Promise(r => setTimeout(r, 400)); const i = document.getElementById('dlgInput'); if (text !== undefined) i.value = text; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); };";
         if (hasGit) {
             const changes = await evaluate('workbench.html', "(async () => { await window.__workbench.refreshChanges(); return window.__workbench.changes.map(c => c.status + ' ' + c.rel + (c.session ? ' session' : '')); })()");
+            {
+                const want = cp.spawnSync('git', ['symbolic-ref', '--short', 'HEAD'], { cwd: workspaceRoot, encoding: 'utf8' }).stdout.trim();
+                const shown = await evaluate('workbench.html', "({ text: document.getElementById('stBranch').textContent, title: document.getElementById('stBranch').title })");
+                check('상태 줄: Git 가지 이름이 보인다', Boolean(want) && shown.text === `Git: ${want}` && shown.title.includes('원격 가지 없음'), { want, shown });
+            }
             check('변경된 파일: Git 상태와 이번 세션의 변경을 함께 보여준다', changes.includes('M src/math.js session') && changes.includes('U src/bad.js'), changes);
             const reverted = await evaluate('workbench.html', `(async () => { ${answer} const w = window.__workbench; const c = w.changes.find(x => x.rel === 'src/math.js'); const p = w.revertChange(c); await answer(); const ok = await p; return { ok, left: w.changes.map(x => x.rel), text: [...w.tabs.values()].find(t => t.title === 'math.js').model.getValue() }; })()`);
             check('변경된 파일: 이번 세션에서 바뀌기 전으로 되돌린다', reverted.ok && reverted.text.includes('return a + b') && !reverted.left.includes('src/math.js') && fs.readFileSync(file, 'utf8').includes('return a + b'), reverted);
