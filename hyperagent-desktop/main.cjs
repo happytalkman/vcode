@@ -264,12 +264,14 @@ function createHost() {
     };
 }
 
+let layoutSize = null;   // 마지막으로 본 (최소화되지 않은) 창 안쪽 크기
 function layout() {
     if (!win || win.isDestroyed() || !studioView) return;
     // 최소화된 동안에는 창 크기가 0 에 가깝게 나온다: 그 값으로 스튜디오 폭을 줄이면 되살렸을 때 좁아진 채 남으므로
-    // 자리는 건드리지 않고 (되살릴 때 다시 잡는다) 작업대에 지금 폭만 알린다.
-    if (!win.isMinimized()) {
-        const [w, h] = win.getContentSize();
+    // 최소화되기 전의 창 크기를 기억해 두었다가 그 크기를 기준으로 자리를 잡는다 (최소화된 채로 폭 · 배율을 바꿔도 맞게).
+    if (!win.isMinimized()) layoutSize = win.getContentSize();
+    if (layoutSize) {
+        const [w, h] = layoutSize;
         studioWidth = Math.max(STUDIO_MIN, Math.min(studioWidth, Math.max(STUDIO_MIN, w - 360)));
         studioView.setBounds({ x: 0, y: 0, width: studioWidth, height: h });
     }
