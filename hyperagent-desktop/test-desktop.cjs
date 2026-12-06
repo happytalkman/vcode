@@ -539,6 +539,16 @@ async function appTests() {
         if (panelTarget) {
             const panel = await waitFor(() => evaluate('panel-', "({ api: typeof acquireVsCodeApi, text: document.body.innerText.length })"), 15000, 500);
             check('패널에서도 확장과 메시지를 주고받을 수 있다', panel && panel.api === 'function', panel);
+            {
+                // 패널은 작업대가 알려 준 자리(쪽 좌표)에 놓인다: 화면 배율을 키워도 편집기 자리에 꼭 맞아야 한다
+                const fit = async () => { const wrap = await evaluate('workbench.html', "(() => { const r = document.getElementById('editorWrap').getBoundingClientRect(); return { w: r.width, h: r.height, dpr: window.devicePixelRatio }; })()"); const view = await evaluate('panel-', '({ w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio })'); return { wrap, view, ok: Math.abs(view.w - wrap.w) <= 2.5 && Math.abs(view.h - wrap.h) <= 2.5 && Math.abs(view.dpr - wrap.dpr) < 0.01 }; };
+                const fit0 = await waitFor(async () => { const m = await fit(); return m.ok ? m : null; }, 10000, 500);
+                await evaluate('workbench.html', "window.desktop.command('app.zoomIn')");
+                const fit1 = await waitFor(async () => { const m = await fit(); return fit0 && m.ok && Math.abs(m.wrap.dpr / fit0.wrap.dpr - 1.2) < 0.02 ? m : null; }, 15000, 500);
+                check('패널: 화면 배율을 키워도 편집기 자리에 꼭 맞게 놓인다', fit0 && fit1, [fit0 || await fit(), fit1 || await fit()]);
+                await evaluate('workbench.html', "window.desktop.command('app.zoomReset')");
+                await waitFor(async () => { const m = await fit(); return fit0 && Math.abs(m.wrap.dpr - fit0.wrap.dpr) < 0.01 && m.ok; }, 15000, 500);
+            }
             await evaluate('workbench.html', "(() => { const t = [...window.__workbench.tabs.values()].find(x => x.panel); [...document.querySelectorAll('#tabs .tab')].find(el => el.querySelector('.nm').textContent === t.title).querySelector('.x').click(); })()");
             check('패널 탭을 닫으면 패널이 정리된다', await waitFor(async () => !(await targets()).some(t => /panel-\d+\.html/.test(t.url)), 10000, 500));
         }
@@ -569,6 +579,16 @@ async function appTests() {
             const z1 = await waitFor(async () => { const m = await measure(); return near(m.wb.dpr / z0.wb.dpr, 1.2, 0.02) && near(m.st / z0.st, 1.2, 0.02) && near(m.wb.studio * 1.2, z0.wb.studio, 3) ? m : null; }, 15000, 500);
             const saved = await waitFor(() => readZoom() === 1, 10000, 500);
             check('화면 배율: 크게 하면 작업대 · 스튜디오가 함께 1.2배가 되고 스튜디오 자리는 그대로다 (설정에 남는다)', z1 && near(z1.wb.inner * 1.2, z0.wb.inner, 4) && saved && /zoom: 1 \(120%\)/.test(readLog()), [z0, z1 || await measure(), readZoom()]);
+            // 배율을 키운 채로: 경계선을 끌어 스튜디오 폭을 바꾸면(작업대가 쪽 좌표로 알려 준다) 스튜디오가 정확히 그 폭이 된다
+            if (z1) {
+                const studioInner = () => evaluate('studio.html', 'window.innerWidth');
+                const cssStudio = () => evaluate('workbench.html', "parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--studio'))");
+                await evaluate('workbench.html', 'window.desktop.resizeStudio(400)');
+                const dragged = await waitFor(async () => { const m = { css: await cssStudio(), inner: await studioInner() }; return near(m.css, 400, 1.5) && near(m.inner, 400, 2) ? m : null; }, 15000, 500);
+                check('화면 배율: 키운 상태에서 스튜디오 폭을 조절해도 어긋나지 않는다', dragged, [dragged || { css: await cssStudio(), inner: await studioInner() }]);
+                await evaluate('workbench.html', `window.desktop.resizeStudio(${Math.round(z1.wb.studio)})`);
+                await waitFor(async () => near(await cssStudio(), z1.wb.studio, 1.5), 15000, 500);
+            }
             await evaluate('workbench.html', "window.desktop.command('app.zoomReset')");
             const z2 = await waitFor(async () => { const m = await measure(); return near(m.wb.dpr, z0.wb.dpr, 0.01) && near(m.st, z0.st, 0.01) && near(m.wb.studio, z0.wb.studio, 1) ? m : null; }, 15000, 500);
             check('화면 배율: 원래대로 돌아온다', z2 && await waitFor(() => readZoom() === 0, 10000, 500), [z0, z2 || await measure(), readZoom()]);
