@@ -42,22 +42,48 @@ It includes or uses the third-party components listed below. Each component rema
    the HyperAgent extension can run without Visual Studio Code. No Visual Studio Code program
    code is included in the installed application.
 
+7. Transformers.js  (speech recognition for the voice assistant, runs on this PC)
+   https://github.com/huggingface/transformers.js
+   License: Apache-2.0
+   Copyright (c) Hugging Face
+   Installed under "resources/app/node_modules/@huggingface/transformers/" (LICENSE).
+
+8. ONNX Runtime  (onnxruntime-node, onnxruntime-common; runs the speech recognition model)
+   https://github.com/microsoft/onnxruntime
+   License: MIT
+   Copyright (c) Microsoft Corporation
+   Includes DirectML.dll (Microsoft DirectML redistributable) and the DirectX Shader Compiler
+   (dxcompiler.dll, dxil.dll) as distributed in the onnxruntime-node package.
+
+9. sharp, with libvips  (image library required by Transformers.js; not used for speech)
+   https://github.com/lovell/sharp — License: Apache-2.0 — Copyright 2013 Lovell Fuller and others
+   https://github.com/libvips/libvips — License: LGPL-3.0-or-later
+   libvips is shipped as separate, replaceable DLLs (libvips-42.dll, libvips-cpp-*.dll) under
+   "resources/app/node_modules/@img/sharp-win32-x64/" (LICENSE lists the bundled libraries).
+   Also installed with it: @img/colour (MIT), detect-libc (Apache-2.0), semver (ISC).
+
 ------------------------------------------------------------------------------
 Components downloaded at run time (NOT included in the installer)
 
-7. Archify  (engine progress diagrams)
+10. Archify  (engine progress diagrams)
    https://github.com/tt-a1i/archify
    License: Apache-2.0
    Downloaded to the user's profile folder the first time a diagram is shown.
 
+11. Whisper speech recognition models  (tiny / base / small, ONNX conversions)
+   https://github.com/openai/whisper — License: MIT — Copyright (c) 2022 OpenAI
+   https://huggingface.co/onnx-community (whisper-tiny, whisper-base, whisper-small)
+   Downloaded from huggingface.co to the user's profile folder the first time the voice
+   assistant recognises speech on this PC.
+
 ------------------------------------------------------------------------------
 Tools used to build the installer (NOT included in the installed application)
 
-8. Inno Setup  — https://jrsoftware.org/isinfo.php — Inno Setup License
+12. Inno Setup  — https://jrsoftware.org/isinfo.php — Inno Setup License
    The setup program and uninstaller are built with Inno Setup.
    Copyright (C) 1997-2025 Jordan Russell. Portions Copyright (C) 2000-2025 Martijn Laan.
 
-9. rcedit  — https://github.com/electron/rcedit — MIT
+13. rcedit  — https://github.com/electron/rcedit — MIT
 
 ------------------------------------------------------------------------------
 MIT License (applies to the MIT-licensed components above)

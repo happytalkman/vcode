@@ -23,7 +23,7 @@ const argOf = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i +
 const APP_DIR = __dirname;
 const EXTENSION_DIR = process.env.HYPERAGENT_EXTENSION_DIR || path.join(APP_DIR, '..', 'hyperagent-data', 'extensions', 'hyperagent-core');
 const PRODUCT = 'HyperAgent Studio';
-const APP_FILES = ['main.cjs', 'vscode-shim.cjs', 'workspace-files.cjs', 'search-runner.cjs', 'search-worker.cjs', 'run-checkpoint.cjs', 'app-icon.cjs', 'update-check.cjs', 'env-check.cjs', 'changelog.cjs', 'preload-shell.cjs', 'preload-webview.cjs', 'workbench.html', 'markdown.js', 'package.json'];
+const APP_FILES = ['main.cjs', 'vscode-shim.cjs', 'workspace-files.cjs', 'search-runner.cjs', 'search-worker.cjs', 'voice-main.cjs', 'voice-engine.cjs', 'voice-audio.cjs', 'voice-stt-local.cjs', 'voice-stt-worker.cjs', 'preload-voice.cjs', 'voice.html', 'run-checkpoint.cjs', 'app-icon.cjs', 'update-check.cjs', 'env-check.cjs', 'changelog.cjs', 'preload-shell.cjs', 'preload-webview.cjs', 'workbench.html', 'markdown.js', 'package.json'];
 const MANUAL_NAME = 'Manual.html';
 const APP_PKG = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'package.json'), 'utf8'));
 const META = {
@@ -93,6 +93,25 @@ const monacoOut = path.join(appOut, 'node_modules', 'monaco-editor');
 fs.mkdirSync(monacoOut, { recursive: true });
 fs.cpSync(path.join(monacoDir, 'min'), path.join(monacoOut, 'min'), { recursive: true });
 for (const f of ['package.json', 'LICENSE', 'ThirdPartyNotices.txt']) { if (fs.existsSync(path.join(monacoDir, f))) fs.copyFileSync(path.join(monacoDir, f), path.join(monacoOut, f)); }
+
+// 3-1) 음성 인식 실행 환경 (PC 안 Whisper): 실행에 필요한 파일만, Windows x64 것만
+{
+    const nm = path.join(APP_DIR, 'node_modules'), nmOut = path.join(appOut, 'node_modules');
+    const need = (rel) => { const p = path.join(nm, rel); if (!fs.existsSync(p)) fail(`${rel} 가 없습니다. hyperagent-desktop 에서 npm install 을 먼저 하세요.`); return p; };
+    const copy = (rel, filter) => fs.cpSync(need(rel), path.join(nmOut, rel), { recursive: true, ...(filter ? { filter } : {}) });
+    const files = (pkg, list) => { fs.mkdirSync(path.join(nmOut, pkg), { recursive: true }); for (const f of list) { const src = path.join(nm, pkg, f); if (fs.existsSync(src)) { fs.mkdirSync(path.dirname(path.join(nmOut, pkg, f)), { recursive: true }); fs.copyFileSync(src, path.join(nmOut, pkg, f)); } } };
+    const noMaps = (src) => !/\.(map|d\.ts|md)$/i.test(src) || /licen[sc]e/i.test(src);
+    files('@huggingface/transformers', ['package.json', 'LICENSE', 'dist/transformers.node.cjs']);
+    need('@huggingface/transformers/dist/transformers.node.cjs');
+    files('onnxruntime-node', ['package.json', 'README.md']);
+    copy('onnxruntime-node/dist', noMaps);
+    const ortBin = fs.readdirSync(need('onnxruntime-node/bin')).find(d => fs.existsSync(path.join(nm, 'onnxruntime-node', 'bin', d, 'win32', 'x64')));
+    if (!ortBin) fail('onnxruntime-node 의 Windows x64 실행 파일이 없습니다.');
+    copy(path.join('onnxruntime-node', 'bin', ortBin, 'win32', 'x64'));
+    files('onnxruntime-common', ['package.json', 'README.md']);
+    copy('onnxruntime-common/dist/cjs', noMaps);
+    for (const pkg of ['sharp', '@img/sharp-win32-x64', '@img/colour', 'detect-libc', 'semver']) copy(pkg, (src) => noMaps(src) && !/[\\/]sharp[\\/](src|install)([\\/]|$)/.test(src));
+}
 
 // 4) 확장 (엔진 + 스튜디오 화면)
 fs.cpSync(EXTENSION_DIR, path.join(appOut, 'extension'), { recursive: true, filter: (src) => !/[\\/](node_modules|\.git)([\\/]|$)/.test(src) });
