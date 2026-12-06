@@ -5,6 +5,7 @@ HyperAgent Studio 를 소개하고 Windows 설치 프로그램을 내려받게 �
 | 경로 | 내용 |
 | --- | --- |
 | `public/index.html` | 소개 쪽 (한 장, 바깥 자원 없음). "변경 내역" 구역(`changelog:start` ~ `changelog:end` 사이)은 손으로 고치지 않습니다 — 릴리스할 때 `hyperagent-desktop/help/changelog.ko.md` 에서 다시 채워집니다 (`node release.cjs --changelog` 로 따로 채울 수도 있습니다) |
+| `public/robots.txt` · `public/sitemap.xml` | 검색 엔진용. `sitemap.xml` 의 날짜와 `index.html` 안 구조화 데이터(JSON-LD)의 버전은 릴리스할 때 같이 바뀝니다 |
 | `public/404.html` · `public/og.png` | 없는 주소 안내, 공유 미리보기 그림(1200×630) |
 | `og.cjs` | 공유 미리보기 그림을 소개 쪽의 첫 화면으로 다시 만듭니다 (`cd hyperagent-desktop && node release.cjs --share-image`). 릴리스를 올릴 때는 자동으로 돌아갑니다 |
 | `src/worker.js` | `/download/latest`, `/download/<파일>` (R2 에서 내려줌, 이어받기 지원), `/version.json` (앱의 "업데이트 확인"도 읽습니다) |
