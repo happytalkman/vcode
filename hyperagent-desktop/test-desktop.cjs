@@ -273,6 +273,18 @@ async function shimTests() {
             const inPage = landingPage.slice(landingPage.indexOf('<!-- changelog:start -->'), landingPage.indexOf('<!-- changelog:end -->'));
             check('소개 쪽: 변경 내역 구역만 바꾸고, 지금 사이트의 버전 항목이 실려 있다', swapped.found && swapped.text === '<main>\n        <!-- changelog:start -->\nNEW\n        <!-- changelog:end -->\n</main>' && rel3.setPageChangelog(swapped.text, 'NEW').text === swapped.text && !rel3.setPageChangelog('<main></main>', 'x').found && liveVersion && inPage.includes(`버전 ${liveVersion}</span>`) && landingPage.includes('href="#changelog"'), [swapped, liveVersion, inPage.slice(0, 200)]);
         }
+        {
+            // 소개 쪽의 검색 엔진용 자료: 구조화 데이터의 버전이 화면의 버전과 같고, robots · sitemap 이 사이트 주소를 가리킨다
+            const rel4 = require('./release.cjs');
+            const pub = path.join(__dirname, '..', 'landing', 'public');
+            const html = fs.readFileSync(path.join(pub, 'index.html'), 'utf8');
+            const ldText = (/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html) || [])[1] || '';
+            let ldJson = null; try { ldJson = JSON.parse(ldText); } catch (e) { /* 아래에서 실패로 잡힌다 */ }
+            const shownVersion = (/<span data-version>([\d.]+)<\/span>/.exec(html) || [])[1];
+            const bumpedPage = rel4.setPageVersion(html, '9.8.7');
+            const robots = fs.readFileSync(path.join(pub, 'robots.txt'), 'utf8'), sitemap = fs.readFileSync(path.join(pub, 'sitemap.xml'), 'utf8');
+            check('소개 쪽: 구조화 데이터 · robots · sitemap 이 맞고, 버전을 올리면 구조화 데이터도 같이 바뀐다', ldJson && ldJson['@type'] === 'SoftwareApplication' && ldJson.softwareVersion === shownVersion && ldJson.offers.price === '0' && /비공식/.test(ldJson.description) && JSON.parse((/ld\+json">([\s\S]*?)<\/script>/.exec(bumpedPage.text))[1]).softwareVersion === '9.8.7' && bumpedPage.count === 4 && robots.includes('Sitemap: https://egov.weaid.ai/sitemap.xml') && sitemap.includes('<loc>https://egov.weaid.ai/</loc>') && rel4.setSitemapDate(sitemap, '2030-01-02').includes('<lastmod>2030-01-02</lastmod>'), [ldJson, shownVersion, bumpedPage.count]);
+        }
         // 릴리스 올리기 도구 (순수 함수)
         const rel2 = require('./release.cjs');
         const A = 'a'.repeat(64), B = 'b'.repeat(64), C = 'c'.repeat(64);
