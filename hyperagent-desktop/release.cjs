@@ -13,6 +13,7 @@
  *   3. GitHub 릴리스 hyperagent-studio-v<버전> 에 설치 파일 + 체크섬
  *   4. Cloudflare R2 (egov.weaid.ai 의 내려받기) 에 설치 파일 + 체크섬
  *   5. 사이트의 최신 버전(landing/wrangler.toml, index.html)과 README 의 내려받기 주소를 새 버전으로 고치고,
+ *      소개 쪽의 변경 내역 구역을 다시 채우고 (--changelog 면 이것만 한다),
  *      공유 미리보기 그림(landing/public/og.png)을 새 버전으로 다시 만든다 (--share-image 면 이것만 한다)
  *   6. 사이트 배포 (wrangler deploy)
  *   7. 확인: version.json, /download/latest, 내려받은 파일의 체크섬
@@ -57,6 +58,22 @@ function setLatestVersion(toml, version) {
 }
 
 /** 소개 쪽의 버전 표시(<span data-version>…</span>)를 바꾼다. */
+const LOG_START = '<!-- changelog:start -->', LOG_END = '<!-- changelog:end -->';
+/** 소개 쪽의 변경 내역 구역(두 표시 사이)을 block 으로 바꾼다. 표시가 없으면 found: false. */
+function setPageChangelog(html, block) {
+    const a = html.indexOf(LOG_START), b = html.indexOf(LOG_END);
+    if (a < 0 || b < a) return { text: html, found: false };
+    return { text: `${html.slice(0, a + LOG_START.length)}\n${block}\n        ${html.slice(b)}`, found: true };
+}
+/** 변경 내역 파일로 소개 쪽의 변경 내역 구역을 다시 채운다 (version 까지만 싣는다). */
+function refreshPageChangelog(pageFile, version) {
+    const changelog = fs.readFileSync(path.join(APP_DIR, 'help', 'changelog.ko.md'), 'utf8');
+    const block = require('./changelog.cjs').pageHtml(changelog, require('./markdown.js').renderMarkdown, { upTo: version });
+    const res = setPageChangelog(fs.readFileSync(pageFile, 'utf8'), block);
+    if (res.found) fs.writeFileSync(pageFile, res.text);
+    return res.found;
+}
+
 function setPageVersion(html, version) {
     let count = 0;
     const text = String(html).replace(/(<span data-version>)\d+\.\d+\.\d+(<\/span>)/g, (all, a, b) => { count++; return a + version + b; });
@@ -90,6 +107,7 @@ function makeShareImage(landing) {
 async function main() {
     const args = process.argv.slice(2);
     const has = (flag) => args.includes(flag);
+    if (has('--changelog')) { const v = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'package.json'), 'utf8')).version; const ok = refreshPageChangelog(path.join(ROOT, 'landing', 'public', 'index.html'), v); console.log(ok ? `landing/public/index.html 의 변경 내역을 ${v} 까지로 다시 채웠습니다.` : '소개 쪽에서 변경 내역 구역을 찾지 못했습니다.'); process.exitCode = ok ? 0 : 1; return; }
     if (has('--share-image')) { const res = makeShareImage(path.join(ROOT, 'landing')); console.log(res.out); process.exitCode = res.ok ? 0 : 1; return; }
     const argOf = (flag) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : ''; };
     const publish = has('--publish');
@@ -180,7 +198,9 @@ async function main() {
     const pageFile = path.join(landing, 'public', 'index.html');
     const page = setPageVersion(fs.readFileSync(pageFile, 'utf8'), version);
     fs.writeFileSync(pageFile, page.text);
-    say(`  landing/wrangler.toml, landing/public/index.html (${page.count}곳)`);
+    const logged = refreshPageChangelog(pageFile, version);
+    say(`  landing/wrangler.toml, landing/public/index.html (${page.count}곳${logged ? ', 변경 내역 구역' : ''})`);
+    if (!logged) say('  ! 소개 쪽에서 변경 내역 구역(changelog:start / changelog:end)을 찾지 못해 그대로 두었습니다.');
     for (const doc of ['README.md', 'HYPERAGENT_README.md']) {
         const file = path.join(ROOT, doc);
         if (!fs.existsSync(file)) continue;
@@ -224,6 +244,6 @@ async function main() {
     process.exitCode = ok ? 0 : 1;
 }
 
-module.exports = { mergeChecksums, bumpReferences, setLatestVersion, setPageVersion, installerName, tagName, makeShareImage };
+module.exports = { mergeChecksums, bumpReferences, setLatestVersion, setPageVersion, installerName, tagName, makeShareImage, setPageChangelog };
 
 if (require.main === module) main().catch(err => { console.error(String(err && err.message || err)); process.exitCode = 1; });

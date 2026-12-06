@@ -73,4 +73,13 @@ function releaseNotes(text, version, { product = 'HyperAgent Studio', site = '',
     ].join('\n');
 }
 
-module.exports = { parse, entryFor, startupView, whatsNewMarkdown, releaseNotes };
+/**
+ * 소개 사이트의 "변경 내역" 구역에 넣을 HTML: 최신 버전부터 limit 개를 접는 상자로 만든다 (맨 위 것만 펼쳐 둔다).
+ * upTo 를 주면 그보다 높은 버전(아직 내지 않은 것)은 싣지 않는다. render 는 Markdown → HTML 함수.
+ */
+function pageHtml(text, render, { limit = 6, upTo = '' } = {}) {
+    const shown = parse(text).filter(e => e.body && !(upTo && newer(e.version, upTo))).slice(0, limit);
+    return shown.map((e, i) => `        <details${i === 0 ? ' open' : ''}><summary><span>버전 ${e.version}</span>${e.date ? `<span class="when">${e.date}</span>` : ''}</summary><div class="log">${render(e.body).replace(/\n+/g, '')}</div></details>`).join('\n');
+}
+
+module.exports = { parse, entryFor, startupView, whatsNewMarkdown, releaseNotes, pageHtml };
