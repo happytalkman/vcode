@@ -169,6 +169,21 @@ async function shimTests() {
         check('파일 내용 검색: 단어 단위 · 정규식 · 특수 문자', got.plain === '0:0+5 1:3+5 2:0+5' && got.word === '0:0+5 2:0+5' && got.wordCase === '2:0+5' && got.regex === '3:0+5' && got.literal === '2:0+8' && got.bad === 'error' && got.empty === 'error', got);
         fs.rmSync(dir, { recursive: true, force: true });
     }
+    {
+        // 작업 스레드에서 찾기: 보통 검색은 결과가 같고, 끝나지 않는 정규식은 한도에서 끊기고, 새로 찾으면 앞의 것은 취소된다
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hyperagent-search-'));
+        fs.writeFileSync(path.join(dir, 'slow.txt'), 'a'.repeat(40) + '!\nneedle here\n');
+        const { createSearchRunner } = require('./search-runner.cjs');
+        const normal = await createSearchRunner().search(dir, 'needle', {});
+        const quick = createSearchRunner({ timeoutMs: 2500 });
+        const t0 = Date.now();
+        const stuck = await quick.search(dir, '(a+)+$', { regex: true });
+        const took = Date.now() - t0;
+        const first = quick.search(dir, '(a+)+$', { regex: true }), second = quick.search(dir, 'needle', {});
+        const [r1, r2] = await Promise.all([first, second]);
+        check('파일 내용 검색: 작업 스레드에서 돌고, 끝나지 않는 정규식은 한도에서 끊긴다', normal.matches.length === 1 && normal.matches[0].line === 1 && stuck.timedOut === true && /너무 오래/.test(stuck.error) && took >= 2400 && took < 20000 && r1.cancelled === true && r2.matches.length === 1 && !quick.busy, { normal: normal.matches.length, stuck, took, r1, r2: r2.matches.length });
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
     check('파일 내용 검색 (대소문자 구분)', (await wf.searchFiles(workspaceRoot, 'RETURN a', { caseSensitive: true })).matches.length === 0);
     let inlineCall = null;
     const inlineReg = vscode.languages.registerInlineCompletionItemProvider([{ scheme: 'file' }], {
