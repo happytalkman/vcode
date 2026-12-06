@@ -18,7 +18,7 @@ const os = require('os');
 const cp = require('child_process');
 const NodeEvents = require('events');
 const { createVscodeShim, installVscodeModule } = require('./vscode-shim.cjs');
-const { listFiles, searchFiles, parseBranchLine, IGNORE_DIRS } = require('./workspace-files.cjs');
+const { listFiles, parseBranchLine, IGNORE_DIRS } = require('./workspace-files.cjs');
 const { runBase, runChanges, runRevert } = require('./run-checkpoint.cjs');
 const { makeIconPng } = require('./app-icon.cjs');
 
@@ -748,7 +748,13 @@ function registerIpc() {
         if (!fileCache || Date.now() - fileCache.at > 5000) fileCache = { at: Date.now(), ...listFiles(workspaceRoot) };
         return { files: fileCache.files, truncated: fileCache.truncated };
     });
-    ipcMain.handle('workbench:search', (e, query, options) => searchFiles(workspaceRoot, query, options || {}).catch(err => ({ matches: [], files: 0, truncated: false, error: err.message })));
+    // 파일에서 찾기는 작업 스레드에서 돈다: 오래 걸리는 정규식이 프로그램을 멈추지 않고, 한도를 넘기면 끊는다
+    const searchRunner = require('./search-runner.cjs').createSearchRunner();
+    ipcMain.handle('workbench:search', async (e, query, options) => {
+        const res = await searchRunner.search(workspaceRoot, query, options || {});
+        if (res.timedOut) log('search: stopped after the time limit');
+        return res;
+    });
 
     // 변경 비교의 기준: Git HEAD 의 내용 (저장소가 아니거나 새 파일이면 null)
     ipcMain.handle('workbench:git-base', (e, file) => new Promise((resolve) => {

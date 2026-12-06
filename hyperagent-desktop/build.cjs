@@ -23,7 +23,7 @@ const argOf = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i +
 const APP_DIR = __dirname;
 const EXTENSION_DIR = process.env.HYPERAGENT_EXTENSION_DIR || path.join(APP_DIR, '..', 'hyperagent-data', 'extensions', 'hyperagent-core');
 const PRODUCT = 'HyperAgent Studio';
-const APP_FILES = ['main.cjs', 'vscode-shim.cjs', 'workspace-files.cjs', 'run-checkpoint.cjs', 'app-icon.cjs', 'update-check.cjs', 'env-check.cjs', 'changelog.cjs', 'preload-shell.cjs', 'preload-webview.cjs', 'workbench.html', 'markdown.js', 'package.json'];
+const APP_FILES = ['main.cjs', 'vscode-shim.cjs', 'workspace-files.cjs', 'search-runner.cjs', 'search-worker.cjs', 'run-checkpoint.cjs', 'app-icon.cjs', 'update-check.cjs', 'env-check.cjs', 'changelog.cjs', 'preload-shell.cjs', 'preload-webview.cjs', 'workbench.html', 'markdown.js', 'package.json'];
 const MANUAL_NAME = 'Manual.html';
 const APP_PKG = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'package.json'), 'utf8'));
 const META = {

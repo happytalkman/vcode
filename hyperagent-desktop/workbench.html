@@ -489,7 +489,7 @@
         $('tree').style.display = 'none'; box.style.display = 'block'; box.innerHTML = '<div class="snote">찾는 중…</div>';
         const options = { ...searchOptions };
         const res = await desktop.search(q, options);
-        if ($('searchInput').value !== q || JSON.stringify(options) !== JSON.stringify(searchOptions)) return;
+        if (res.cancelled || $('searchInput').value !== q || JSON.stringify(options) !== JSON.stringify(searchOptions)) return;      // 그 사이 새로 찾기 시작했다
         box.innerHTML = '';
         const note = document.createElement('div'); note.className = 'snote';
         note.textContent = res.error ? '검색 실패: ' + res.error : res.matches.length ? `${res.files}개 파일, ${res.matches.length}곳${res.truncated ? ' (일부만 표시)' : ''}` : '결과가 없습니다.';
