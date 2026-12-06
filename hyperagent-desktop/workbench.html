@@ -150,7 +150,7 @@
             <div id="output"><div id="outputHead"><span id="outputName" style="flex:none">출력</span><input id="cmdInput" placeholder="셸 명령 (Enter) — cd 와 환경 변수가 유지됩니다. 예: cd src" spellcheck="false"><button class="icon" id="btnOutStop" title="실행 중인 명령과 셸을 끝냅니다" style="display:none">■ 중지</button><button class="icon" id="btnOutClear" title="지우기">🗑</button><button class="icon" id="btnOutClose" title="닫기">✕</button></div><pre id="outputBody"></pre></div>
         </div>
     </div>
-    <div id="status"><span class="item" id="stFile"></span><span class="item" id="stPos"></span><span class="item cmd" id="stProblems" title="열린 파일의 문제 — 누르면 다음 문제로 이동"></span><span class="grow"></span><span class="item" id="stAgent" style="color:#6fd08c"></span><span class="item cmd" id="stFollow" title="에이전트 실행 중에 바뀐 파일을 편집기에서 자동으로 엽니다"></span><span class="item cmd" id="stInline" title="입력 중 AI 인라인 완성 (Tab 으로 수락)"></span><span id="stItems" style="display:flex;gap:12px"></span></div>
+    <div id="status"><span class="item" id="stFile"></span><span class="item" id="stPos"></span><span class="item cmd" id="stProblems" title="열린 파일의 문제 — 누르면 다음 문제로 이동"></span><span class="grow"></span><span class="item" id="stAgent" style="color:#6fd08c"></span><span class="item cmd" id="stFollow" title="에이전트 실행 중에 바뀐 파일을 편집기에서 자동으로 엽니다"></span><span class="item cmd" id="stWrap" title="긴 줄을 편집기 너비에 맞춰 접어 보여 줍니다 (Alt+Z)"></span><span class="item cmd" id="stInline" title="입력 중 AI 인라인 완성 (Tab 으로 수락)"></span><span id="stItems" style="display:flex;gap:12px"></span></div>
     <div id="toasts"></div>
     <div id="ctx"></div>
     <div id="overlay"><div id="dialog"><div class="prompt" id="dlgPrompt"></div><input id="dlgInput"><div id="pickList"></div></div></div>
@@ -453,6 +453,10 @@
         const dir = !entry ? info.workspaceRoot : entry.dir ? entry.path : entry.path.slice(0, Math.max(entry.path.lastIndexOf('\\'), entry.path.lastIndexOf('/')));
         const items = [['새 파일…', () => createEntry(dir, 'file')], ['새 폴더…', () => createEntry(dir, 'dir')]];
         if (entry) items.push(null, ['이름 바꾸기…', () => renameEntry(entry)], ['삭제 (휴지통)', () => trashEntry(entry)], null, ['파일 탐색기에서 보기', () => desktop.reveal(entry.path)], ['경로 복사', () => navigator.clipboard.writeText(entry.path).catch(() => {})]);
+        openCtx(e, items);
+    }
+    function openCtx(e, items) {
+        e.preventDefault(); e.stopPropagation();
         ctx.innerHTML = '';
         for (const item of items) {
             if (!item) { ctx.appendChild(document.createElement('hr')); continue; }
@@ -585,6 +589,11 @@
     function renderInline() { $('stInline').textContent = 'AI 완성: ' + (inlineOn ? '켬' : '끔'); }
     function toggleInline() { inlineOn = !inlineOn; localStorage.setItem('hyperagent.inlineAi', inlineOn ? 'on' : 'off'); renderInline(); }
     $('stInline').onclick = toggleInline; renderInline();
+    // 자동 줄바꿈: 긴 줄을 편집기 너비에 맞춰 접는다 (다음에 켜도 유지)
+    let wrapOn = localStorage.getItem('hyperagent.wordWrap') === 'on';
+    function renderWrap() { $('stWrap').textContent = '줄바꿈: ' + (wrapOn ? '켬' : '끔'); if (editor) editor.updateOptions({ wordWrap: wrapOn ? 'on' : 'off' }); }
+    function toggleWrap() { wrapOn = !wrapOn; localStorage.setItem('hyperagent.wordWrap', wrapOn ? 'on' : 'off'); renderWrap(); }
+    $('stWrap').onclick = toggleWrap; renderWrap();
     // 변경 비교: 이번 세션에서 바뀌기 전 내용(없으면 Git HEAD)과 현재 내용을 나란히 보여준다
     let diffEditor = null, diffOriginal = null;
     const diffShown = () => $('diff').style.display === 'block';
@@ -694,6 +703,7 @@
             x.onclick = (e) => { e.stopPropagation(); closeTab(t.path); };
             el.onclick = () => activate(t.path);
             el.onauxclick = (e) => { if (e.button === 1) closeTab(t.path); };
+            el.oncontextmenu = (e) => openCtx(e, tabMenuItems(t));
             el.append(nm, x); box.appendChild(el);
             if (samePath(t.path, activePath)) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         }
@@ -758,9 +768,43 @@
         tabs.set(keyOf(p), { path: p, title: doc.title || '문서', model, savedId: 0, viewState: null, virtual: true });
         activate(p, {});
     }
+    // 닫은 파일 탭을 기억해 두었다가 다시 연다 (Ctrl+Shift+T). 도움말 · 패널 같은 탭은 기억하지 않는다.
+    let closedTabs = [];
+    async function reopenClosed() {
+        while (closedTabs.length) {
+            const p = closedTabs.pop();
+            if (tabs.has(keyOf(p)) || tabs.has(keyOf('view:image:' + p))) continue;
+            const before = tabs.size;
+            await openFile(p, { silent: true });          // 그 사이 지워진 파일은 건너뛴다
+            if (tabs.size > before) return true;
+        }
+        toast('info', '다시 열 탭이 없습니다.');
+        return false;
+    }
+    // 여러 탭을 한꺼번에 닫는다. 저장하지 않은 탭은 묻지 않고 남겨 둔다.
+    function closeTabs(list) {
+        let kept = 0;
+        for (const t of list) { if (isDirty(t)) { kept++; continue; } closeTab(t.path, true); }
+        if (kept) toast('info', `저장하지 않은 탭 ${kept}개는 닫지 않았습니다.`);
+    }
+    const tabFile = (t) => t.view === 'image' ? t.source : t.model && !t.virtual ? t.path : '';
+    function tabMenuItems(t) {
+        const others = () => [...tabs.values()].filter(x => x !== t), right = () => { const all = [...tabs.values()]; return all.slice(all.indexOf(t) + 1); };
+        const items = [['닫기', () => closeTab(t.path)], ['다른 탭 닫기', () => { activate(t.path); closeTabs(others()); }], ['오른쪽 탭 닫기', () => closeTabs(right())], ['모두 닫기', () => closeTabs([...tabs.values()])]];
+        const file = tabFile(t);
+        if (file) items.push(null, ['파일 탐색기에서 보기', () => desktop.reveal(file)], ['경로 복사', () => navigator.clipboard.writeText(file).catch(() => {})]);
+        if (closedTabs.length) items.push(null, ['닫은 탭 다시 열기', () => { reopenClosed(); }]);
+        return items;
+    }
+    function switchTab(step) {
+        const all = [...tabs.values()]; if (all.length < 2) return;
+        const idx = all.findIndex(t => samePath(t.path, activePath));
+        activate(all[(idx + step + all.length) % all.length].path);
+    }
     function closeTab(p, force) {
         const t = tabs.get(keyOf(p)); if (!t) return;
         if (!force && isDirty(t) && !confirm(`${t.title} 의 변경 내용을 저장하지 않고 닫을까요?`)) return;
+        { const file = tabFile(t); if (file) { closedTabs = closedTabs.filter(x => !samePath(x, file)); closedTabs.push(file); if (closedTabs.length > 20) closedTabs.shift(); } }
         if (samePath(activePath, t.path)) hideDiff();
         const keys = [...tabs.keys()], idx = keys.indexOf(keyOf(p));
         tabs.delete(keyOf(p));
@@ -803,6 +847,8 @@
         else if (p.id === 'output') { if ($('output').classList.contains('show') && document.activeElement === $('cmdInput')) $('btnOutClose').click(); else showOutput(); }
         else if (p.id === 'toggleInline') toggleInline();
         else if (p.id === 'toggleFollow') toggleFollow();
+        else if (p.id === 'toggleWrap') toggleWrap();
+        else if (p.id === 'reopenTab') reopenClosed();
     });
     desktop.on('panel', (p) => {
         const key = 'panel:' + p.id, t = tabs.get(key);
@@ -849,6 +895,8 @@
     window.addEventListener('keydown', (e) => {
         if (e.ctrlKey && e.key.toLowerCase() === 'w') { e.preventDefault(); if (activePath) closeTab(activePath); }
     });
+    // Ctrl+Tab · Ctrl+Shift+Tab 으로 탭을 오간다 (편집기가 Tab 을 먹기 전에 잡는다)
+    window.addEventListener('keydown', (e) => { if (e.ctrlKey && !e.altKey && e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); switchTab(e.shiftKey ? -1 : 1); } }, true);
     window.addEventListener('beforeunload', () => {});
     for (const [p, options] of pendingOpens.splice(0)) openFile(p, options);
     renderTabs();
@@ -860,7 +908,7 @@
     sessionReady = true;
     desktop.command('app.workbenchReady');        // 처음 켠 것이면 메인 프로세스가 시작하기 화면을 보내 준다
     refreshChanges();
-    window.__workbench = { tabs, openFile, openPreview, renderMarkdown, ready: Boolean(editor), refreshChanges, revertChange, toggleFollow, get agentRunning() { return agentRunning; }, reviewChange, createEntry, renameEntry, trashEntry, saveAll, get changes() { return [...changeMap.values()]; }, toggleDiff, diffShown, quickOpen, runSearch, toggleInline, get monaco() { return monaco; }, get editor() { return editor; } };   // 자동 점검용
+    window.__workbench = { tabs, openFile, openPreview, renderMarkdown, ready: Boolean(editor), refreshChanges, revertChange, toggleFollow, get agentRunning() { return agentRunning; }, reviewChange, createEntry, renameEntry, trashEntry, saveAll, get changes() { return [...changeMap.values()]; }, toggleDiff, diffShown, toggleWrap, reopenClosed, get closedTabs() { return closedTabs.slice(); }, quickOpen, runSearch, toggleInline, get monaco() { return monaco; }, get editor() { return editor; } };   // 자동 점검용
 })();
 </script>
 </body>

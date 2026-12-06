@@ -447,6 +447,7 @@ function buildMenu(pkg) {
                 { label: '파일에서 찾기…', accelerator: 'Ctrl+Shift+F', click: () => toShell('workbench:command', { id: 'search' }) },
                 { label: '저장', accelerator: 'Ctrl+S', click: () => toShell('workbench:command', { id: 'save' }) },
                 { label: '모두 저장', accelerator: 'Ctrl+K S', click: () => toShell('workbench:command', { id: 'saveAll' }) },
+                { label: '닫은 탭 다시 열기', accelerator: 'Ctrl+Shift+T', click: () => toShell('workbench:command', { id: 'reopenTab' }) },
                 { type: 'separator' },
                 { label: '끝내기', role: 'quit' }
             ]
@@ -464,6 +465,7 @@ function buildMenu(pkg) {
                 { type: 'separator' },
                 { label: '변경 비교 (열린 파일)', accelerator: 'Ctrl+Alt+C', click: () => toShell('workbench:command', { id: 'diff' }) },
                 { label: '출력 창 · 명령 실행', accelerator: 'Ctrl+`', click: () => toShell('workbench:command', { id: 'output' }) },
+                { label: '자동 줄바꿈 켜기/끄기', accelerator: 'Alt+Z', click: () => toShell('workbench:command', { id: 'toggleWrap' }) },
                 { label: 'AI 인라인 완성 켜기/끄기', click: () => toShell('workbench:command', { id: 'toggleInline' }) },
                 { label: '에이전트 따라가기 켜기/끄기', click: () => toShell('workbench:command', { id: 'toggleFollow' }) },
                 { type: 'separator' },
