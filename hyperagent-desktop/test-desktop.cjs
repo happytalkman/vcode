@@ -161,6 +161,14 @@ async function shimTests() {
     check('글롭: ** · * · {a,b}', wf.globToRegExp('**/*.{ts,js}').test('a/b/c.js') && wf.globToRegExp('**/*.{ts,js}').test('c.ts') && !wf.globToRegExp('src/*.js').test('src/a/b.js') && !wf.globToRegExp('*.js').test('a.json'));
     const searched = await wf.searchFiles(workspaceRoot, 'RETURN a');
     check('파일 내용 검색 (대소문자 무시, 줄 · 열 위치)', searched.matches.length === 1 && searched.matches[0].rel === 'src/math.js' && searched.matches[0].line === 1 && searched.matches[0].character === 2, searched);
+    {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hyperagent-search-'));
+        fs.writeFileSync(path.join(dir, 's.txt'), 'total = 1\nsubtotal = 2\nTotal(3) and total\nid_42 id_7\n');
+        const run = async (q, o) => { const r = await wf.searchFiles(dir, q, o); return r.error ? 'error' : r.matches.map(m => `${m.line}:${m.character}+${m.length}`).join(' '); };
+        const got = { plain: await run('total'), word: await run('total', { wholeWord: true }), wordCase: await run('Total', { wholeWord: true, caseSensitive: true }), regex: await run('id_\\d+', { regex: true }), literal: await run('Total(3)'), bad: await run('(', { regex: true }), empty: await run('x*', { regex: true }) };
+        check('파일 내용 검색: 단어 단위 · 정규식 · 특수 문자', got.plain === '0:0+5 1:3+5 2:0+5' && got.word === '0:0+5 2:0+5' && got.wordCase === '2:0+5' && got.regex === '3:0+5' && got.literal === '2:0+8' && got.bad === 'error' && got.empty === 'error', got);
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
     check('파일 내용 검색 (대소문자 구분)', (await wf.searchFiles(workspaceRoot, 'RETURN a', { caseSensitive: true })).matches.length === 0);
     let inlineCall = null;
     const inlineReg = vscode.languages.registerInlineCompletionItemProvider([{ scheme: 'file' }], {
@@ -481,6 +489,11 @@ async function appTests() {
         // 파일에서 찾기
         const hits = await evaluate('workbench.html', "(async () => { document.getElementById('searchInput').value = 'saved'; await window.__workbench.runSearch(); return [...document.querySelectorAll('#searchResults .shit')].map(h => h.title); })()");
         check('작업대: 파일에서 찾기가 위치를 보여준다', hits.some(h => /math\.js:1$/.test(h)), hits);
+        {
+            // 선택 단추: 정규식을 켜면 정규식으로 찾고, 강조 길이가 일치한 길이를 따른다. 잘못된 정규식은 오류로 알려 준다.
+            const rx = await evaluate('workbench.html', "(async () => { const w = window.__workbench, $ = (id) => document.getElementById(id); $('btnSearchRegex').click(); $('searchInput').value = 's[a-z]ved'; await w.runSearch(); const hit = document.querySelector('#searchResults .shit b'); const on = $('btnSearchRegex').classList.contains('on'); const saved = localStorage.getItem('hyperagent.searchOptions'); $('searchInput').value = '('; await w.runSearch(); const note = document.querySelector('#searchResults .snote').textContent; $('btnSearchRegex').click(); return { bold: hit && hit.textContent, on, saved, note, off: !$('btnSearchRegex').classList.contains('on') }; })()");
+            check('작업대: 파일에서 찾기의 정규식 선택이 동작하고 기억된다', rx && rx.bold === 'saved' && rx.on && /"regex":true/.test(rx.saved) && /정규식이 올바르지 않습니다/.test(rx.note) && rx.off, rx);
+        }
         await evaluate('workbench.html', "(async () => { document.getElementById('searchInput').value = ''; await window.__workbench.runSearch(); })()");
         // 빠른 열기
         const quick = await evaluate('workbench.html', "(async () => { await window.__workbench.quickOpen(); const input = document.getElementById('dlgInput'); input.value = 'readme'; input.dispatchEvent(new Event('input')); const first = document.querySelector('#pickList .pick'); const label = first ? first.textContent : ''; input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); await new Promise(r => setTimeout(r, 1500)); return { label, tabs: [...window.__workbench.tabs.values()].map(t => t.title) }; })()");
