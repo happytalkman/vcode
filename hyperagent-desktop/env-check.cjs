@@ -68,20 +68,27 @@ const EXAMPLES = [
     ['일반 코딩', '이 프로젝트 구조를 설명하고, 고치면 좋을 곳 세 가지를 알려줘']
 ];
 
-/** 시작하기 안내문(Markdown). */
+/** 시작하기 안내문(Markdown). env 가 없으면 아직 확인하는 중이라는 표를 그린다 (확인이 끝나면 다시 그린다). */
 function buildWelcome({ product, version, env, firstRun }) {
     const ok = '✅', warn = '⚠️';
+    const pending = !env;
+    if (pending) env = { java: { major: 0, raw: '' }, maven: '', mavenSource: '', git: '' };
     const javaOk = env.java.major >= 17;
     const mavenOk = Boolean(env.mavenSource);
-    const rows = [
+    const checking = '⏳ 확인하는 중…';
+    const rows = pending ? [
+        ['JDK 17 이상', checking, '전자정부 프로젝트를 컴파일 · 실행할 때 씁니다'],
+        ['Maven', checking, '프로젝트에 mvnw 가 있으면 없어도 됩니다'],
+        ['Git', checking, '변경 비교, 공식 샘플 · 진행 다이어그램 내려받기에 씁니다']
+    ] : [
         ['JDK 17 이상', javaOk ? `${ok} ${env.java.raw}` : env.java.major ? `${warn} ${env.java.raw} (17 이상이 필요합니다)` : `${warn} 찾지 못했습니다`, '전자정부 프로젝트를 컴파일 · 실행할 때 씁니다'],
         ['Maven', env.mavenSource === 'mvnw' ? `${ok} 이 폴더의 mvnw 를 씁니다` : mavenOk ? `${ok} ${env.maven}${env.mavenSource === 'HYPERAGENT_MVN' ? ' (HYPERAGENT_MVN)' : ''}` : `${warn} 찾지 못했습니다`, '프로젝트에 mvnw 가 있으면 없어도 됩니다'],
         ['Git', env.git ? `${ok} ${env.git}` : `${warn} 찾지 못했습니다`, '변경 비교, 공식 샘플 · 진행 다이어그램 내려받기에 씁니다']
     ];
     const missing = [];
-    if (!javaOk) missing.push('- **JDK 17**: [adoptium.net](https://adoptium.net) 에서 Temurin 17 을 설치하고, 설치할 때 "PATH 에 추가"를 켭니다.');
-    if (!mavenOk) missing.push('- **Maven**: [maven.apache.org](https://maven.apache.org/download.cgi) 에서 받아 압축을 풀고 `bin` 폴더를 PATH 에 넣습니다. PATH 를 건드리기 어렵다면 환경 변수 `HYPERAGENT_MVN` 에 `mvn.cmd` 의 전체 경로를 적어도 됩니다.');
-    if (!env.git) missing.push('- **Git**: [git-scm.com](https://git-scm.com/download/win) 에서 설치합니다.');
+    if (!pending && !javaOk) missing.push('- **JDK 17**: [adoptium.net](https://adoptium.net) 에서 Temurin 17 을 설치하고, 설치할 때 "PATH 에 추가"를 켭니다.');
+    if (!pending && !mavenOk) missing.push('- **Maven**: [maven.apache.org](https://maven.apache.org/download.cgi) 에서 받아 압축을 풀고 `bin` 폴더를 PATH 에 넣습니다. PATH 를 건드리기 어렵다면 환경 변수 `HYPERAGENT_MVN` 에 `mvn.cmd` 의 전체 경로를 적어도 됩니다.');
+    if (!pending && !env.git) missing.push('- **Git**: [git-scm.com](https://git-scm.com/download/win) 에서 설치합니다.');
     const lines = [
         `# ${product} 시작하기`,
         '',
@@ -93,7 +100,9 @@ function buildWelcome({ product, version, env, firstRun }) {
         '| --- | --- | --- |',
         ...rows.map(r => `| ${r[0]} | ${r[1]} | ${r[2]} |`),
         '',
-        missing.length
+        pending
+            ? 'JDK · Maven · Git 이 준비됐는지 확인하고 있습니다. 잠시 뒤 이 표가 채워집니다. 그동안에도 아래 요청 예시는 바로 쓸 수 있습니다.'
+            : missing.length
             ? '코딩 에이전트와 편집기는 지금도 쓸 수 있습니다. 다만 전자정부 프로젝트를 **빌드 · 실행**하려면 아래를 설치한 뒤 프로그램을 다시 켜세요.'
             : '전자정부 프로젝트를 만들고 빌드 · 실행할 준비가 되어 있습니다.',
         ...(missing.length ? ['', ...missing] : []),

@@ -326,9 +326,12 @@ async function showWelcome(firstRun) {
     welcomeBusy = true;
     try {
         const envCheck = require('./env-check.cjs');
+        // 환경 점검(JDK · Maven · Git 버전 확인)은 느린 PC 에서 오래 걸린다: 화면을 먼저 띄우고, 끝나면 표를 채운다
+        toShell('workbench:help', { title: '시작하기', prompts: true, text: envCheck.buildWelcome({ product: APP_META.name, version: APP_META.version, env: null, firstRun: Boolean(firstRun) }) });
+        log('welcome: shown, checking environment');
         const env = await envCheck.inspect(workspaceRoot);
         log(`environment: java ${env.java.major || '-'}, maven ${env.maven || env.mavenSource || '-'}, git ${env.git || '-'}`);
-        toShell('workbench:help', { title: '시작하기', prompts: true, text: envCheck.buildWelcome({ product: APP_META.name, version: APP_META.version, env, firstRun: Boolean(firstRun) }) });
+        toShell('workbench:help', { title: '시작하기', prompts: true, update: true, text: envCheck.buildWelcome({ product: APP_META.name, version: APP_META.version, env, firstRun: Boolean(firstRun) }) });
     } catch (err) { log(`welcome failed: ${err && err.message}`); } finally { welcomeBusy = false; }
 }
 /** 새로운 기능: 변경 내역을 탭으로 연다. previous 는 올리기 전 버전 (올린 뒤 처음 켰을 때만). */

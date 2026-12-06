@@ -677,6 +677,13 @@
     // 도움말(사용 설명서)은 메인 프로세스가 본문을 보내 주고, 미리보기 탭으로 보여준다
     desktop.on('help', (p) => {
         const key = 'view:help:' + p.title;
+        // update: 이미 열려 있는 탭의 본문만 바꾼다 (닫았으면 다시 열지 않고, 다른 탭을 보고 있으면 끌어오지 않는다)
+        if (p.update) {
+            const t = tabs.get(keyOf(key)); if (!t) return;
+            t.text = String(p.text || '');
+            if (samePath(activePath, t.path)) { const v = $('viewer'), top = v.scrollTop; renderViewer(t).then(() => { v.scrollTop = top; }); }
+            return;
+        }
         tabs.set(keyOf(key), { path: key, title: '❔ ' + p.title, view: 'markdown', source: '', text: String(p.text || ''), prompts: Boolean(p.prompts), model: null, viewState: null, virtual: true });
         if (editor) activate(key, {});
     });
