@@ -39,9 +39,12 @@ if (process.platform === 'win32') app.setAppUserModelId('HyperAgent.Studio');
 if (process.env.HYPERAGENT_DESKTOP_DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', String(process.env.HYPERAGENT_DESKTOP_DEBUG_PORT));
 
 const logFile = path.join(DATA_DIR, 'desktop.log');
-// 시작할 때 이전 실행의 로그를 desktop.log.1 로 남긴다 (문제가 생긴 뒤 다시 켜도 직전 기록을 볼 수 있게)
-try { if (fs.existsSync(logFile) && fs.statSync(logFile).size > 0) { fs.rmSync(`${logFile}.1`, { force: true }); fs.renameSync(logFile, `${logFile}.1`); } } catch (e) { /* 무시 */ }
-try { fs.writeFileSync(logFile, ''); } catch (e) { /* 무시 */ }
+// 시작할 때 이전 실행의 로그를 desktop.log.1 로 남긴다 (문제가 생긴 뒤 다시 켜도 직전 기록을 볼 수 있게).
+// 이미 켜져 있는 앱에 폴더만 넘기고 끝나는 "두 번째 실행"은 로그를 넘기면 안 되므로, 단일 실행 잠금을 얻은 뒤에 부른다.
+function rotateLog() {
+    try { if (fs.existsSync(logFile) && fs.statSync(logFile).size > 0) { fs.rmSync(`${logFile}.1`, { force: true }); fs.renameSync(logFile, `${logFile}.1`); } } catch (e) { /* 무시 */ }
+    try { fs.writeFileSync(logFile, ''); } catch (e) { /* 무시 */ }
+}
 const log = (msg) => { const line = `${new Date().toISOString()} ${msg}\n`; try { fs.appendFileSync(logFile, line); } catch (e) { /* 무시 */ } if (process.env.HYPERAGENT_DESKTOP_VERBOSE) process.stdout.write(line); };
 
 // ── 설정 저장 (JSON 파일) ──
@@ -263,9 +266,13 @@ function createHost() {
 
 function layout() {
     if (!win || win.isDestroyed() || !studioView) return;
-    const [w, h] = win.getContentSize();
-    studioWidth = Math.max(STUDIO_MIN, Math.min(studioWidth, Math.max(STUDIO_MIN, w - 360)));
-    studioView.setBounds({ x: 0, y: 0, width: studioWidth, height: h });
+    // 최소화된 동안에는 창 크기가 0 에 가깝게 나온다: 그 값으로 스튜디오 폭을 줄이면 되살렸을 때 좁아진 채 남으므로
+    // 자리는 건드리지 않고 (되살릴 때 다시 잡는다) 작업대에 지금 폭만 알린다.
+    if (!win.isMinimized()) {
+        const [w, h] = win.getContentSize();
+        studioWidth = Math.max(STUDIO_MIN, Math.min(studioWidth, Math.max(STUDIO_MIN, w - 360)));
+        studioView.setBounds({ x: 0, y: 0, width: studioWidth, height: h });
+    }
     toShell('workbench:layout', { studioWidth: studioWidth / zoomFactor() });
 }
 
@@ -889,6 +896,10 @@ async function start() {
     });
     if (bounds && bounds.maximized) win.maximize();
     trackWindowBounds(win);
+    // 창이 어디에 어떤 크기로 떴는지, 언제 최소화 · 복원됐는지 남긴다 (창 상태 문제를 볼 때 쓴다)
+    { const at = win.getBounds(); log(`window: ${bounds ? 'restored' : 'default'} ${at.width}x${at.height} at ${at.x},${at.y}${bounds && bounds.maximized ? ' (maximized)' : ''}`); }
+    win.on('minimize', () => log('window: minimized'));
+    win.on('restore', () => log('window: restored from minimize'));
     win.on('page-title-updated', (e) => e.preventDefault());
     win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
     win.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -898,6 +909,7 @@ async function start() {
     win.contentView.addChildView(studioView);
     const studio = registerWebview(studioView.webContents);
     win.on('resize', layout);
+    win.on('restore', layout);
     win.on('close', (e) => {
         // 저장하지 않은 편집이 있으면 닫기 전에 묻는다
         if (forceClose || dirtyCount === 0) return;
@@ -967,6 +979,7 @@ const single = app.requestSingleInstanceLock();
 if (!single) {
     app.quit();
 } else {
+    rotateLog();
     app.on('second-instance', (event, argv, cwd) => { onSecondInstance(argv, cwd).catch(err => log(`second instance failed: ${err && err.message}`)); });
     app.on('window-all-closed', () => app.quit());
     process.on('uncaughtException', (err) => log(`uncaughtException: ${err && err.stack}`));
