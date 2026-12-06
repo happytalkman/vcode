@@ -617,6 +617,38 @@ async function appTests() {
         // 업데이트 확인: 시험용 서버의 version.json (99.0.0) 을 읽어 새 버전으로 판정한다 (알림 창은 누르지 않는다)
         await evaluate('workbench.html', "window.desktop.command('app.checkUpdates')");
         check('업데이트 확인: 배포 사이트의 버전 정보를 읽어 새 버전을 알아챈다', await waitFor(() => /update check: newer 99\.0\.0/.test(readLog()), 30000, 500), readLog().split('\n').filter(l => l.includes('update check')));
+        // 탭 다루기: 우클릭 메뉴, 닫은 탭 다시 열기, Ctrl+Tab, 자동 줄바꿈
+        {
+            const names = ['tabs-a.txt', 'tabs-b.txt', 'tabs-c.txt'];
+            for (const n of names) fs.writeFileSync(path.join(workspaceRoot, n), n + '\n' + 'x '.repeat(400) + '\n');
+            for (const n of names) { await evaluate('workbench.html', `window.__workbench.openFile(${JSON.stringify(path.join(workspaceRoot, n))}).then(() => true)`); await waitFor(() => evaluate('workbench.html', `[...window.__workbench.tabs.values()].some(t => t.title === ${JSON.stringify(n)})`), 20000, 300); }
+            const titles = () => evaluate('workbench.html', "[...window.__workbench.tabs.values()].map(t => t.title)");
+            const active = () => evaluate('workbench.html', "(document.querySelector('#tabs .tab.active .nm') || {}).textContent || ''");
+            const menu = (title) => evaluate('workbench.html', `(() => { const el = [...document.querySelectorAll('#tabs .tab')].find(x => x.querySelector('.nm').textContent === ${JSON.stringify(title)}); if (!el) return null; el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 60 })); const ctx = document.getElementById('ctx'); return ctx.style.display === 'block' ? [...ctx.querySelectorAll('div')].map(d => d.textContent) : null; })()`);
+            const pick = (label) => evaluate('workbench.html', `(() => { const d = [...document.querySelectorAll('#ctx div')].find(x => x.textContent === ${JSON.stringify(label)}); if (!d) return false; d.click(); return true; })()`);
+            const items = await menu('tabs-b.txt');
+            check('탭 우클릭: 닫기 · 다른 탭 닫기 · 오른쪽 탭 닫기 · 모두 닫기 · 경로 복사 메뉴가 뜬다', items && ['닫기', '다른 탭 닫기', '오른쪽 탭 닫기', '모두 닫기', '파일 탐색기에서 보기', '경로 복사'].every(x => items.includes(x)), items);
+            await pick('오른쪽 탭 닫기');
+            const afterRight = await titles();
+            check('탭 우클릭: 오른쪽 탭 닫기는 그 탭 오른쪽만 닫는다', !afterRight.includes('tabs-c.txt') && afterRight.includes('tabs-a.txt') && afterRight.includes('tabs-b.txt'), afterRight);
+            await evaluate('workbench.html', "window.__workbench.reopenClosed().then(() => true)");
+            const reopened = await waitFor(async () => (await active()) === 'tabs-c.txt', 20000, 300);
+            check('닫은 탭 다시 열기: 방금 닫은 파일이 다시 열리고 활성화된다', reopened, { titles: await titles(), active: await active() });
+            // Ctrl+Tab: 마지막 탭에서 누르면 첫 탭으로 돌고, Ctrl+Shift+Tab 은 되돌아온다
+            const key = (shift) => evaluate('workbench.html', `document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', ctrlKey: true, shiftKey: ${shift}, bubbles: true, cancelable: true }))`);
+            const all0 = await titles(); await key(false); const next = await active(); await key(true); const back = await active();
+            check('Ctrl+Tab · Ctrl+Shift+Tab 으로 탭을 오간다', next === all0[0] && back === 'tabs-c.txt', { first: all0[0], next, back });
+            // 저장하지 않은 탭은 한꺼번에 닫을 때 남는다
+            await evaluate('workbench.html', "(() => { const t = [...window.__workbench.tabs.values()].find(x => x.title === 'tabs-a.txt'); t.model.pushEditOperations([], [{ range: { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 1 }, text: 'edited ' }], () => null); return true; })()");
+            await menu('tabs-b.txt'); await pick('다른 탭 닫기');
+            const afterOthers = await titles();
+            check('탭 우클릭: 다른 탭 닫기는 저장하지 않은 탭을 남긴다', afterOthers.length === 2 && afterOthers.includes('tabs-a.txt') && afterOthers.includes('tabs-b.txt') && (await active()) === 'tabs-b.txt', afterOthers);
+            await evaluate('workbench.html', "window.__workbench.saveAll().then(() => true)");
+            await waitFor(() => fs.readFileSync(path.join(workspaceRoot, 'tabs-a.txt'), 'utf8').startsWith('edited '), 10000, 300);
+            // 자동 줄바꿈
+            const wrap = await evaluate('workbench.html', "(() => { const w = window.__workbench, opt = w.monaco.editor.EditorOption.wordWrap; const a = { label: document.getElementById('stWrap').textContent, opt: w.editor.getOption(opt) }; w.toggleWrap(); const b = { label: document.getElementById('stWrap').textContent, opt: w.editor.getOption(opt), saved: localStorage.getItem('hyperagent.wordWrap') }; w.toggleWrap(); return { a, b, c: w.editor.getOption(opt) }; })()");
+            check('자동 줄바꿈: 켜고 끄면 편집기와 상태 줄에 반영되고 기억된다', wrap && wrap.a.opt === 'off' && wrap.a.label === '줄바꿈: 끔' && wrap.b.opt === 'on' && wrap.b.label === '줄바꿈: 켬' && wrap.b.saved === 'on' && wrap.c === 'off', wrap);
+        }
         // 창 크기 · 위치 기억
         await ensureWindowShown('창 크기 점검');
         const winSize = await evaluate('workbench.html', '({ w: window.outerWidth, h: window.outerHeight, x: window.screenX, y: window.screenY })');
