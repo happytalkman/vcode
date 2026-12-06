@@ -14,7 +14,7 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
 
 app.disableHardwareAcceleration();
 // 끝나지 않는 일이 없도록: 어떤 경우에도 60초 뒤에는 실패로 끝낸다
-setTimeout(() => { console.error('og: 시간 초과'); app.exit(2); }, 60000);
+setTimeout(() => { console.error('og: 시간 초과'); app.exit(2); }, 180000);
 app.whenReady().then(async () => {
     try {
         const win = new BrowserWindow({ show: false, width: WIDTH, height: HEIGHT, webPreferences: { offscreen: true } });

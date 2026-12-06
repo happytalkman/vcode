@@ -105,7 +105,7 @@ function makeShareImage(landing) {
     try {
         const env = { ...process.env };
         delete env.ELECTRON_RUN_AS_NODE;
-        const res = cp.spawnSync(require('electron'), [path.join(landing, 'og.cjs')], { encoding: 'utf8', env, timeout: 120000, windowsHide: true });
+        const res = cp.spawnSync(require('electron'), [path.join(landing, 'og.cjs')], { encoding: 'utf8', env, timeout: 240000, windowsHide: true });
         const out = `${res.stdout || ''}${res.stderr || ''}`.trim().split('\n').filter(l => l.startsWith('og:')).pop() || `exit ${res.status}`;
         return { ok: res.status === 0, out };
     } catch (err) { return { ok: false, out: String(err && err.message) }; }
