@@ -24,7 +24,7 @@ VS Code 없이 실행되는 데스크톱 앱입니다. 설치 파일 하나로 �
 
 | 파일 | 대상 | 받기 |
 | --- | --- | --- |
-| `HyperAgent-Studio-Setup-1.0.10-x64.exe` | Windows 10 · 11 (64비트) | [**설치 프로그램 내려받기**](https://egov.weaid.ai/download/HyperAgent-Studio-Setup-1.0.10-x64.exe) |
+| `HyperAgent-Studio-Setup-1.0.11-x64.exe` | Windows 10 · 11 (64비트) | [**설치 프로그램 내려받기**](https://egov.weaid.ai/download/HyperAgent-Studio-Setup-1.0.11-x64.exe) |
 | `SHA256SUMS.txt` | 내려받은 파일 확인용 | [체크섬](https://egov.weaid.ai/download/SHA256SUMS.txt) |
 
 - 항상 최신 버전: [egov.weaid.ai/download/latest](https://egov.weaid.ai/download/latest) · 설치와 사용법: [사용 설명서](./hyperagent-desktop/help/manual.ko.md) (앱에서는 **F1**)
