@@ -222,7 +222,7 @@ VS Code 안에서 바로 봅니다. 서버나 외부 브라우저가 필요 없�
 
 VS Code 없이 실행되는 앱입니다. 한 창의 왼쪽은 스튜디오(기존 사이드바 화면), 오른쪽은 작업대(파일 탐색기 + Monaco 편집기)이고, 진행 다이어그램 같은 패널은 편집기 영역의 탭으로 열립니다. 에이전트가 고친 파일도 앱 안의 편집기에서 열립니다.
 
-> **내려받기**: [HyperAgent-Studio-Setup-1.0.15-x64.exe](https://egov.weaid.ai/download/HyperAgent-Studio-Setup-1.0.15-x64.exe) (Windows 10 · 11, 64비트) · [소개 쪽](https://egov.weaid.ai) · [체크섬](https://egov.weaid.ai/download/SHA256SUMS.txt) · [사용 설명서](./hyperagent-desktop/help/manual.ko.md)
+> **내려받기**: [HyperAgent-Studio-Setup-1.0.16-x64.exe](https://egov.weaid.ai/download/HyperAgent-Studio-Setup-1.0.16-x64.exe) (Windows 10 · 11, 64비트) · [소개 쪽](https://egov.weaid.ai) · [체크섬](https://egov.weaid.ai/download/SHA256SUMS.txt) · [사용 설명서](./hyperagent-desktop/help/manual.ko.md)
 > 로그인 없이 받을 수 있습니다. 소개 쪽과 내려받기는 Cloudflare 에 올려 두었고, 올리는 방법은 [landing/README.md](./landing/README.md) 에 있습니다.
 ### 실행
 
