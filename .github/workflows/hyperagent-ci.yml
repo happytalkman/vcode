@@ -8,18 +8,36 @@ on:
   workflow_dispatch:
 
 jobs:
-  verify-engine-and-egov-msa:
-    name: Verify 20 Agent Tools, eGov 253 Catalog, Cloud MSA 14-File & MOIS Security Audit
-    runs-on: ubuntu-latest
+  verify:
+    # Windows 는 배포 대상(데스크톱 앱 · 음성 · 검색 워커)이고, Linux 는 경로 · 줄바꿈 가정이 한쪽에 묶이지 않았는지 본다
+    name: Core engine & desktop tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
-      - name: Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 24 (LTS)
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
 
-      - name: Run Full 12-Suite HyperAgent & Cloud-Native eGovFrame Verification
+      - name: Core engine — 28 suites (agent tools, eGovFrame generators, MSA, ontology, run history)
         run: node test-hyperagent-full.cjs
 
+      - name: Desktop app — modules, voice, search, release tools and the extension on the shim
+        working-directory: hyperagent-desktop
+        run: node test-desktop.cjs
+
+      - name: Tests leave tracked files unchanged
+        shell: bash
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::A test run changed or created files in the repository:"
+            git status --porcelain
+            exit 1
+          fi
