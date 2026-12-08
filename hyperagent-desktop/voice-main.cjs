@@ -71,7 +71,9 @@ function createVoice({ BrowserWindow, ipcMain, session, shell, clipboard = requi
             const text = await res.text();
             let json = null;
             try { json = JSON.parse(text); } catch (e) { /* JSON 이 아님 */ }
-            return { status: res.status, ok: res.ok, json, text, retryAfter: engine.retryAfterSeconds(res.headers.get('retry-after')) };
+            // 기다릴 시간은 머리말이 없으면 본문의 "Retry after Ns" 에서도 읽는다 (Zero-Key 는 본문에만 적는다)
+            const limit = res.ok ? { kind: '', waitSeconds: 0 } : engine.classifyLimit(res.status, res.headers.get('retry-after'), text);
+            return { status: res.status, ok: res.ok, json, text, retryAfter: limit.waitSeconds, limit: limit.kind };
         } catch (err) {
             return { status: 0, ok: false, json: null, text: '', failure: err && err.name === 'AbortError' ? '응답이 너무 늦어 멈췄습니다.' : `연결하지 못했습니다 (${(err && err.cause && err.cause.code) || (err && err.message) || '알 수 없는 오류'}).` };
         } finally { clearTimeout(timer); }
@@ -190,6 +192,8 @@ function createVoice({ BrowserWindow, ipcMain, session, shell, clipboard = requi
         if (res.failure) return { error: s.llm === 'ollama' ? `Ollama 에 ${res.failure} Ollama 가 켜져 있는지 확인하세요.` : `LLM 에 ${res.failure}` };
         if (!res.ok) {
             log(`voice: llm ${s.llm} answered ${res.status}`);
+            // 402 라도 무료 간격 제한이 아니면 결제 필요다: 기다려도 풀리지 않으니 기다리라고 하지 않는다
+            if (res.limit === 'payment') return { error: `LLM 이 결제가 필요하다고 답했습니다 (402). 키의 크레딧을 확인하거나 설정에서 다른 LLM 으로 바꾸세요. ${errorDetail(res)}`.trim() };
             if (res.status === 402 || res.status === 429) {
                 const wait = res.retryAfter ? ` ${engine.waitText(res.retryAfter)} 뒤에 다시 할 수 있습니다.` : ' 잠시 뒤 다시 하세요.';
                 return { error: (s.llm === 'zero-key' ? '무료 한도에 걸렸습니다 (요청 사이 간격 또는 하루 횟수).' : '요청 한도에 걸렸습니다.') + wait + (s.llm === 'zero-key' ? ' 자주 쓰려면 설정에서 Ollama 로 바꾸세요.' : ''), retryAfter: res.retryAfter };

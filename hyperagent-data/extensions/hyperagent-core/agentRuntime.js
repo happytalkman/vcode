@@ -19,6 +19,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { retryAfterInText, isFreeLimitText } = require('./rateLimit');
 
 // ───────────────────────────── 크기 추정 / 절단 ─────────────────────────────
 
@@ -532,20 +533,16 @@ function retryDelayMs(response, attempt, baseMs, maxMs) {
 
 /**
  * 402 응답이 "결제 필요"가 아니라 무료 요금제의 요청 간격 제한인지 본문으로 가린다. 맞으면 기다릴 밀리초, 아니면 0.
- * 근거(실제 실행 기록 .hyperagent/runs, 2026-12-06): Zero-Key(text.pollinations.ai)는 간격 제한을 429 가 아니라
- *   402 {"error":{"code":"FREE_LIMIT","message":"Free limit reached: 1 reply every 45 seconds per IP. Retry after 19s, ..."}}
- * 로 보낸다. 이것을 영구 실패로 보고 멈추면, 도구가 45초 안에 끝난 다음 턴에서 작업이 까닭 없이 끊긴다.
+ * Zero-Key 는 간격 제한을 402 FREE_LIMIT 로 보낸다 (응답 모양과 근거는 rateLimit.js). 이것을 영구 실패로 보고 멈추면,
+ * 도구가 45초 안에 끝난 다음 턴에서 작업이 까닭 없이 끊긴다.
  */
 async function freeLimitWaitMs(response, maxWaitMs) {
     let text = '';
     try { text = await response.clone().text(); } catch (e) { return 0; }
-    if (!/FREE_LIMIT|free limit|rate.?limit/i.test(text)) return 0;
+    if (!isFreeLimitText(text)) return 0;
     const secs = retryAfterInText(text) || 45;
     return Math.min(maxWaitMs, (secs + 1) * 1000);      // 1초 여유: 경계에서 다시 거절되지 않게
 }
-
-/** 본문의 "Retry after Ns" 안내(초). 없으면 0. */
-function retryAfterInText(text) { const m = /retry after\s*(\d+)\s*s/i.exec(String(text || '')); return m ? Number(m[1]) : 0; }
 
 /**
  * 429 · 5xx 에 Retry-After 머리말이 없을 때 본문의 "Retry after Ns" 를 기다릴 시간으로 쓴다. 없으면 0.

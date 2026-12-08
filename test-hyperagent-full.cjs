@@ -1372,7 +1372,18 @@ async function runTests() {
         let busyCalls = 0; const busyWaits = [];
         const busyOk = await rt.fetchWithRetry(async () => (++busyCalls < 2 ? busy() : new Response('{}', { status: 200 })), { onRetry: (i) => busyWaits.push(i.waitMs) });
         assert.ok(busyOk.status === 200 && busyCalls === 2 && busyWaits[0] === 2000, '본문의 Retry after 를 따라 기다린다: ' + JSON.stringify(busyWaits));
-        console.log('  ✓ fetchWithRetry: 무료 간격 제한(402 FREE_LIMIT)은 알려 준 시간만큼 기다렸다 재시도, 결제 필요 402 는 바로 돌려준다');
+        // 공용 모듈(rateLimit.js): 데스크톱 음성 비서도 같은 판단을 쓴다
+        const rl = require('./hyperagent-data/extensions/hyperagent-core/rateLimit');
+        const zkBody = '{"error":{"code":"FREE_LIMIT","message":"Free limit reached: 1 reply every 45 seconds per IP. Retry after 19s, or use a key"}}';
+        assert.deepStrictEqual(rl.classifyLimit(402, null, zkBody), { kind: 'free-limit', waitSeconds: 19 });
+        assert.deepStrictEqual(rl.classifyLimit(402, null, '{"error":{"code":"FREE_LIMIT"}}'), { kind: 'free-limit', waitSeconds: 45 }, '간격을 안 알려 주면 Zero-Key 의 45초');
+        assert.deepStrictEqual(rl.classifyLimit(402, null, '{"error":{"message":"Payment required"}}'), { kind: 'payment', waitSeconds: 0 });
+        assert.deepStrictEqual(rl.classifyLimit(429, '30', 'Retry after 5s'), { kind: 'rate-limit', waitSeconds: 30 }, '머리말이 본문보다 먼저');
+        assert.deepStrictEqual(rl.classifyLimit(503, null, 'The Classic API is at its limit right now. Retry after 10s'), { kind: 'busy', waitSeconds: 10 });
+        const now = Date.parse('2026-12-08T00:00:00Z');
+        assert.ok(rl.retryAfterHeaderSeconds(new Date(now + 120000).toUTCString(), now) === 120 && rl.retryAfterHeaderSeconds('1.5') === 2 && rl.retryAfterHeaderSeconds('soon') === 0);
+        assert.ok(rl.waitText(45) === '45초' && rl.waitText(180) === '3분' && rl.waitText(7200) === '2시간');
+        console.log('  ✓ fetchWithRetry: 무료 간격 제한(402 FREE_LIMIT)은 알려 준 시간만큼 기다렸다 재시도, 결제 필요 402 는 바로 돌려준다 (공용 rateLimit 판단 포함)');
     }
     const s25Dir = 'engine-suite25-tmp';
     const s25Abs = path.join(workspaceRoot, s25Dir);

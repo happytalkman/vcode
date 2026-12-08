@@ -174,6 +174,10 @@ async function shimTests() {
         {
             const now = Date.parse('2026-12-06T00:00:00Z');
             check('음성: 한도에 걸렸을 때 기다릴 시간을 읽고 말로 바꾼다', ve.retryAfterSeconds('45') === 45 && ve.retryAfterSeconds(new Date(now + 120000).toUTCString(), now) === 120 && ve.retryAfterSeconds('nonsense') === 0 && ve.retryAfterSeconds('') === 0 && ve.retryAfterSeconds('999999') === 86400 && ve.waitText(45) === '45초' && ve.waitText(180) === '3분' && ve.waitText(7200) === '2시간');
+            // Zero-Key 는 기다릴 시간을 본문에만 적고, 간격 제한을 402 로 보낸다: 결제 필요 402 와 갈라야 "기다리세요"가 맞는 말이 된다
+            const zk = ve.classifyLimit(402, null, '{"error":{"code":"FREE_LIMIT","message":"Free limit reached: 1 reply every 45 seconds per IP. Retry after 19s, or use a key"}}');
+            const pay = ve.classifyLimit(402, null, '{"error":{"message":"Payment required"}}');
+            check('음성: 한도 응답을 코딩 엔진과 같은 공용 모듈로 가린다 (본문의 Retry after, 402 간격 제한 · 결제 필요)', zk.kind === 'free-limit' && zk.waitSeconds === 19 && pay.kind === 'payment' && ve.classifyLimit(429, '30', '').waitSeconds === 30);
             const sl = require('./voice-stt-local.cjs');
             const cache = fs.mkdtempSync(path.join(os.tmpdir(), 'hyperagent-models-'));
             const before = sl.isDownloaded('base', cache);

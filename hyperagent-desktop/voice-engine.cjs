@@ -5,6 +5,16 @@
  * LLM 과 클라우드 인식은 모두 OpenAI 호환 API 로 부른다.
  */
 
+// 한도 응답 해석(Retry-After · 본문의 "Retry after Ns" · 402 무료 간격 제한과 결제 필요 구분)은 코딩 엔진과 같은 모듈을 쓴다.
+// 위치는 main.cjs 의 EXTENSION_DIR 과 같은 순서로 찾는다: 환경 변수 → 설치판(resources/app/extension) → 개발 폴더.
+const rateLimit = (() => {
+    const path = require('path'), fs = require('fs');
+    const dirs = [process.env.HYPERAGENT_EXTENSION_DIR, path.join(__dirname, 'extension'), path.join(__dirname, '..', 'hyperagent-data', 'extensions', 'hyperagent-core')].filter(Boolean);
+    const dir = dirs.find(d => fs.existsSync(path.join(d, 'rateLimit.js')));
+    if (!dir) throw new Error('rateLimit.js 를 찾지 못했습니다: ' + dirs.join(', '));
+    return require(path.join(dir, 'rateLimit.js'));
+})();
+
 /** 답을 만드는 LLM. 모두 무료로 쓸 수 있는 길이다. */
 const LLM_PRESETS = {
     'zero-key': { label: 'Zero-Key (키 없이, 클라우드)', url: 'https://text.pollinations.ai/openai', model: 'openai', needsKey: false, note: '키가 필요 없습니다. 무료 한도가 작아 답이 늦거나 거절될 수 있습니다 (요청 사이 간격, 하루 횟수 제한). 말한 내용이 외부 서비스로 나갑니다.' },
@@ -275,21 +285,9 @@ function buildTranscriptionRequest(settings, wav, apiKey = '', boundary = `----h
     return { url, headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': `multipart/form-data; boundary=${boundary}` }, body: Buffer.concat(parts) };
 }
 
-/** Retry-After 머리말(초 또는 HTTP 날짜) → 기다릴 초. 모르면 0. */
-function retryAfterSeconds(value, now = Date.now()) {
-    const text = String(value || '').trim();
-    if (!text) return 0;
-    if (/^\d+$/.test(text)) return Math.min(86400, Number(text));
-    const at = Date.parse(text);
-    return Number.isFinite(at) ? Math.max(0, Math.min(86400, Math.ceil((at - now) / 1000))) : 0;
-}
-
-/** 기다릴 시간을 말로 ("45초", "3분", "2시간"). */
-function waitText(seconds) {
-    if (seconds < 90) return `${seconds}초`;
-    if (seconds < 5400) return `${Math.round(seconds / 60)}분`;
-    return `${Math.round(seconds / 3600)}시간`;
-}
+/** Retry-After 머리말(초 또는 HTTP 날짜) → 기다릴 초, 기다릴 시간을 말로. 코딩 엔진과 같은 공용 모듈. */
+const retryAfterSeconds = rateLimit.retryAfterHeaderSeconds;
+const waitText = rateLimit.waitText;
 
 /** Whisper 가 무음에서 지어내는 말(자막 문구 등)과 빈 결과를 거른다. */
 function cleanTranscript(text) {
@@ -299,4 +297,4 @@ function cleanTranscript(text) {
     return t;
 }
 
-module.exports = { LLM_PRESETS, STT_PRESETS, DEFAULTS, SYSTEM_PROMPT, FISH_DEFAULT_URL, FISH_CLOUD, GEMINI, buildGeminiKeyCheck, buildGeminiTranscription, buildGeminiChat, buildGeminiTts, parseGeminiOutput, geminiErrorText, normalizeSettings, isHttpUrl, isLanHttpUrl, buildFishTtsRequest, fishHealthUrl, trimHistory, buildChatRequest, parseChatReply, speakable, buildTranscriptionRequest, cleanTranscript, retryAfterSeconds, waitText };
+module.exports = { LLM_PRESETS, STT_PRESETS, DEFAULTS, SYSTEM_PROMPT, FISH_DEFAULT_URL, FISH_CLOUD, GEMINI, buildGeminiKeyCheck, buildGeminiTranscription, buildGeminiChat, buildGeminiTts, parseGeminiOutput, geminiErrorText, normalizeSettings, isHttpUrl, isLanHttpUrl, buildFishTtsRequest, fishHealthUrl, trimHistory, buildChatRequest, parseChatReply, speakable, buildTranscriptionRequest, cleanTranscript, retryAfterSeconds, waitText, classifyLimit: rateLimit.classifyLimit };
