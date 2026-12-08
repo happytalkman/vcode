@@ -1,7 +1,7 @@
 # 📋 제품 요구사항 정의서 (PRD v2.0) — HyperAgent IDE 2.0 (`vcode`)
 
 - **문서 버전**: v2.0 (최종 고도화 및 전체 개발 과정 통합본)
-- **작성일**: 2026년 10월 29일
+- **작성일**: 2026년 10월 29일 (2026년 12월 9일: Phase 9 데스크톱 앱 추가)
 - **공식 저장소**: [https://github.com/happytalkman/vcode](https://github.com/happytalkman/vcode) (`main` 브랜치)
 - **대상 제품**: **HyperAgent IDE 2.0** (VSCodium 기반 자율형 AI 코딩 스튜디오 & OpenCode 헤드리스 CLI/TUI)
 - **핵심 슬로건**: *Zed의 속도 × Cline의 자율성 × Goose의 레시피 × Cursor의 탭 예측 × OpenCode의 터미널 에이전트*
@@ -134,6 +134,28 @@
 3. **5대 메뉴 스튜디오 UI 확장 (`🏛️ 전자정부` 전용 탭) 및 6대 전자정부 자동화 레시피 추가 (`webview/index.html`, `recipes/egov-*.json`)**:
    - 스튜디오 상단 네비게이션을 **`💻 AI 코딩` | `🏛️ 전자정부` | `⚡ 작업 서비스` | `⏪ 타임머신` | `⚙️ 엔진/MCP`** 5대 메뉴로 확장하고, `@egov` 실시간 컨텍스트 멘션을 추가했습니다.
    - 6종의 전자정부 전용 Goose 자동화 레시피(`egov-crud-scaffold`, `egov-common-component-integrate`, `egov-mois-security-audit`, `egov-boot4-migration`, `egov-mybatis-sql-optimizer`, `egov-si-deliverables-gen`)를 추가하여 총 16종의 원클릭 레시피를 구축하고 **Suite 10 통합 테스트까지 10/10 전수 통과**를 검증했습니다.
+
+---
+
+### Phase 9: 독립 실행형 데스크톱 앱 HyperAgent Studio 1.0.x (`hyperagent-desktop/`, 2026년 12월)
+
+VSCodium 을 통째로 띄우지 않고도 같은 코딩 엔진(`hyperagent-core`)을 쓸 수 있도록, Electron 기반의 독립 앱을 따로 만들어 배포합니다. 배포와 업데이트 안내는 [egov.weaid.ai](https://egov.weaid.ai) 에서 합니다. 버전별 상세 내용은 `hyperagent-desktop/help/changelog.ko.md` 가 기준 문서이고, 아래는 요약입니다.
+
+1. **한 창에 스튜디오와 편집기 (1.0.0 ~ 1.0.14)**
+   - AI 코딩 스튜디오와 Monaco 편집기를 한 창에 둡니다. 빠른 파일 열기, 파일에서 찾기(대소문자 · 단어 단위 · 정규식, 별도 스레드에서 실행하고 15초 제한), 문제 목록, 변경 비교, Git 가지와 앞선 · 뒤처진 커밋 표시를 제공합니다.
+   - 에이전트가 고친 내용을 실행 전과 비교하고 파일별 또는 전체로 되돌릴 수 있습니다.
+   - 한국어 · 영어 설치 프로그램, 시작하기 화면(JDK 17 · Maven · Git 준비 상태 확인), 새 버전 알림(자동 설치는 하지 않음), 새로운 기능 화면, 진단 정보를 제공합니다.
+2. **음성 대화 어시스턴트 (1.0.15 ~ 1.0.16)**
+   - 음성 인식은 기본으로 PC 안에서 합니다(Whisper). 답을 만드는 LLM 은 Zero-Key, Ollama, 본인 키 중에서 고릅니다. 읽어 주기는 Windows 음성이 기본이고 Fish Audio(클라우드 또는 직접 띄운 서버)를 고를 수 있습니다.
+   - 받아쓴 말을 스튜디오 입력창에 넣어 코딩 작업으로 넘길 수 있습니다. 실행은 사용자가 Enter 를 눌러야 시작합니다.
+3. **1.0.16 이후 main 에 들어간 것 (다음 버전에 포함 예정)**
+   - 음성: Gemini(Google AI Studio 키)로 받아쓰기 · 답 · 읽어 주기. 스튜디오로 넘긴 코딩 작업이 끝나면 음성 창이 결과를 보여 주고 읽어 줍니다. Zero-Key 무료 한도에 걸렸을 때 PC 에 Ollama 모델이 있으면 바꿔 쓰기를 제안합니다.
+   - 코딩 엔진: Zero-Key 의 무료 간격 제한(`402 FREE_LIMIT`)을 만나면 멈추지 않고 안내된 시간만큼 기다렸다 이어 갑니다. 한도 응답 해석은 코딩 엔진과 음성 비서가 `rateLimit.js` 하나를 함께 씁니다.
+   - 온톨로지 분석: 바뀌지 않은 파일의 파싱 결과를 다시 써서 반복 분석이 빨라졌고, 영향 범위 분석과 내보내기 도구에 분석 범위(`target_path`)를 줄 수 있습니다.
+   - 실행 통계: 모델별 성공률과, 완료하지 못한 실행의 까닭을 보여 줍니다.
+4. **검증 체계**
+   - 코어 엔진 28개 스위트(`test-hyperagent-full.cjs`)와 데스크톱 점검(`hyperagent-desktop/test-desktop.cjs`, 실제 앱을 띄우는 `--app` 포함)을 둡니다. 테스트는 저장소의 추적 파일을 바꾸지 않습니다.
+   - CI 는 Ubuntu 와 Windows 에서 두 테스트를 모두 돌리도록 구성했습니다. 단, 2026-12-09 현재 GitHub 계정의 결제 문제로 CI 작업이 시작되지 않고 있어, 결제 설정을 고친 뒤 첫 실행 결과를 확인해야 합니다.
 
 ---
 
