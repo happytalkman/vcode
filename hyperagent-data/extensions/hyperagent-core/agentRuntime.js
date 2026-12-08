@@ -531,14 +531,47 @@ function retryDelayMs(response, attempt, baseMs, maxMs) {
 }
 
 /**
+ * 402 응답이 "결제 필요"가 아니라 무료 요금제의 요청 간격 제한인지 본문으로 가린다. 맞으면 기다릴 밀리초, 아니면 0.
+ * 근거(실제 실행 기록 .hyperagent/runs, 2026-12-06): Zero-Key(text.pollinations.ai)는 간격 제한을 429 가 아니라
+ *   402 {"error":{"code":"FREE_LIMIT","message":"Free limit reached: 1 reply every 45 seconds per IP. Retry after 19s, ..."}}
+ * 로 보낸다. 이것을 영구 실패로 보고 멈추면, 도구가 45초 안에 끝난 다음 턴에서 작업이 까닭 없이 끊긴다.
+ */
+async function freeLimitWaitMs(response, maxWaitMs) {
+    let text = '';
+    try { text = await response.clone().text(); } catch (e) { return 0; }
+    if (!/FREE_LIMIT|free limit|rate.?limit/i.test(text)) return 0;
+    const secs = retryAfterInText(text) || 45;
+    return Math.min(maxWaitMs, (secs + 1) * 1000);      // 1초 여유: 경계에서 다시 거절되지 않게
+}
+
+/** 본문의 "Retry after Ns" 안내(초). 없으면 0. */
+function retryAfterInText(text) { const m = /retry after\s*(\d+)\s*s/i.exec(String(text || '')); return m ? Number(m[1]) : 0; }
+
+/**
+ * 429 · 5xx 에 Retry-After 머리말이 없을 때 본문의 "Retry after Ns" 를 기다릴 시간으로 쓴다. 없으면 0.
+ * 근거(실제 실행 기록, 2026-12-06): Zero-Key 는 503 {"error":{"code":"SERVICE_UNAVAILABLE","message":"The Classic API is at
+ * its limit right now. Retry after 10s, ..."}} 처럼 기다릴 시간을 본문에만 적는다. 지수 백오프(1~3초)로는 재시도를 금방 다 써서 멈췄다.
+ */
+async function bodyRetryWaitMs(response, maxWaitMs) {
+    if (response.headers && typeof response.headers.get === 'function' && response.headers.get('retry-after')) return 0;
+    let text = '';
+    try { text = await response.clone().text(); } catch (e) { return 0; }
+    const secs = retryAfterInText(text);
+    return secs ? Math.min(maxWaitMs, (secs + 1) * 1000) : 0;
+}
+
+/**
  * 일시적 오류(429, 5xx, 네트워크 실패)를 지수 백오프로 재시도한다.
- * 402(결제), 413(요청 과대) 등은 다시 해도 같으므로 재시도하지 않는다.
+ * 402 는 결제 필요라 다시 해도 같아서 재시도하지 않는다. 단, 본문이 무료 요금제의 간격 제한(FREE_LIMIT, "Retry after Ns")이면
+ * 알려 준 시간만큼(최대 maxRateWaitMs, 기본 60초) 기다렸다 다시 한다. 429 · 5xx 도 Retry-After 머리말이 없고 본문에
+ * "Retry after Ns" 가 있으면 그 시간을 쓴다. 413(요청 과대) 등은 재시도하지 않는다.
  * 재시도를 다 쓰면 마지막 응답을 그대로 돌려주어 호출부가 우회/오류 처리를 하게 한다.
  */
 async function fetchWithRetry(doFetch, options = {}) {
     const retries = options.retries === undefined ? 2 : options.retries;
     const baseMs = options.baseDelayMs === undefined ? 1000 : options.baseDelayMs;
     const maxMs = options.maxDelayMs === undefined ? 20000 : options.maxDelayMs;
+    const maxRateWaitMs = options.maxRateWaitMs === undefined ? 60000 : options.maxRateWaitMs;
     const signal = options.signal;
     const retryable = (status) => status === 408 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504 || status === 529;
 
@@ -554,9 +587,15 @@ async function fetchWithRetry(doFetch, options = {}) {
             await abortableSleep(wait, signal);
             continue;
         }
-        if (response.ok || !retryable(response.status) || attempt >= retries) return response;
-        const wait = retryDelayMs(response, attempt, baseMs, maxMs);
-        if (options.onRetry) options.onRetry({ attempt: attempt + 1, retries, waitMs: wait, reason: `HTTP ${response.status}` });
+        if (response.ok || attempt >= retries) return response;
+        let wait = 0, reason = `HTTP ${response.status}`;
+        if (response.status === 402) {
+            wait = await freeLimitWaitMs(response, maxRateWaitMs);
+            if (!wait) return response;                     // 진짜 결제 필요: 재시도하지 않는다
+            reason = '무료 한도 — 요청 간격 제한';
+        } else if (!retryable(response.status)) return response;
+        else wait = (await bodyRetryWaitMs(response, maxRateWaitMs)) || retryDelayMs(response, attempt, baseMs, maxMs);
+        if (options.onRetry) options.onRetry({ attempt: attempt + 1, retries, waitMs: wait, reason });
         try { if (response.body && typeof response.body.cancel === 'function') await response.body.cancel(); } catch (e) { /* 무시 */ }
         await abortableSleep(wait, signal);
     }

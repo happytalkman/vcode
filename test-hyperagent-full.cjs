@@ -633,6 +633,7 @@ async function runTests() {
     assert.ok(blastRes.totalImpactedCount > 0, 'Blast radius must detect impacted nodes');
     assert.ok(['CRITICAL', 'HIGH', 'MEDIUM'].includes(blastRes.severity), 'Severity must be evaluated');
 
+    // 범위를 준다: 비우면 저장소 전체(VS Code 소스 포함 2,000개 파일)를 읽어 이 스위트만 90초 넘게 걸린다
     const blastToolRes = await agent.executeTool('analyze_ontology_blast_radius', { target_node: 'CalculatorDto', max_hops: 3 });
     assert.ok(blastToolRes.includes('Blast Radius') && blastToolRes.includes('파급 심각도'), 'Blast radius tool must return detailed report');
 
@@ -1333,6 +1334,26 @@ async function runTests() {
     // Suite 25: Engine reliability upgrades (apply_patch, edit matching, syntax checks, stuck detection, verification gate)
     console.log('[SUITE 25] Coding Engine Upgrades (apply_patch, Block-Anchor Edit, Syntax Guards, Stuck Detection, Verification Gate)...');
     const rt = require('./hyperagent-data/extensions/hyperagent-core/agentRuntime');
+    {
+        // 회귀: Zero-Key 의 무료 간격 제한(402 FREE_LIMIT "Retry after Ns")에 작업이 멈추지 않고 기다렸다 이어 간다 (실제 실행 기록의 응답 모양)
+        const freeLimit = () => new Response(JSON.stringify({ status: 402, success: false, error: { code: 'FREE_LIMIT', message: 'Free limit reached: 1 reply every 45 seconds per IP. Retry after 1s, or use a key' } }), { status: 402 });
+        let calls = 0; const waits = [];
+        const ok = await rt.fetchWithRetry(async () => (++calls < 2 ? freeLimit() : new Response('{}', { status: 200 })), { onRetry: (i) => waits.push(i) });
+        assert.strictEqual(ok.status, 200, '무료 간격 제한 뒤 다시 해서 성공해야 한다');
+        assert.strictEqual(calls, 2);
+        assert.ok(waits.length === 1 && waits[0].waitMs === 2000 && /무료 한도/.test(waits[0].reason), JSON.stringify(waits));
+        let payCalls = 0;
+        const pay = await rt.fetchWithRetry(async () => { payCalls++; return new Response('{"error":{"message":"Payment required"}}', { status: 402 }); });
+        assert.ok(pay.status === 402 && payCalls === 1, '결제 필요 402 는 재시도하지 않는다');
+        const capped = []; await rt.fetchWithRetry(async () => freeLimit(), { retries: 1, maxRateWaitMs: 300, onRetry: (i) => capped.push(i.waitMs) });
+        assert.deepStrictEqual(capped, [300], '기다리는 시간은 maxRateWaitMs 를 넘지 않는다');
+        // 503 인데 기다릴 시간이 머리말이 아니라 본문에만 있는 경우 (실제 응답: "The Classic API is at its limit right now. Retry after 10s")
+        const busy = () => new Response(JSON.stringify({ status: 503, success: false, error: { code: 'SERVICE_UNAVAILABLE', message: 'The Classic API is at its limit right now. Retry after 1s, or get a key' } }), { status: 503 });
+        let busyCalls = 0; const busyWaits = [];
+        const busyOk = await rt.fetchWithRetry(async () => (++busyCalls < 2 ? busy() : new Response('{}', { status: 200 })), { onRetry: (i) => busyWaits.push(i.waitMs) });
+        assert.ok(busyOk.status === 200 && busyCalls === 2 && busyWaits[0] === 2000, '본문의 Retry after 를 따라 기다린다: ' + JSON.stringify(busyWaits));
+        console.log('  ✓ fetchWithRetry: 무료 간격 제한(402 FREE_LIMIT)은 알려 준 시간만큼 기다렸다 재시도, 결제 필요 402 는 바로 돌려준다');
+    }
     const s25Dir = 'engine-suite25-tmp';
     const s25Abs = path.join(workspaceRoot, s25Dir);
     fs.rmSync(s25Abs, { recursive: true, force: true });
