@@ -981,7 +981,12 @@ async function start() {
     win.on('closed', () => log('window: closed'));
     app.on('child-process-gone', (e, details) => log(`child process gone: ${details && details.type} ${details && details.reason} (exit ${details && details.exitCode})`));
     app.on('will-quit', () => log('app: quitting'));
-    win.on('minimize', () => log('window: minimized'));
+    // 앱은 스스로 창을 내리지 않는다 (minimize 를 부르는 곳이 없다). 내려졌다면 밖에서 온 것이므로(작업 표시줄 · Win+D 등),
+    // 그때 창이 앞에 있었는지를 함께 남겨 둔다: 앞에 없던 창이 내려졌다면 사용자가 이 창을 눌러서가 아니라 한꺼번에 내려진 것이다.
+    let blurredAt = win.isFocused() ? 0 : Date.now();
+    win.on('blur', () => { blurredAt = Date.now(); });
+    win.on('focus', () => { blurredAt = 0; });
+    win.on('minimize', () => log(`window: minimized (${blurredAt && Date.now() - blurredAt > 300 ? `in the background for ${Math.round((Date.now() - blurredAt) / 1000)}s` : 'was in front'})`));
     win.on('restore', () => log('window: restored from minimize'));
     win.on('page-title-updated', (e) => e.preventDefault());
     win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });

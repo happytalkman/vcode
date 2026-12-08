@@ -376,7 +376,7 @@ async function runTests() {
         path.join(workspaceRoot, 'bin/hyperagent-cli.js'),
         '--code-graph',
         'hyperagent-data/extensions/hyperagent-core'
-    ], { encoding: 'utf8', timeout: 10000 });
+    ], { encoding: 'utf8', timeout: 60000 });   // 평소 0.3~2.5초. 디스크가 멈칫하는 PC 에서 10초를 넘긴 적이 있어 넉넉히 둔다
     assert.ok(cliOut.includes('AST / Repo-Map') && cliOut.includes('flowchart LR'), 'CLI --code-graph failed');
     console.log('  ✔ Verified Headless CLI (--code-graph, --egov-msa, --egov-crud, --egov-audit, --egov-monolith-to-msa).');
 

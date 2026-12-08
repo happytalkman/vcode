@@ -622,9 +622,10 @@ async function appTests() {
         async function ensureWindowShown(where) {
             const minimized = async () => (await evaluate('workbench.html', 'window.screenX')) <= -30000;
             if (!(await minimized())) return;
-            const when = (readLog().split('\n').filter(l => l.includes('window: minimized')).pop() || '').slice(0, 24);
+            const minimizeLine = readLog().split('\n').filter(l => l.includes('window: minimized')).pop() || '';
+            const when = minimizeLine.slice(0, 24), how = (/minimized \(([^)]*)\)/.exec(minimizeLine) || [])[1] || '';
             const before = when ? checkTimes.filter(c => c.at <= when).pop() : null, after = when ? checkTimes.find(c => c.at > when) : null;
-            console.log(`    (창이 최소화돼 있어 되살립니다: ${where}. 최소화된 때 ${when || '?'} — 직전에 끝난 점검 "${before ? before.name : '?'}", 그때 하던 점검 "${after ? after.name : '?'}")`);
+            console.log(`    (창이 최소화돼 있어 되살립니다: ${where}. 최소화된 때 ${when || '?'}${how ? ` (${how})` : ''}, 앱이 스스로 내리는 일은 없으므로 밖에서 내린 것입니다 — 직전에 끝난 점검 "${before ? before.name : '?'}", 그때 하던 점검 "${after ? after.name : '?'}")`);
             const envShow = { ...env }; delete envShow.HYPERAGENT_DESKTOP_DEBUG_PORT;
             await new Promise((resolve) => { const c = packagedExe ? cp.spawn(packagedExe, [workspaceRoot], { env: envShow, stdio: 'ignore' }) : cp.spawn(electron, [__dirname, workspaceRoot], { env: envShow, stdio: 'ignore' }); extraChildren.push(c); const timer = setTimeout(() => { try { c.kill(); } catch (e) { /* 무시 */ } resolve(); }, 60000); c.on('exit', () => { clearTimeout(timer); resolve(); }); });
             await waitFor(async () => !(await minimized()), 15000, 500);
