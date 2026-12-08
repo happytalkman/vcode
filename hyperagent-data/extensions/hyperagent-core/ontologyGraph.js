@@ -94,7 +94,8 @@ class OntologyGraphEngine {
             const entries = fs.readdirSync(dir, { withFileTypes: true });
 
             for (const entry of entries) {
-                if (['node_modules', '.git', 'vscodium', '.hyperagent', 'dist', 'build', '.idea', 'egovframe-common-components'].includes(entry.name)) continue;
+                // 빌드 산출물(out · target · .gradle 등)은 원본의 복사본이라 그래프를 부풀리고 읽는 시간만 늘린다
+                if (['node_modules', '.git', 'vscodium', '.hyperagent', 'dist', 'build', 'out', 'target', 'coverage', '.next', '.gradle', '.venv', '__pycache__', '.idea', 'egovframe-common-components'].includes(entry.name)) continue;
                 const full = path.join(dir, entry.name);
 
                 if (entry.isDirectory()) {

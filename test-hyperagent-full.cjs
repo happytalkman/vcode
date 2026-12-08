@@ -634,7 +634,7 @@ async function runTests() {
     assert.ok(['CRITICAL', 'HIGH', 'MEDIUM'].includes(blastRes.severity), 'Severity must be evaluated');
 
     // 범위를 준다: 비우면 저장소 전체(VS Code 소스 포함 2,000개 파일)를 읽어 이 스위트만 90초 넘게 걸린다
-    const blastToolRes = await agent.executeTool('analyze_ontology_blast_radius', { target_node: 'CalculatorDto', max_hops: 3 });
+    const blastToolRes = await agent.executeTool('analyze_ontology_blast_radius', { target_node: 'CalculatorDto', max_hops: 3, target_path: 'egov-msa-generated/calculator-service' });
     assert.ok(blastToolRes.includes('Blast Radius') && blastToolRes.includes('파급 심각도'), 'Blast radius tool must return detailed report');
 
     const govRes = ontologyEngine.auditOntologyGovernance('egov-msa-generated/calculator-service');
@@ -647,7 +647,7 @@ async function runTests() {
     const jsonLdExport = ontologyEngine.exportOntology('json-ld', 'egov-msa-generated/calculator-service');
     assert.ok(jsonLdExport.content.includes('@context') && jsonLdExport.content.includes('@graph'), 'JSON-LD export must contain @context and @graph');
 
-    const exportToolRes = await agent.executeTool('export_ontology_graph', { format: 'cypher' });
+    const exportToolRes = await agent.executeTool('export_ontology_graph', { format: 'cypher', target_path: 'egov-msa-generated/calculator-service' });
     assert.ok(exportToolRes.includes('Neo4j Cypher'), 'Export tool must return Cypher export');
 
     await serverRunner.startServer({ port: 8997, openBrowser: false });
@@ -2132,6 +2132,56 @@ async function runTests() {
     console.log(`║  🎉 ALL 28 NEXT-GEN SUITES PASSED IN ${String(totalMs + 'ms').padEnd(8)} (100% INTEGRITY)      ║`);
     console.log('╚══════════════════════════════════════════════════════════════════════╝');
 }
+
+// 테스트가 만드는 산출물(eGov 생성 코드 · 엔티티 · 보고서 · 산출물 문서 · vsix)이 저장소의 추적 파일을 바꾸지 않게 한다.
+// 시작할 때 이 폴더들의 파일을 그대로 떠 두고, 끝날 때(실패하거나 Ctrl+C 로 멈춰도) 바이트 그대로 되돌리고 새로 생긴 파일은 지운다.
+// 실행 전에 손으로 고쳐 둔 내용도 그대로 남는다: 기준은 git 이 아니라 실행 직전의 작업 트리다.
+const GENERATED_DIRS = ['entities', 'egov-generated', 'egov-msa-generated', 'egov-vibe-app', 'egovvibe-output', 'functions', 'deliverables', 'examples/egov-cloud-msa-showcase'];
+function snapshotGeneratedDirs(root) {
+    const files = new Map(), dirs = new Set();
+    const walk = (abs) => {
+        dirs.add(abs);
+        for (const e of fs.readdirSync(abs, { withFileTypes: true })) {
+            const p = path.join(abs, e.name);
+            if (e.isDirectory()) walk(p); else if (e.isFile()) files.set(p, fs.readFileSync(p));
+        }
+    };
+    for (const d of GENERATED_DIRS) { const abs = path.join(root, d); if (fs.existsSync(abs)) walk(abs); }
+    return { root, files, dirs };
+}
+function restoreGeneratedDirs({ root, files, dirs }) {
+    let restored = 0, removed = 0;
+    const sweep = (abs) => {
+        for (const e of fs.readdirSync(abs, { withFileTypes: true })) {
+            const p = path.join(abs, e.name);
+            if (e.isDirectory()) {
+                sweep(p);
+                if (!dirs.has(p) && fs.readdirSync(p).length === 0) fs.rmdirSync(p);
+            } else if (!files.has(p)) { fs.rmSync(p, { force: true }); removed++; }
+        }
+    };
+    for (const d of GENERATED_DIRS) {
+        const abs = path.join(root, d);
+        if (!fs.existsSync(abs)) continue;
+        sweep(abs);
+        if (!dirs.has(abs) && fs.readdirSync(abs).length === 0) fs.rmdirSync(abs);
+    }
+    for (const [p, buf] of files) {
+        if (fs.existsSync(p) && fs.readFileSync(p).equals(buf)) continue;
+        fs.mkdirSync(path.dirname(p), { recursive: true });
+        fs.writeFileSync(p, buf);
+        restored++;
+    }
+    return { restored, removed };
+}
+const generatedSnapshot = snapshotGeneratedDirs(__dirname);
+process.on('exit', () => {
+    try {
+        const r = restoreGeneratedDirs(generatedSnapshot);
+        if (r.restored || r.removed) console.log(`(산출물 폴더를 실행 전 상태로 되돌림: 복원 ${r.restored}개, 새 파일 삭제 ${r.removed}개)`);
+    } catch (e) { console.error('산출물 폴더를 되돌리지 못했습니다:', e.message); }
+});
+process.on('SIGINT', () => process.exit(130));
 
 runTests().catch(err => {
     console.error('❌ Test Suite Failed:', err);

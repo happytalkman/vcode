@@ -841,7 +841,8 @@ const TOOLS_SCHEMA = [
                 type: 'object',
                 properties: {
                     target_node: { type: 'string', description: '영향도 분석 대상 노드 식별자 또는 이름 (예: CalculatorDto, TB_CALCULATOR)' },
-                    max_hops: { type: 'number', description: '최대 전파 홉 수 (기본값: 3)' }
+                    max_hops: { type: 'number', description: '최대 전파 홉 수 (기본값: 3)' },
+                    target_path: { type: 'string', description: '분석 범위로 삼을 소스 디렉토리 (기본값: 현재 워크스페이스). 큰 저장소에서는 대상 서비스 폴더로 좁히면 훨씬 빠릅니다' }
                 },
                 required: ['target_node']
             }
@@ -856,7 +857,8 @@ const TOOLS_SCHEMA = [
                 type: 'object',
                 properties: {
                     format: { type: 'string', description: '내보낼 포맷: json-ld, cypher, turtle (기본값: json-ld)' },
-                    output_file: { type: 'string', description: '저장할 파일 경로 (선택 사항)' }
+                    output_file: { type: 'string', description: '저장할 파일 경로 (선택 사항)' },
+                    target_path: { type: 'string', description: '내보낼 범위의 소스 디렉토리 (기본값: 현재 워크스페이스)' }
                 }
             }
         }
