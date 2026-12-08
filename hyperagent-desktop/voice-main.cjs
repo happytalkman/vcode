@@ -6,7 +6,6 @@
  * 키는 운영체제의 보호 저장소로 암호화해 둔다 (state 의 'secret:' 항목).
  */
 const path = require('path');
-const { clipboard } = require('electron');
 const { Worker } = require('worker_threads');
 const engine = require('./voice-engine.cjs');
 const audio = require('./voice-audio.cjs');
@@ -21,7 +20,8 @@ function asFloat32(data) {
     return new Float32Array(0);
 }
 
-function createVoice({ BrowserWindow, ipcMain, session, shell, state, log, appDir, dataDir, icon, zoomFactor, parentWindow, putStudioPrompt, version }) {
+// electron 은 넘겨받는다: 이 모듈을 맨 위에서 require('electron') 하면 Electron 없이(점검 · CI) 불러올 수 없다
+function createVoice({ BrowserWindow, ipcMain, session, shell, clipboard = require('electron').clipboard, state, log, appDir, dataDir, icon, zoomFactor, parentWindow, putStudioPrompt, version }) {
     let win = null, worker = null, seq = 0;
     const waiting = new Map();      // id → resolve
 

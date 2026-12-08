@@ -917,7 +917,7 @@ let voice = null;
 function ensureVoice() {
     if (!voice) {
         voice = require('./voice-main.cjs').createVoice({
-            BrowserWindow, ipcMain, session, shell, state, log, appDir: APP_DIR, dataDir: DATA_DIR, version: APP_META.version, zoomFactor,
+            BrowserWindow, ipcMain, session, shell, clipboard, state, log, appDir: APP_DIR, dataDir: DATA_DIR, version: APP_META.version, zoomFactor,
             icon: () => { try { return nativeImage.createFromBuffer(makeIconPng(256)); } catch (e) { return undefined; } },
             parentWindow: () => (win && !win.isDestroyed() ? win : null), putStudioPrompt
         });
