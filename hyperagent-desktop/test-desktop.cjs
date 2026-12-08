@@ -447,6 +447,13 @@ async function shimTests() {
         }
         // 릴리스 올리기 도구 (순수 함수)
         const rel2 = require('./release.cjs');
+        {
+            // 설치본 점검 기록: 지금 설치 파일로 통과한 기록일 때만 올릴 수 있다
+            const stamp = { size: 100, mtimeMs: 5 }, good = { version: '1.2.3', ok: true, summary: '통과: 193개 통과, 0개 실패', at: '2026-01-01T00:00:00.000Z', installer: { size: 100, mtimeMs: 5 } };
+            const st = (record, version = '1.2.3', s = stamp) => rel2.packageCheckState(record, version, s);
+            const states = { good: st(good), none: st(null), other: st(good, '1.2.4'), changed: st(good, '1.2.3', { size: 101, mtimeMs: 5 }), gone: st(good, '1.2.3', null), failed: st({ ...good, ok: false, summary: '실패: 192개 통과, 1개 실패' }) };
+            check('릴리스 도구: 설치본 점검은 지금 설치 파일로 통과한 기록만 인정한다 (없음 · 다른 버전 · 파일이 바뀜 · 실패는 막는다)', states.good.ok && states.good.reason.includes('193개') && !states.none.ok && !states.other.ok && /1\.2\.3/.test(states.other.reason) && !states.changed.ok && /바뀌었습니다/.test(states.changed.reason) && !states.gone.ok && !states.failed.ok && states.failed.reason.includes('1개 실패') && rel2.installerStamp(path.join(__dirname, 'no-such-file.exe')) === null && rel2.installerStamp(__filename).size > 0, states);
+        }
         const A = 'a'.repeat(64), B = 'b'.repeat(64), C = 'c'.repeat(64);
         const merged = rel2.mergeChecksums(`${A} HyperAgent-Studio-Setup-1.0.1-x64.exe\nnot a checksum line\n${B} HyperAgent-Studio-Setup-1.0.2-x64.exe\n`, 'HyperAgent-Studio-Setup-1.0.2-x64.exe', C);
         check('릴리스 도구: 체크섬 파일은 이 버전 줄을 바꾸고 다른 버전 줄은 남긴다', merged === `${C} HyperAgent-Studio-Setup-1.0.2-x64.exe\n${A} HyperAgent-Studio-Setup-1.0.1-x64.exe\n` && rel2.mergeChecksums('', 'x.exe', A) === `${A} x.exe\n`, merged);

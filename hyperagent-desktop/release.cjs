@@ -1,5 +1,5 @@
 /**
- * HyperAgent Studio 릴리스 올리기.  node release.cjs [--build] [--notes <파일>] [--publish] [--skip-download-check]
+ * HyperAgent Studio 릴리스 올리기.  node release.cjs [--build] [--check-package] [--notes <파일>] [--publish] [--skip-download-check] [--skip-package-check]
  *
  * 릴리스 노트는 변경 내역(help/changelog.ko.md)의 이 버전 항목으로 만든다 (dist/release-notes-<버전>.md).
  * --notes 로 파일을 주면 그것을 대신 쓴다. 변경 내역에 이 버전 항목이 없으면 올리지 않는다.
@@ -9,6 +9,9 @@
  *
  * 하는 일 (버전은 package.json 의 version):
  *   1. 설치 파일 확인 (dist/HyperAgent-Studio-Setup-<버전>-x64.exe, --build 면 먼저 만든다)
+ *      설치본 점검: 설치 파일에 담긴 패키지(dist/HyperAgent Studio-win32-x64)의 실행 파일로 앱 점검을 돌린다.
+ *      --build 뒤에 저절로 돌고, --check-package 로 따로 돌릴 수 있다. 결과는 dist/package-check-<버전>.json 에 남고,
+ *      지금 설치 파일로 통과한 기록이 없으면 올리지 않는다 (--skip-package-check 로 건너뛸 수 있다).
  *   2. 체크섬: dist/SHA256SUMS.txt (이 버전), dist/SHA256SUMS-site.txt (사이트에 있는 이전 버전 줄을 유지)
  *   3. GitHub 릴리스 hyperagent-studio-v<버전> 에 설치 파일 + 체크섬
  *   4. Cloudflare R2 (egov.weaid.ai 의 내려받기) 에 설치 파일 + 체크섬
@@ -30,6 +33,7 @@ const ROOT = path.join(APP_DIR, '..');
 const SITE = 'https://egov.weaid.ai';
 const BUCKET = 'hyperagent-studio-releases';
 const REPO = 'happytalkman/vcode';
+const PRODUCT = 'HyperAgent Studio';   // build.cjs 가 만드는 패키지 폴더 · 실행 파일의 이름
 
 const installerName = (version) => `HyperAgent-Studio-Setup-${version}-x64.exe`;
 const tagName = (version) => `hyperagent-studio-v${version}`;
@@ -111,6 +115,41 @@ function makeShareImage(landing) {
     } catch (err) { return { ok: false, out: String(err && err.message) }; }
 }
 
+/** 설치 파일이 점검한 뒤로 바뀌지 않았는지 가릴 표식 (크기 · 고친 시각). */
+function installerStamp(installer) {
+    try { const st = fs.statSync(installer); return { size: st.size, mtimeMs: Math.round(st.mtimeMs) }; } catch (e) { return null; }
+}
+/** 설치본 점검 기록이 지금 설치 파일의 통과 기록인지 본다. → { ok, reason } */
+function packageCheckState(record, version, stamp) {
+    if (!record) return { ok: false, reason: '점검한 기록이 없습니다' };
+    if (record.version !== version) return { ok: false, reason: `다른 버전(${record.version})의 기록입니다` };
+    if (!stamp || !record.installer || record.installer.size !== stamp.size || record.installer.mtimeMs !== stamp.mtimeMs) return { ok: false, reason: '점검한 뒤에 설치 파일이 바뀌었습니다' };
+    if (!record.ok) return { ok: false, reason: `점검이 실패했습니다 (${record.summary || '?'})` };
+    return { ok: true, reason: `${record.summary || '통과'} (${record.at || '?'})` };
+}
+/** 설치 파일에 담긴 패키지의 실행 파일로 앱 점검(test-desktop.cjs --app)을 돌리고 결과를 남긴다. → 기록 */
+function runPackageCheck({ dist, version, installer, say }) {
+    const packageDir = path.join(dist, `${PRODUCT}-${process.platform}-${process.arch}`);
+    const exe = path.join(packageDir, process.platform === 'win32' ? `${PRODUCT}.exe` : 'hyperagent-studio');
+    const record = { version, at: new Date().toISOString(), ok: false, summary: '', installer: installerStamp(installer) };
+    let packed = '';
+    try { packed = JSON.parse(fs.readFileSync(path.join(packageDir, 'resources', 'app', 'package.json'), 'utf8')).version; } catch (e) { /* 아래에서 알린다 */ }
+    if (!fs.existsSync(exe)) record.summary = `패키지의 실행 파일이 없습니다: ${exe}`;
+    else if (packed !== version) record.summary = `패키지의 버전(${packed || '?'})이 ${version} 이 아닙니다 — --build 로 다시 만드세요`;
+    else {
+        say(`  ${exe}`);
+        const res = cp.spawnSync(process.execPath, [path.join(APP_DIR, 'test-desktop.cjs'), '--app'], { encoding: 'utf8', env: { ...process.env, HYPERAGENT_DESKTOP_EXE: exe }, maxBuffer: 64 * 1024 * 1024, timeout: 30 * 60000 });
+        const lines = `${res.stdout || ''}${res.stderr || ''}`.split(/\r?\n/);
+        for (const l of lines.filter(x => /^\s*✗/.test(x))) say(`  ${l.trim().slice(0, 400)}`);
+        record.ok = res.status === 0;
+        record.summary = (lines.filter(x => /^(통과|실패):/.test(x)).pop() || (res.error ? String(res.error.message) : `exit ${res.status}`)).trim();
+    }
+    say(`  ${record.ok ? '✓' : '✗'} ${record.summary}`);
+    fs.mkdirSync(dist, { recursive: true });
+    fs.writeFileSync(path.join(dist, `package-check-${version}.json`), JSON.stringify(record, null, 2));
+    return record;
+}
+
 async function main() {
     const args = process.argv.slice(2);
     const has = (flag) => args.includes(flag);
@@ -137,6 +176,12 @@ async function main() {
     say('\n[1] 설치 파일');
     if (!fs.existsSync(installer)) problems.push(`설치 파일이 없습니다: ${installer}  (npm run dist:installer 또는 --build)`);
     else say(`  ${name}  ${(fs.statSync(installer).size / 1024 / 1024).toFixed(1)}MB`);
+    // 설치본 점검: 방금 만들었거나(--build) 따로 시켰으면(--check-package) 돌린다
+    const skipPackageCheck = has('--skip-package-check');
+    if (fs.existsSync(installer) && !skipPackageCheck && (has('--build') || has('--check-package'))) {
+        say('\n[1] 설치본 점검 (몇 분 걸립니다)');
+        runPackageCheck({ dist, version, installer, say });
+    }
 
     // 준비 상태
     say('\n[준비 상태]');
@@ -155,6 +200,14 @@ async function main() {
     let siteSums = '';
     try { const r = await fetch(`${SITE}/download/SHA256SUMS.txt`, { signal: AbortSignal.timeout(20000) }); if (r.ok) siteSums = await r.text(); } catch (e) { /* 사이트에 아직 없음 */ }
     say(`  사이트의 체크섬 파일: ${siteSums ? siteSums.trim().split('\n').length + '줄' : '없음'}`);
+    if (skipPackageCheck) say('  설치본 점검: 건너뜀 (--skip-package-check)');
+    else if (fs.existsSync(installer)) {
+        let record = null;
+        try { record = JSON.parse(fs.readFileSync(path.join(dist, `package-check-${version}.json`), 'utf8')); } catch (e) { /* 기록 없음 */ }
+        const checked = packageCheckState(record, version, installerStamp(installer));
+        say(`  설치본 점검: ${checked.ok ? '통과 — ' : ''}${checked.reason}`);
+        if (!checked.ok) problems.push(`설치본 점검을 통과한 기록이 없습니다: ${checked.reason}. node release.cjs --check-package 로 돌리세요 (건너뛰려면 --skip-package-check).`);
+    }
     let notes = argOf('--notes');
     if (notes && !fs.existsSync(notes)) problems.push(`릴리스 노트 파일이 없습니다: ${notes}`);
     if (!notes) {
@@ -253,6 +306,6 @@ async function main() {
     process.exitCode = ok ? 0 : 1;
 }
 
-module.exports = { mergeChecksums, bumpReferences, setLatestVersion, setPageVersion, installerName, tagName, makeShareImage, setPageChangelog, setSitemapDate };
+module.exports = { mergeChecksums, bumpReferences, setLatestVersion, setPageVersion, installerName, tagName, makeShareImage, setPageChangelog, setSitemapDate, packageCheckState, installerStamp };
 
 if (require.main === module) main().catch(err => { console.error(String(err && err.message || err)); process.exitCode = 1; });
