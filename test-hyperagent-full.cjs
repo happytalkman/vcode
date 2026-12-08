@@ -2020,6 +2020,20 @@ async function runTests() {
     const ins = reopened.insights();
     assert.ok(ins.runs === 4 && ins.done === 2 && ins.stopped === 1 && ins.error === 1 && ins.successRate === 0.5, `Insight counts: ${JSON.stringify(ins)}`);
     assert.ok(ins.toolCalls === 4 && ins.failedToolCalls === 2 && ins.tokensIn === 400 && ins.tokensOut === 40);
+    assert.deepStrictEqual(ins.stopReasons, [{ name: '사유', runs: 2 }], 'Runs that did not finish are grouped by their note');
+    {
+        // 모델별 성공률과 완료하지 못한 까닭 (숫자만 다른 까닭은 하나로 모은다)
+        const { computeInsights } = require('./hyperagent-data/extensions/hyperagent-core/engineHistory');
+        const e = (model, status, statusNote, ms) => ({ model, status, statusNote, startedAt: 1000, endedAt: 1000 + ms, tools: {}, fileList: [] });
+        const byModel = computeInsights([e('openai', 'done', '', 4000), e('openai', 'error', 'HTTP 402 — retry after 19s', 1000), e('openai', 'error', 'HTTP 402 — retry after 45s', 1000), e('ollama/local', 'done', '', 2000), e('', 'stopped', '', 10)]);
+        assert.deepStrictEqual(byModel.models, [
+            { name: 'openai', runs: 3, done: 1, successRate: 1 / 3, avgDurationMs: 2000 },
+            { name: 'ollama/local', runs: 1, done: 1, successRate: 1, avgDurationMs: 2000 },
+            { name: '(모델 미상)', runs: 1, done: 0, successRate: 0, avgDurationMs: 10 }
+        ]);
+        assert.deepStrictEqual(byModel.stopReasons, [{ name: 'HTTP N — retry after Ns', runs: 2 }, { name: '(중단, 까닭 기록 없음)', runs: 1 }]);
+        assert.deepStrictEqual([computeInsights([]).models, computeInsights([]).stopReasons], [[], []]);
+    }
     assert.deepStrictEqual(ins.failingTools.map(t => [t.name, t.failed, t.calls]), [['edit_file', 1, 1], ['run_terminal_command', 1, 2]]);
     assert.ok(ins.slowTools.length === 1 && ins.slowTools[0].name === 'run_terminal_command' && ins.slowTools[0].avgMs >= 600 && ins.slowTools[0].avgMs <= 900, `Slow tools need at least two calls and report the average: ${JSON.stringify(ins.slowTools)}`);
     assert.deepStrictEqual(ins.hotFiles, [{ file: 'src/pay.js', runs: 4 }]);

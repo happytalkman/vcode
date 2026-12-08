@@ -107,11 +107,15 @@ function computeInsights(entries) {
         runs, done: 0, stopped: 0, error: 0, successRate: 0,
         avgDurationMs: 0, avgTurns: 0, avgToolCalls: 0, tokensIn: 0, tokensOut: 0,
         toolCalls: 0, failedToolCalls: 0,
-        failingTools: [], slowTools: [], busyTools: [], hotFiles: [], recent: []
+        failingTools: [], slowTools: [], busyTools: [], hotFiles: [], recent: [],
+        models: [],        // 모델별 실행 수 · 성공률 · 평균 시간: 어느 모델(공급자)이 이 작업 폴더에서 잘 되는지
+        stopReasons: []    // 완료하지 못한 실행이 남긴 까닭(statusNote)을 많은 순으로
     };
     if (runs === 0) return out;
     const tools = {};
     const files = {};
+    const models = {};
+    const reasons = {};
     let duration = 0;
     let turns = 0;
     for (const e of entries) {
@@ -127,7 +131,16 @@ function computeInsights(entries) {
             a.calls += t.n; a.failed += t.fail; a.ms += t.ms;
         }
         for (const f of e.fileList || []) files[f] = (files[f] || 0) + 1;
+        const m = models[e.model || ''] || (models[e.model || ''] = { name: e.model || '(모델 미상)', runs: 0, done: 0, ms: 0 });
+        m.runs++; if (e.status === 'done') m.done++; m.ms += Math.max(0, (e.endedAt || e.startedAt) - e.startedAt);
+        if (e.status !== 'done') {
+            // 숫자(초 · 횟수 · 상태 코드 뒤의 값)는 지워 같은 까닭끼리 모은다
+            const why = String(e.statusNote || '').replace(/\d+(\.\d+)?/g, 'N').replace(/\s+/g, ' ').trim().slice(0, 80) || (e.status === 'error' ? '(오류, 까닭 기록 없음)' : '(중단, 까닭 기록 없음)');
+            reasons[why] = (reasons[why] || 0) + 1;
+        }
     }
+    out.models = Object.values(models).map(m => ({ name: m.name, runs: m.runs, done: m.done, successRate: m.done / m.runs, avgDurationMs: Math.round(m.ms / m.runs) })).sort((a, b) => b.runs - a.runs).slice(0, 5);
+    out.stopReasons = Object.entries(reasons).map(([name, n]) => ({ name, runs: n })).sort((a, b) => b.runs - a.runs).slice(0, 5);
     out.successRate = out.done / runs;
     out.avgDurationMs = Math.round(duration / runs);
     out.avgTurns = Math.round(turns / runs * 10) / 10;

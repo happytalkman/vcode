@@ -1011,6 +1011,8 @@ class HyperAgentCore {
                     `- 도구 호출 ${ins.toolCalls}회 중 실패 ${ins.failedToolCalls}회 (${pct(ins.toolCalls ? ins.failedToolCalls / ins.toolCalls : 0)})`,
                     `- 토큰: 입력 ${ins.tokensIn} · 출력 ${ins.tokensOut}`
                 ];
+                if (ins.models.length) out.push('- 모델별 성공률: ' + ins.models.map(m => `${m.name} ${m.done}/${m.runs}건 (${pct(m.successRate)})`).join(', '));
+                if (ins.stopReasons.length) out.push('- 완료하지 못한 까닭: ' + ins.stopReasons.map(r => `${r.name} (${r.runs}건)`).join(', '));
                 if (ins.failingTools.length) out.push('- 자주 실패하는 도구: ' + ins.failingTools.map(t => `${t.name} ${t.failed}/${t.calls}회`).join(', '));
                 if (ins.slowTools.length) out.push('- 느린 도구(평균): ' + ins.slowTools.map(t => `${t.name} ${secs(t.avgMs)}`).join(', '));
                 if (ins.hotFiles.length) out.push('- 여러 실행에서 고친 파일: ' + ins.hotFiles.map(f => `${f.file} (${f.runs}건)`).join(', '));
