@@ -67,8 +67,17 @@
 </div>
 <div id="settings">
     <div class="top"><h1>설정</h1><button id="btnSettingsClose">닫기</button></div>
+    <h2>Gemini (Google AI Studio)</h2>
+    <div class="hint">키 만들기: <a id="geminiKeyLink" target="_blank"></a> (Google 계정으로 로그인 → Create API key). 이 키 하나로 받아쓰기 · 답 · 읽어 주기를 모두 Gemini 로 할 수 있습니다. 말한 소리와 답의 글이 Google 로 나갑니다 (Google 쪽에 남기지 않도록 보냅니다).</div>
+    <div class="row"><span>API 키</span><input type="password" id="sGeminiKey" autocomplete="off" spellcheck="false"></div>
+    <div class="row"><span></span><button class="plain" id="btnGeminiPaste" title="클립보드의 키를 붙여 넣습니다">붙여넣기</button><button class="plain" id="btnGeminiClear" title="입력한 키와 저장된 키를 지웁니다">지우기</button><button id="btnGeminiSave" title="키를 저장합니다 (운영체제 보호 저장소에 암호화)">저장</button><button class="plain" id="btnGeminiCheck" title="저장된 키로 Gemini 에 접속해 봅니다">확인</button><button class="plain" id="btnGeminiTest" title="마이크 없이 받아쓰기 → 답 → 읽어 주기를 차례로 해 봅니다">테스트</button></div>
+    <div class="row"><span></span><span id="geminiState" style="flex:1;white-space:pre-line"></span></div>
+    <div class="row"><span>대화 모델</span><select id="sGeminiModel"></select></div>
+    <div class="row"><span>읽기 모델</span><select id="sGeminiTtsModel"></select></div>
+    <div class="row"><span>목소리</span><select id="sGeminiVoice"></select></div>
+    <div class="row"><span></span><button id="btnGeminiAll" title="받아쓰기 · 답 · 읽어 주기를 모두 Gemini 로 바꾸고 저장합니다">Gemini 로 모두 쓰기</button></div>
     <h2>음성 인식 (말 → 글)</h2>
-    <div class="row"><span>처리하는 곳</span><select id="sStt"><option value="local">PC 안에서 (Whisper, 무료)</option><option value="cloud">클라우드 (본인 키)</option></select></div>
+    <div class="row"><span>처리하는 곳</span><select id="sStt"><option value="local">PC 안에서 (Whisper, 무료)</option><option value="gemini">Gemini (위의 키)</option><option value="cloud">클라우드 (본인 키)</option></select></div>
     <div id="localBox">
         <div class="row"><span>모델</span><select id="sLocalModel"></select></div>
         <div class="hint" id="localHint"></div>
@@ -91,7 +100,7 @@
     <div class="row"><span></span><button class="plain" id="btnTestLlm" title="설정을 저장하고 짧은 질문 하나를 보내 봅니다">연결 시험</button><span id="llmTest" style="flex:1"></span></div>
     <h2>읽어 주기 (글 → 소리)</h2>
     <div class="row"><span>답을 읽어 주기</span><label><input type="checkbox" id="sSpeak"> 켬</label></div>
-    <div class="row"><span>읽는 곳</span><select id="sTts"><option value="windows">Windows 음성 (이 PC 안)</option><option value="fish-cloud">Fish Audio 클라우드 (자연스러운 최신 음성, 본인 키)</option><option value="fish">Fish 음성 서버 (직접 띄운 서버)</option></select></div>
+    <div class="row"><span>읽는 곳</span><select id="sTts"><option value="windows">Windows 음성 (이 PC 안)</option><option value="gemini">Gemini 음성 (위의 키)</option><option value="fish-cloud">Fish Audio 클라우드 (자연스러운 최신 음성, 본인 키)</option><option value="fish">Fish 음성 서버 (직접 띄운 서버)</option></select></div>
     <div id="fishCloudBox">
         <div class="row"><span>모델</span><select id="sFishModel"></select></div>
         <div class="row"><span>키</span><input type="password" id="sFishCloudKey" autocomplete="off"></div>
@@ -167,8 +176,8 @@
     // Fish 음성 서버: 메인이 받아 온 WAV 를 blob 주소로 튼다. 멈춤 · 새 답이 오면 앞의 소리를 끊는다.
     let player = null, speakSeq = 0, lastEngine = '';
     function stopPlayer() { if (player) { const p = player; player = null; p.pause(); URL.revokeObjectURL(p.src); if (p.__done) p.__done(false); } }
-    async function speakFish(text, seq) {
-        const res = await api.fishSpeak(text);
+    async function speakRemote(text, seq) {
+        const res = await (settings.tts === 'gemini' ? api.geminiSpeak(text) : api.fishSpeak(text));
         if (seq !== speakSeq) return null;                     // 기다리는 동안 멈춤을 눌렀거나 다른 답이 왔다
         if (res.error) return res;
         return new Promise((resolve) => {
@@ -180,14 +189,24 @@
             a.play().catch(() => done(false));
         });
     }
+    function playWav(buf) {
+        stopSpeaking();
+        return new Promise((resolve) => {
+            const url = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+            const a = new Audio(url);
+            const done = (ok) => { a.__done = null; if (player === a) { player = null; URL.revokeObjectURL(url); } resolve(ok); };
+            a.__done = done; a.onended = () => done(true); a.onerror = () => done(false);
+            player = a; a.play().catch(() => done(false));
+        });
+    }
     async function speak(text) {
         if (!settings.speak || !text) return false;
         const seq = ++speakSeq;
         speechSynthesis.cancel(); stopPlayer();
-        if (settings.tts === 'fish' || settings.tts === 'fish-cloud') {
-            const res = await speakFish(text, seq);
+        if (settings.tts !== 'windows') {
+            const res = await speakRemote(text, seq);
             if (res === null) return false;
-            if (!res.error) { lastEngine = 'fish'; return res.ok; }
+            if (!res.error) { lastEngine = settings.tts === 'gemini' ? 'gemini' : 'fish'; return res.ok; }
             // Fish 서버가 꺼져 있거나 실패하면 같은 답을 Windows 음성으로 읽는다 (답을 소리 없이 넘기지 않게)
             add('note', `${res.error} 이번 답은 Windows 음성으로 읽습니다.`);
         }
@@ -246,7 +265,7 @@
     api.onProgress((p) => { if (preparing && p && p.total) $('modelState').textContent = `내려받는 중… ${Math.floor(p.loaded / p.total * 100)}% (${String(p.file || '').split('/').pop()})`; });
     api.onProgress((p) => { if (state === 'working' && p && p.total) setStatus(`음성 인식 모델을 내려받는 중… ${Math.floor(p.loaded / p.total * 100)}% (처음 한 번만)`, 'busy'); });
     async function handleAudio(samples) {
-        setState('working', settings.stt === 'local' ? '인식하는 중… (PC 안에서)' : '인식하는 중… (클라우드)');
+        setState('working', settings.stt === 'local' ? '인식하는 중… (PC 안에서)' : settings.stt === 'gemini' ? '인식하는 중… (Gemini)' : '인식하는 중… (클라우드)');
         const res = await api.transcribe(samples.buffer);
         if (res.error) { add('error', res.error); setState('idle'); return null; }
         if (!res.text) { setState('idle', res.quiet ? '소리가 너무 작습니다. 마이크를 확인하세요.' : '알아듣지 못했습니다. 다시 말해 주세요.'); if (settings.handsFree && !res.quiet) startListening(); return ''; }
@@ -290,19 +309,69 @@
     fill($('sLocalModel'), Object.entries(info.localModels).map(([k, v]) => [k, `${k} — 약 ${v.mb}MB`]));
     fill($('sCloudStt'), Object.entries(info.sttPresets).map(([k, v]) => [k, v.label]));
     fill($('sLlm'), Object.entries(info.llmPresets).map(([k, v]) => [k, v.label]));
+    fill($('sGeminiModel'), Object.entries(info.gemini.models).map(([k, v]) => [k, `${k} — ${v}`]));
+    fill($('sGeminiTtsModel'), Object.entries(info.gemini.ttsModels).map(([k, v]) => [k, `${k} — ${v}`]));
+    fill($('sGeminiVoice'), info.gemini.voices.map(v => [v, v]));
+    $('geminiKeyLink').href = $('geminiKeyLink').textContent = info.gemini.keyPage;
+    function geminiNote(text, color) { $('geminiState').style.color = color ? `var(--${color})` : 'var(--dim)'; $('geminiState').textContent = text; }
+    function syncGeminiKeyHint() { $('sGeminiKey').placeholder = info.hasGeminiKey ? '저장돼 있음 (바꾸려면 새로 넣기)' : 'AI Studio 에서 만든 키를 넣으세요'; }
+    async function geminiPaste() {
+        const t = await api.paste();
+        if (t) { $('sGeminiKey').value = t; geminiNote('붙여 넣었습니다. "저장"을 누르세요.', 'warn'); }
+        else geminiNote('클립보드에 키가 없습니다. AI Studio 에서 키를 복사한 뒤 다시 누르세요.', 'bad');
+        return Boolean(t);
+    }
+    async function geminiClear() {
+        $('sGeminiKey').value = '';
+        info = await api.forgetKey('gemini'); settings = info.settings; syncGeminiKeyHint();
+        geminiNote('키를 지웠습니다.', 'dim');
+    }
+    async function geminiSave() {
+        const v = $('sGeminiKey').value.trim();
+        await save();                      // 모델 · 목소리 선택도 함께 저장 (키는 save 가 같이 보낸다)
+        geminiNote(v ? '저장했습니다. "확인"으로 키를 시험해 보세요.' : info.hasGeminiKey ? '설정을 저장했습니다 (키는 그대로).' : '저장할 키가 없습니다.', v || info.hasGeminiKey ? 'ok' : 'bad');
+        return info.hasGeminiKey;
+    }
+    async function geminiCheck() {
+        if ($('sGeminiKey').value.trim()) await save();
+        geminiNote('확인하는 중…', 'warn'); $('btnGeminiCheck').disabled = true;
+        const r = await api.geminiCheck();
+        $('btnGeminiCheck').disabled = false;
+        if (r.error) geminiNote(r.error, 'bad');
+        else geminiNote(`✅ 키가 맞습니다 (${r.ms}ms, 쓸 수 있는 모델 ${r.models}개)${r.missing && r.missing.length ? `\n⚠ 이 키로 보이지 않는 모델: ${r.missing.join(', ')} — 다른 모델을 고르세요` : ''}`, r.missing && r.missing.length ? 'warn' : 'ok');
+        return r;
+    }
+    async function geminiTest() {
+        await save();
+        geminiNote('시험하는 중… (키 확인 → 소리 내기 → 받아쓰기 → 답 → 읽기)', 'warn'); $('btnGeminiTest').disabled = true;
+        const r = await api.geminiTest();
+        $('btnGeminiTest').disabled = false;
+        const lines = (r.steps || []).map(x => `${x.ok ? '✅' : '❌'} ${x.name}${x.ms ? ` (${(x.ms / 1000).toFixed(1)}초)` : ''}${x.detail ? ': ' + x.detail : ''}`);
+        geminiNote(lines.join('\n') || r.error || '시험하지 못했습니다.', r.ok ? 'ok' : 'bad');
+        if (r.ok && r.audio) await playWav(r.audio);
+        return r;
+    }
+    async function geminiAll() {
+        $('sStt').value = 'gemini'; $('sLlm').value = 'gemini'; $('sTts').value = 'gemini'; $('sLlmModel').value = '';
+        await save(); syncSettingsView();
+        geminiNote(info.hasGeminiKey ? '받아쓰기 · 답 · 읽어 주기를 모두 Gemini 로 바꿨습니다.' : '모두 Gemini 로 바꿨습니다. 키를 넣고 저장하세요.', info.hasGeminiKey ? 'ok' : 'warn');
+    }
+    $('btnGeminiPaste').onclick = geminiPaste; $('btnGeminiClear').onclick = geminiClear; $('btnGeminiSave').onclick = geminiSave;
+    $('btnGeminiCheck').onclick = geminiCheck; $('btnGeminiTest').onclick = geminiTest; $('btnGeminiAll').onclick = geminiAll;
     fill($('sFishModel'), Object.entries(info.fishCloud.models).map(([k, v]) => [k, `${k} — ${v}`]));
     $('fishKeyLink').href = $('fishKeyLink').textContent = info.fishCloud.keyPage;
     $('fishVoiceLink').href = $('fishVoiceLink').textContent = info.fishCloud.voicePage;
     function syncSettingsView() {
         const stt = $('sStt').value, llm = $('sLlm').value, lp = info.llmPresets[llm], sp = info.sttPresets[$('sCloudStt').value];
         $('localBox').style.display = stt === 'local' ? '' : 'none'; $('cloudBox').style.display = stt === 'cloud' ? '' : 'none';
+        syncGeminiKeyHint();
         const lm = info.localModels[$('sLocalModel').value];
         $('localHint').textContent = `${lm.note}. 처음 쓸 때 모델(약 ${lm.mb}MB)을 huggingface.co 에서 한 번 내려받습니다. 그 뒤로는 소리가 PC 밖으로 나가지 않습니다.`;
         $('sCloudSttUrl').placeholder = sp.url; $('sCloudSttModel').placeholder = sp.model;
         $('sSttKey').placeholder = info.hasSttKey ? '저장돼 있음 (바꾸려면 새로 입력)' : '키를 넣으세요';
         $('llmHint').textContent = lp.note;
         $('llmUrlRow').style.display = llm === 'custom' ? '' : 'none'; $('llmKeyRow').style.display = lp.needsKey ? '' : 'none';
-        $('llmModelRow').style.display = llm === 'zero-key' ? 'none' : '';
+        $('llmModelRow').style.display = llm === 'zero-key' || llm === 'gemini' ? 'none' : '';
         $('sLlmUrl').placeholder = lp.url; $('sLlmModel').placeholder = llm === 'ollama' ? '설치된 모델 이름 (예: qwen2.5-coder)' : '모델 이름';
         $('sLlmKey').placeholder = info.hasLlmKey ? '저장돼 있음 (바꾸려면 새로 입력)' : '키를 넣으세요';
         $('sRateText').textContent = Number($('sRate').value).toFixed(2);
@@ -370,6 +439,7 @@
         $('sLanguage').value = settings.language; $('sLlm').value = settings.llm; $('sLlmUrl').value = settings.llmUrl; $('sLlmModel').value = settings.llmModel;
         $('sSpeak').checked = settings.speak; $('sRate').value = settings.rate;
         $('sTts').value = settings.tts; $('sFishUrl').value = settings.fishUrl; $('sFishReference').value = settings.fishReference; $('sFishKey').value = ''; $('fishState').textContent = '';
+        $('sGeminiModel').value = settings.geminiModel; $('sGeminiTtsModel').value = settings.geminiTtsModel; $('sGeminiVoice').value = settings.geminiVoice; $('sGeminiKey').value = ''; $('geminiState').textContent = '';
         $('sFishModel').value = settings.fishModel; $('sFishCloudVoice').value = settings.fishCloudVoice; $('sFishCloudKey').value = ''; $('sSttKey').value = ''; $('sLlmKey').value = ''; $('saveNote').textContent = '';
         $('llmTest').textContent = '';
         loadVoices(); syncSettingsView(); refreshOllama(); refreshModelState();
@@ -382,10 +452,11 @@
     async function save() {
         const next = { stt: $('sStt').value, localModel: $('sLocalModel').value, cloudStt: $('sCloudStt').value, cloudSttUrl: $('sCloudSttUrl').value, cloudSttModel: $('sCloudSttModel').value, language: $('sLanguage').value,
             llm: $('sLlm').value, llmUrl: $('sLlmUrl').value, llmModel: $('sLlm').value === 'zero-key' ? '' : $('sLlmModel').value, speak: $('sSpeak').checked, voiceName: $('sVoice').value, rate: Number($('sRate').value),
-            tts: $('sTts').value, fishUrl: $('sFishUrl').value, fishReference: $('sFishReference').value, fishModel: $('sFishModel').value, fishCloudVoice: $('sFishCloudVoice').value };
-        const keys = {}; if ($('sSttKey').value) keys.stt = $('sSttKey').value; if ($('sLlmKey').value) keys.llm = $('sLlmKey').value; if ($('sFishKey').value) keys.fish = $('sFishKey').value; if ($('sFishCloudKey').value) keys.fishCloud = $('sFishCloudKey').value;
+            tts: $('sTts').value, fishUrl: $('sFishUrl').value, fishReference: $('sFishReference').value, fishModel: $('sFishModel').value, fishCloudVoice: $('sFishCloudVoice').value,
+            geminiModel: $('sGeminiModel').value, geminiTtsModel: $('sGeminiTtsModel').value, geminiVoice: $('sGeminiVoice').value };
+        const keys = {}; if ($('sSttKey').value) keys.stt = $('sSttKey').value; if ($('sLlmKey').value) keys.llm = $('sLlmKey').value; if ($('sFishKey').value) keys.fish = $('sFishKey').value; if ($('sFishCloudKey').value) keys.fishCloud = $('sFishCloudKey').value; if ($('sGeminiKey').value.trim()) keys.gemini = $('sGeminiKey').value.trim();
         info = await api.save(next, keys); settings = info.settings;
-        $('sSttKey').value = ''; $('sLlmKey').value = ''; $('sFishKey').value = ''; $('sFishCloudKey').value = ''; syncSettingsView();
+        $('sSttKey').value = ''; $('sLlmKey').value = ''; $('sFishKey').value = ''; $('sFishCloudKey').value = ''; $('sGeminiKey').value = ''; syncSettingsView();
         $('saveNote').textContent = '저장했습니다'; setTimeout(() => { $('saveNote').textContent = ''; }, 1500);
     }
     $('btnSave').onclick = save;
@@ -394,7 +465,7 @@
     for (const r of document.querySelectorAll('input[name=target]')) r.checked = r.value === settings.target;
     $('handsFree').checked = settings.handsFree;
     setState('idle');
-    window.__voice = { handleAudio, handleText, showSettings, save, prepareModel, testLlm, checkFish, refreshModelState, speak, stopSpeaking, history, get lastEngine() { return lastEngine; }, get playing() { return Boolean(player); }, get state() { return state; }, get settings() { return settings; }, get voices() { return voices.map(v => `${v.name}|${v.lang}`); } };      // 자동 점검용
+    window.__voice = { handleAudio, handleText, showSettings, save, prepareModel, testLlm, checkFish, geminiPaste, geminiClear, geminiSave, geminiCheck, geminiTest, geminiAll, refreshModelState, speak, stopSpeaking, history, get lastEngine() { return lastEngine; }, get playing() { return Boolean(player); }, get state() { return state; }, get settings() { return settings; }, get voices() { return voices.map(v => `${v.name}|${v.lang}`); } };      // 자동 점검용
 })();
 </script>
 </body>

@@ -14,6 +14,11 @@ contextBridge.exposeInMainWorld('voice', {
     testLlm: () => ipcRenderer.invoke('voice:test-llm'),
     fishSpeak: (text) => ipcRenderer.invoke('voice:fish-speak', text),
     fishCheck: () => ipcRenderer.invoke('voice:fish-check'),
+    geminiSpeak: (text) => ipcRenderer.invoke('voice:gemini-speak', text),
+    geminiCheck: () => ipcRenderer.invoke('voice:gemini-check'),
+    geminiTest: () => ipcRenderer.invoke('voice:gemini-test'),
+    paste: () => ipcRenderer.invoke('voice:paste'),
+    forgetKey: (name) => ipcRenderer.invoke('voice:forget-key', name),
     toStudio: (text) => ipcRenderer.invoke('voice:studio', text),
     onProgress: (handler) => ipcRenderer.on('voice:progress', (event, payload) => handler(payload))
 });

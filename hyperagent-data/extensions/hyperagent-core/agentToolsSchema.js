@@ -58,7 +58,9 @@ const OPENROUTER_MODELS = [
     { id: 'qwen/qwen-2.5-coder-32b-instruct:free', provider: 'openrouter', name: '💻 Qwen 2.5 Coder 32B (OpenRouter Free)', desc: 'Specialized for software engineering & refactoring' },
     { id: 'google/gemini-2.0-flash-exp:free', provider: 'openrouter', name: '🚀 Gemini 2.0 Flash (OpenRouter Free)', desc: 'Ultra-fast multimodal agent model' },
     { id: 'openai/gpt-4o', provider: 'openai', name: '🟢 OpenAI GPT-4o (OpenAI API Key)', desc: 'Flagship OpenAI coding & reasoning model' },
-    { id: 'gemini/gemini-2.0-flash', provider: 'gemini', name: '🔵 Google Gemini 2.0 Flash (Gemini API Key)', desc: 'Official Google Gemini API model' },
+    { id: 'gemini/gemini-3.5-flash-lite', provider: 'gemini', name: '🔵 Google Gemini 3.5 Flash-Lite (Gemini API Key · 무료 요금제 가능)', desc: 'Official Google Gemini API model (gemini-2.0-flash 는 종료됨)' },
+    { id: 'gemini/gemini-3.8-flash', provider: 'gemini', name: '🔵 Google Gemini 3.8 Flash (Gemini API Key)', desc: 'Official Google Gemini API model' },
+    { id: 'gemini/gemini-4-neon', provider: 'gemini', name: '🔵 Google Gemini 4 Neon (Gemini API Key · 유료 요금제)', desc: 'Official Google Gemini API model' },
     { id: 'anthropic/claude-3-7-sonnet-latest', provider: 'anthropic', name: '🟣 Claude 3.7 Sonnet (Anthropic API Key)', desc: 'Industry-leading coding & agentic model' },
     { id: 'deepseek-chat', provider: 'deepseek', name: '🐋 DeepSeek V3 Official (DeepSeek API Key)', desc: 'Direct official DeepSeek API' },
     { id: 'ollama/local', provider: 'ollama', name: '🏠 Local Ollama (http://127.0.0.1:11434)', desc: 'Connects to local Ollama server with zero API key' }

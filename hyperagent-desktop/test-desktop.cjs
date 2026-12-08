@@ -202,6 +202,22 @@ async function shimTests() {
                 && cloud.url === 'https://api.fish.audio/v1/tts' && cloud.headers.model === 's3-pro' && cloud.headers.Authorization === 'Bearer ck' && cloud.body.reference_id === 'abc123' && cloud.body.language === 'ko' && cloud.body.format === 'wav' && !('streaming' in cloud.body)
                 && cloudFree.headers.model === 's3-pro-free' && !('language' in cloudFree.body) && !('reference_id' in cloudFree.body), { cloudNoKey, cloud, cloudFree });
         }
+        {
+            const gs = ve.normalizeSettings({ stt: 'gemini', llm: 'gemini', tts: 'gemini', geminiModel: 'gemini-4-carbon', geminiVoice: 'Puck', geminiTtsModel: 'nope' });
+            const noKey = ve.buildGeminiChat(gs, [{ role: 'user', content: '안녕' }], '');
+            const chatReq = ve.buildGeminiChat(gs, [{ role: 'user', content: '안녕' }, { role: 'assistant', content: '네' }, { role: 'system', content: 'x' }, { role: 'user', content: '뭐해' }], 'gk');
+            const sttReq = ve.buildGeminiTranscription(gs, Buffer.from('RIFFWAV'), 'gk');
+            const ttsReq = ve.buildGeminiTts(gs, '  읽어 줘 ', 'gk');
+            const parsed = ve.parseGeminiOutput({ steps: [{ type: 'user_input', content: [{ type: 'text', text: '질문' }] }, { type: 'thought', content: [{ type: 'text', text: '속생각' }] }, { type: 'model_output', content: [{ type: 'text', text: '답' }, { type: 'audio', data: 'QUJD', mime_type: 'audio/wav' }] }] });
+            check('Gemini 요청: 키가 없으면 키 만드는 곳을 알려 주고, 대화 · 받아쓰기 · 읽기 요청을 Interactions 모양으로 만든다 (store:false, 대화 기록은 단계로)', /aistudio\.google\.com\/apikey/.test(noKey.error) && gs.stt === 'gemini' && gs.tts === 'gemini' && gs.geminiTtsModel === 'gemini-3.8-flash-tts'
+                && chatReq.url === 'https://generativelanguage.googleapis.com/v1beta/interactions' && chatReq.headers['x-goog-api-key'] === 'gk' && chatReq.body.model === 'gemini-4-carbon' && chatReq.body.store === false && /음성 대화 어시스턴트/.test(chatReq.body.system_instruction) && chatReq.body.input.map(x => x.type).join() === 'user_input,model_output,user_input' && chatReq.body.generation_config.thinking_level === 'low' && !('temperature' in chatReq.body.generation_config)
+                && sttReq.body.input[1].type === 'audio' && sttReq.body.input[1].mime_type === 'audio/wav' && sttReq.body.input[1].data === Buffer.from('RIFFWAV').toString('base64') && /한국어/.test(sttReq.body.input[0].text)
+                && ttsReq.body.model === 'gemini-3.8-flash-tts' && ttsReq.body.input[0].content[0].text === '읽어 줘' && ttsReq.body.generation_config.speech_config[0].voice === 'Puck' && ttsReq.body.response_format.type === 'audio'
+                && parsed.text === '답' && parsed.audio === 'QUJD' && ve.parseGeminiOutput(null).text === ''
+                && /키가 맞지 않거나/.test(ve.geminiErrorText(401, { error: { code: 'authentication' } })) && /하루 한도/.test(ve.geminiErrorText(429, { error: { code: 'quota_exceeded' } }, 30)) && /30초/.test(ve.geminiErrorText(429, {}, 30))
+                && /키가 맞지 않거나/.test(ve.geminiErrorText(400, [{ error: { code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT', details: [{ reason: 'API_KEY_INVALID' }] } }]))
+                && ve.parseGeminiOutput([{ id: 'x', steps: [{ type: 'model_output', content: [{ type: 'text', text: '배열' }] }] }]).text === '배열', { noKey, chat: chatReq.body.input, parsed });
+        }
         check('음성: 무음에서 지어낸 말과 빈 결과를 거른다', ve.cleanTranscript('  시청해주셔서 감사합니다. ') === '' && ve.cleanTranscript('[음악] ...') === '' && ve.cleanTranscript('Thank you.') === '' && ve.cleanTranscript('게시판 (웃음) 만들어 줘') === '게시판 만들어 줘' && ve.isHttpUrl('http://localhost:1234/v1') && !ve.isHttpUrl('http://example.com') && !ve.isHttpUrl('file:///c:/x'));
     }
     const wf = require('./workspace-files.cjs');
@@ -448,7 +464,27 @@ async function appTests() {
     const llmRequests = [];
     const voiceRequests = [];      // 음성 대화가 보낸 요청
     const fishRequests = [];       // Fish 음성 서버(가짜)가 받은 읽기 요청
+    const geminiRequests = [];     // 가짜 Gemini 가 받은 요청
     const llm = http.createServer((req, res) => {
+        // 가짜 Gemini (Interactions API): /gemini/v1beta/models · /gemini/v1beta/interactions
+        if (req.url.startsWith('/gemini/v1beta/')) {
+            const keyOk = req.headers['x-goog-api-key'] === 'AIzaTest-gem-key-0123456789';
+            // 실제 Google 응답과 같은 모양: 틀린 키는 400 + reason API_KEY_INVALID, /interactions 는 배열로 감싼다
+            const fail = (status, code, message) => { const e = { error: { code: status, message, status: 'INVALID_ARGUMENT', details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: code }] } }; res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(req.url.endsWith('/interactions') ? [e] : e)); };
+            if (req.url === '/gemini/v1beta/models') { if (!keyOk) return fail(400, 'API_KEY_INVALID', 'API key not valid. Please pass a valid API key.'); res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ models: ['gemini-4-neon', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-3.8-flash-tts'].map(n => ({ name: `models/${n}` })) })); return; }
+            let gBody = '';
+            req.on('data', d => { gBody += d; });
+            req.on('end', () => {
+                let parsed = {}; try { parsed = JSON.parse(gBody); } catch (e) { /* 무시 */ }
+                geminiRequests.push({ body: parsed, key: req.headers['x-goog-api-key'] || '' });
+                if (!keyOk) return fail(400, 'API_KEY_INVALID', 'API key not valid. Please pass a valid API key.');
+                const out = (content) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ id: 'i1', status: 'completed', steps: [{ type: 'user_input', content: [] }, { type: 'model_output', content }] })); };
+                if (/-tts$/.test(parsed.model)) { const tone = new Float32Array(4800); for (let i = 0; i < tone.length; i++) tone[i] = Math.sin(i / 24000 * 2 * Math.PI * 330) * 0.4; return out([{ type: 'audio', data: require('./voice-audio.cjs').encodeWav(tone, 24000).toString('base64'), mime_type: 'audio/wav' }]); }
+                if (Array.isArray(parsed.input) && parsed.input.some(x => x && x.type === 'audio')) return out([{ type: 'text', text: '안녕하세요, 시험입니다. 오늘 날씨 어때요?' }]);
+                return out([{ type: 'text', text: '오늘은 **맑고** 포근합니다. 무엇을 도와드릴까요?' }]);
+            });
+            return;
+        }
         // 가짜 Fish 음성 서버 (fish-speech tools/api_server.py 의 /v1/health · /v1/tts 와 같은 모양)
         if (req.url === '/v1/health') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ status: 'ok' })); return; }
         if ((req.url === '/v1/tts' || req.url === '/cloud/v1/tts') && req.method === 'POST') {
@@ -498,7 +534,7 @@ async function appTests() {
     fs.writeFileSync(path.join(dataDir, 'desktop.log'), 'previous-session-marker\n');
     fs.writeFileSync(path.join(dataDir, 'state.json'), JSON.stringify({ window: { x: 60, y: 40, width: 1240, height: 760, maximized: false } }));
     const port = 9460 + Math.floor(Math.random() * 30);
-    const env = { ...process.env, HYPERAGENT_FISH_CLOUD_URL: `http://127.0.0.1:${llm.address().port}/cloud/v1/tts`, HYPERAGENT_DESKTOP_DATA: dataDir, HYPERAGENT_DESKTOP_DEBUG_PORT: String(port), HYPERAGENT_UPDATE_URL: `http://127.0.0.1:${llm.address().port}/version.json` };
+    const env = { ...process.env, HYPERAGENT_GEMINI_BASE: `http://127.0.0.1:${llm.address().port}/gemini/v1beta`, HYPERAGENT_FISH_CLOUD_URL: `http://127.0.0.1:${llm.address().port}/cloud/v1/tts`, HYPERAGENT_DESKTOP_DATA: dataDir, HYPERAGENT_DESKTOP_DEBUG_PORT: String(port), HYPERAGENT_UPDATE_URL: `http://127.0.0.1:${llm.address().port}/version.json` };
     delete env.ELECTRON_RUN_AS_NODE;
     // HYPERAGENT_DESKTOP_EXE 를 주면 배포 패키지의 실행 파일을 점검한다
     const packagedExe = process.env.HYPERAGENT_DESKTOP_EXE || '';
@@ -812,6 +848,23 @@ async function appTests() {
                     check('음성 읽기(Fish Audio 클라우드): 키 · 목소리 링크를 보여 주고, 본인 키와 모델 머리말로 답을 읽으며, 크레딧이 없으면 충전 안내를 한다', cloudOn && cloudOn.shownBox && /fish\.audio\/app\/api-keys/.test(cloudOn.links[0]) && /fish\.audio\/app\/discovery/.test(cloudOn.links[1]) && cloudOn.c && cloudOn.c.ok && /키가 맞고/.test(cloudOn.shown) && cloudOn.engine === 'fish' && cloudOn.s.tts === 'fish-cloud' && cloudOn.s.fishModel === 's3-pro'
                         && cr.length >= 2 && cr.every(r => r.model === 's3-pro') && cr.some(r => r.auth === 'Bearer cloud-key' && r.body.reference_id === 'kor-voice-1' && r.body.language === 'ko' && /들립니다/.test(r.body.text)) && /크레딧/.test(cloudOn.nc.error || '') && /TTS\) 권한이 없습니다/.test(cloudOn.ns.error || '') && /voice: fish tts \(cloud s3-pro\)/.test(readLog()) && !fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8').includes('cloud-key'), { cloudOn, cr: cr.map(r => ({ model: r.model, auth: r.auth, ref: r.body.reference_id })) });
                     check('음성 읽기(Fish): 서버가 꺼져 있으면 알려 주고 같은 답을 Windows 음성으로 읽는다', fishOff && fishOff.c && /연결하지 못했습니다/.test(fishOff.c.error) && fishOff.engine === 'windows' && fishOff.notes.some(n => /Windows 음성으로 읽습니다/.test(n)) && fishOff.s.tts === 'windows' && /voice: fish tts unavailable: 연결하지 못했습니다/.test(readLog()), fishOff);
+                }
+                {
+                    // Gemini: 붙여넣기 → 저장 → 확인 → 테스트(받아쓰기 → 답 → 읽기) → 모두 Gemini 로 → 지우기
+                    let savedClip = null;
+                    const setClip = (t) => cp.execFileSync('powershell', ['-NoProfile', '-Command', `Set-Clipboard -Value '${t}'`], { stdio: 'ignore' });
+                    if (process.platform === 'win32') { try { savedClip = cp.execFileSync('powershell', ['-NoProfile', '-Command', 'Get-Clipboard -Raw'], { encoding: 'utf8' }); } catch (e) { savedClip = ''; } setClip('AIzaTest-gem-key-0123456789'); }
+                    const g1 = await evaluate('voice.html', `(async () => { const w = window.__voice, $ = (id) => document.getElementById(id); const r = document.querySelector('input[name=target][value=chat]'); r.checked = true; await r.onchange(); w.showSettings(); const link = $('geminiKeyLink').href; ${process.platform === 'win32' ? "const pasted = await w.geminiPaste();" : "$('sGeminiKey').value = 'AIzaTest-gem-key-0123456789'; const pasted = true;"} const typed = $('sGeminiKey').value; $('sGeminiVoice').value = 'Puck'; const saved = await w.geminiSave(); const afterSave = { box: $('sGeminiKey').value, hint: $('sGeminiKey').placeholder }; const c = await w.geminiCheck(); const checkShown = $('geminiState').textContent; const t = await w.geminiTest(); const testShown = $('geminiState').textContent; return { link, pasted, typed, saved, afterSave, c, checkShown, t: { ok: t.ok, heard: t.heard, reply: t.reply, steps: (t.steps || []).map(x => x.name + ':' + x.ok), audio: Boolean(t.audio) }, testShown }; })()`);
+                    if (savedClip !== null) { try { setClip(String(savedClip).replace(/'/g, "''").replace(/\r?\n$/, '')); } catch (e) { /* 무시 */ } }
+                    const stored = fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8');
+                    const gTts = geminiRequests.filter(r => /-tts$/.test(r.body.model)), gStt = geminiRequests.filter(r => Array.isArray(r.body.input) && r.body.input.some(x => x.type === 'audio')), gChat = geminiRequests.filter(r => r.body.system_instruction);
+                    check('Gemini 설정: AI Studio 링크 · 붙여넣기 · 저장(키는 암호화) · 확인이 된다', g1 && /aistudio\.google\.com\/apikey/.test(g1.link) && g1.pasted && g1.typed === 'AIzaTest-gem-key-0123456789' && g1.saved && g1.afterSave.box === '' && /저장돼 있음/.test(g1.afterSave.hint) && g1.c && g1.c.ok && g1.c.models === 4 && /키가 맞습니다/.test(g1.checkShown) && !stored.includes('AIzaTest-gem-key-0123456789') && stored.includes('secret:voice.gemini'), g1);
+                    check('Gemini 테스트: 소리 내기 → 받아쓰기 → 답 → 읽기를 차례로 하고 단계마다 결과를 보여 준다', g1 && g1.t.ok && g1.t.audio && g1.t.heard === '안녕하세요, 시험입니다. 오늘 날씨 어때요?' && /맑고/.test(g1.t.reply) && g1.t.steps.length === 5 && g1.t.steps.every(x => x.endsWith(':true')) && (g1.testShown.match(/✅/g) || []).length === 5
+                        && gTts.length >= 2 && gTts.every(r => r.body.generation_config.speech_config[0].voice === 'Puck' && r.body.store === false) && gStt.length === 1 && gStt[0].body.model === 'gemini-4-neon' && gStt[0].body.input[1].mime_type === 'audio/wav' && gChat.length === 1 && gChat[0].body.input.slice(-1)[0].content[0].text === '안녕하세요, 시험입니다. 오늘 날씨 어때요?' && /voice: gemini test passed/.test(readLog()), { t: g1 && g1.t, shown: g1 && g1.testShown, tts: gTts.length, stt: gStt.length, chat: gChat.length });
+                    const g2 = await evaluate('voice.html', `(async () => { const w = window.__voice, $ = (id) => document.getElementById(id); $('sSpeak').checked = true; await w.geminiAll(); const s = w.settings; $('btnSettingsClose').click(); await w.handleText('오늘 어때?'); const engine = w.lastEngine; const tone = new Float32Array(16000); for (let i = 0; i < tone.length; i++) tone[i] = Math.sin(i / 16000 * 2 * Math.PI * 300) * 0.3; const heard = await w.handleAudio(tone); return { s: { stt: s.stt, llm: s.llm, tts: s.tts }, engine, heard, msgs: [...document.querySelectorAll('#log .msg')].slice(-4).map(m => m.className.replace('msg ', '') + ':' + m.firstChild.textContent) }; })()`);
+                    check('Gemini 로 모두 쓰기: 받아쓰기 · 답 · 읽어 주기가 모두 Gemini 로 바뀌고, 말과 글 모두 대화가 이어진다', g2 && g2.s.stt === 'gemini' && g2.s.llm === 'gemini' && g2.s.tts === 'gemini' && g2.engine === 'gemini' && g2.heard === '안녕하세요, 시험입니다. 오늘 날씨 어때요?' && g2.msgs.some(m => /^assistant:오늘은 \*\*맑고/.test(m)) && /voice: recognized [\d.]+s in \d+ms \(gemini gemini-4-neon\)/.test(readLog()) && /voice: gemini tts gemini-3\.8-flash-tts/.test(readLog()), g2);
+                    const g3 = await evaluate('voice.html', `(async () => { const w = window.__voice, $ = (id) => document.getElementById(id); w.showSettings(); $('sGeminiKey').value = 'bad-key'; const bad = await w.geminiCheck(); await w.geminiClear(); const cleared = { box: $('sGeminiKey').value, hint: $('sGeminiKey').placeholder, shown: $('geminiState').textContent }; const none = await w.geminiCheck(); $('sStt').value = 'local'; $('sLlm').value = 'custom'; $('sLlm').oninput(); $('sLlmModel').value = 'voice-test'; $('sTts').value = 'windows'; $('sTts').oninput(); $('sSpeak').checked = false; await w.save(); $('btnSettingsClose').click(); return { bad, cleared, none, s: w.settings }; })()`);
+                    check('Gemini 설정: 틀린 키는 알려 주고, 지우기는 저장된 키까지 지운다', g3 && /키가 맞지 않거나/.test(g3.bad.error || '') && g3.cleared.box === '' && /AI Studio/.test(g3.cleared.hint) && /지웠습니다/.test(g3.cleared.shown) && /키가 없습니다/.test(g3.none.error || '') && /voice: gemini key removed/.test(readLog()) && g3.s.llm === 'custom' && g3.s.tts === 'windows', g3);
                 }
                 await evaluate('voice.html', 'window.close()').catch(() => {});
                 check('음성: 창을 닫으면 정리된다', await waitFor(() => /voice: window closed/.test(readLog()), 15000, 500));

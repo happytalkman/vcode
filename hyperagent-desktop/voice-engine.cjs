@@ -9,6 +9,7 @@
 const LLM_PRESETS = {
     'zero-key': { label: 'Zero-Key (키 없이, 클라우드)', url: 'https://text.pollinations.ai/openai', model: 'openai', needsKey: false, note: '키가 필요 없습니다. 무료 한도가 작아 답이 늦거나 거절될 수 있습니다 (요청 사이 간격, 하루 횟수 제한). 말한 내용이 외부 서비스로 나갑니다.' },
     ollama: { label: 'Ollama (이 PC 안, 무료)', url: 'http://127.0.0.1:11434/v1/chat/completions', model: '', needsKey: false, note: 'PC 에 설치한 Ollama 의 모델을 씁니다. 내용이 밖으로 나가지 않습니다.' },
+    gemini: { label: 'Gemini (Google AI Studio 키)', url: '', model: '', needsKey: false, note: '위의 "Gemini" 칸에 넣은 키와 모델로 답합니다. 말한 내용이 Google 로 나갑니다 (요청은 Google 에 저장하지 않도록 보냅니다).' },
     custom: { label: '직접 입력 (OpenAI 호환, 본인 키)', url: 'https://openrouter.ai/api/v1/chat/completions', model: '', needsKey: true, note: '본인 키로 쓰는 OpenAI 호환 주소입니다. 예: OpenRouter 의 무료(:free) 모델.' }
 };
 
@@ -20,7 +21,7 @@ const STT_PRESETS = {
 };
 
 const DEFAULTS = {
-    stt: 'local',                 // local | cloud
+    stt: 'local',                 // local | cloud | gemini (Gemini 4 모델이 소리를 직접 듣고 받아쓴다)
     localModel: 'base',           // tiny | base | small
     language: 'ko',               // ko | en | ja | zh | auto
     cloudStt: 'groq', cloudSttUrl: '', cloudSttModel: '',
@@ -30,10 +31,13 @@ const DEFAULTS = {
     fishUrl: '', fishReference: '',
     fishModel: 's3-pro-free',     // Fish Audio 클라우드 모델: s3-pro-free (무료, 공정 사용 한도) | s3-pro (유료, 최신 권장)
     fishCloudVoice: '',           // Fish Audio 음성 라이브러리의 목소리 ID (비우면 기본 목소리)
+    geminiModel: 'gemini-4-neon', // 받아쓰기 · 답에 쓰는 Gemini 4 모델
+    geminiTtsModel: 'gemini-3.8-flash-tts',
+    geminiVoice: 'Kore',
     handsFree: false,             // 답을 다 읽으면 다시 듣기 시작
     target: 'chat'                // chat: 어시스턴트와 대화 | studio: 받아쓴 말을 스튜디오 입력창에 넣기
 };
-const CHOICES = { stt: ['local', 'cloud'], localModel: ['tiny', 'base', 'small'], language: ['ko', 'en', 'ja', 'zh', 'auto'], cloudStt: Object.keys(STT_PRESETS), llm: Object.keys(LLM_PRESETS), target: ['chat', 'studio'], tts: ['windows', 'fish', 'fish-cloud'], fishModel: ['s3-pro-free', 's3-pro'] };
+const CHOICES = { stt: ['local', 'cloud', 'gemini'], localModel: ['tiny', 'base', 'small'], language: ['ko', 'en', 'ja', 'zh', 'auto'], cloudStt: Object.keys(STT_PRESETS), llm: Object.keys(LLM_PRESETS), target: ['chat', 'studio'], tts: ['windows', 'fish', 'fish-cloud', 'gemini'], fishModel: ['s3-pro-free', 's3-pro'], geminiModel: () => Object.keys(GEMINI.models), geminiTtsModel: () => Object.keys(GEMINI.ttsModels), geminiVoice: () => GEMINI.voices };
 
 /** 저장된 설정을 읽어 모르는 값은 기본값으로 돌린다 (키는 여기에 넣지 않는다). */
 function normalizeSettings(saved) {
@@ -41,7 +45,7 @@ function normalizeSettings(saved) {
     const src = saved && typeof saved === 'object' ? saved : {};
     for (const key of Object.keys(DEFAULTS)) {
         const v = src[key];
-        if (CHOICES[key]) { if (CHOICES[key].includes(v)) s[key] = v; }
+        if (CHOICES[key]) { const list = typeof CHOICES[key] === 'function' ? CHOICES[key]() : CHOICES[key]; if (list.includes(v)) s[key] = v; }
         else if (typeof DEFAULTS[key] === 'boolean') { if (typeof v === 'boolean') s[key] = v; }
         else if (typeof DEFAULTS[key] === 'number') { if (Number.isFinite(v)) s[key] = Math.min(2, Math.max(0.5, v)); }
         else if (typeof v === 'string') s[key] = v.trim().slice(0, 300);
@@ -101,6 +105,103 @@ function buildFishTtsRequest(settings, text, apiKey = '', cloudUrl = FISH_CLOUD.
 }
 /** Fish 음성 서버가 켜져 있는지 묻는 주소 (GET /v1/health). */
 function fishHealthUrl(settings) { const base = fishBase(settings); return isLanHttpUrl(base) ? `${base}/v1/health` : ''; }
+
+/**
+ * Gemini (Google AI Studio 키). Interactions API (POST /v1beta/interactions, x-goog-api-key, snake_case) 를 쓴다.
+ * 문서: aistudio.google.com/docs (text-generation · audio · speech-generation · thinking · api-errors), 2026-12 확인.
+ * - Gemini 4 에는 "gemini-4-model" 이라는 이름이 없다: carbon(가장 강한 추론) · neon(빠른 답) · hydrogen(일반).
+ * - Gemini 4 의 TTS 모델은 없어 읽어 주기는 gemini-3.8-flash-tts 를 쓴다.
+ * - store: false 로 보내 대화를 Google 쪽에 남기지 않는다 (대화 기록은 매번 input 에 다시 싣는다).
+ * - Gemini 4 는 temperature 를 무시하고 thinking_level 은 low 가 가장 빠르다 (minimal 은 Gemini 4 가 받지 않는다).
+ */
+const GEMINI = {
+    base: 'https://generativelanguage.googleapis.com/v1beta',
+    keyPage: 'https://aistudio.google.com/apikey',
+    // Gemini 4 는 무료 요금제 한도가 0 이다 (실제 키로 확인: "limit: 0 requests per day on Free Tier"). 무료 키는 Gemini 3 모델을 고른다.
+    models: { 'gemini-4-neon': 'Gemini 4 · 빠른 답 (유료 요금제)', 'gemini-4-hydrogen': 'Gemini 4 · 균형 (유료 요금제)', 'gemini-4-carbon': 'Gemini 4 · 가장 강한 추론 (유료 요금제)', 'gemini-3.8-flash': 'Gemini 3.8 Flash', 'gemini-3.5-flash-lite': 'Gemini 3.5 Flash-Lite · 가장 빠름' },
+    tierPage: 'https://ai.dev/rate-limit',
+    ttsModels: { 'gemini-3.8-flash-tts': '최신 (130개 넘는 언어)', 'gemini-3.8-flash-lite-tts': '가볍고 빠름' },
+    voices: ['Kore', 'Zephyr', 'Puck', 'Charon', 'Fenrir', 'Leda', 'Orus', 'Aoede', 'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina', 'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar', 'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi', 'Vindemiatrix', 'Sadachbia', 'Sadaltager', 'Sulafat']
+};
+const LANGUAGE_NAMES = { ko: '한국어', en: 'English', ja: '日本語', zh: '中文' };
+const geminiHeaders = (apiKey) => ({ 'Content-Type': 'application/json', 'x-goog-api-key': apiKey });
+const needGeminiKey = () => ({ error: `Gemini 키가 없습니다. ${GEMINI.keyPage} 에서 만든 키를 설정의 Gemini 칸에 넣고 저장하세요.` });
+
+/** 키 확인: 모델 목록을 읽어 본다 (GET /v1beta/models). */
+function buildGeminiKeyCheck(apiKey, base = GEMINI.base) {
+    if (!apiKey) return needGeminiKey();
+    return { url: `${base}/models`, headers: { 'x-goog-api-key': apiKey } };
+}
+
+/** 받아쓰기: Gemini 4 모델에 녹음(WAV)을 주고 들은 말만 그대로 적게 한다. */
+function buildGeminiTranscription(settings, wav, apiKey, base = GEMINI.base) {
+    if (!apiKey) return needGeminiKey();
+    const lang = LANGUAGE_NAMES[settings.language];
+    const ask = `이 녹음에서 사람이 한 말을 ${lang ? lang + '로 ' : ''}들은 그대로 받아 적으세요. 설명 · 따옴표 · 번역 없이 받아 적은 글만 답합니다. 말소리가 없으면 아무것도 쓰지 마세요.`;
+    return {
+        url: `${base}/interactions`, headers: geminiHeaders(apiKey),
+        body: { model: settings.geminiModel, store: false, input: [{ type: 'text', text: ask }, { type: 'audio', data: Buffer.from(wav).toString('base64'), mime_type: 'audio/wav' }], generation_config: { thinking_level: 'low', max_output_tokens: 1000 } }
+    };
+}
+
+/** 대화: 지침은 system_instruction, 지난 말은 user_input · model_output 단계로 싣는다. */
+function buildGeminiChat(settings, history, apiKey, base = GEMINI.base) {
+    if (!apiKey) return needGeminiKey();
+    const steps = trimHistory(history, 12000).map(m => ({ type: m.role === 'assistant' ? 'model_output' : 'user_input', content: [{ type: 'text', text: m.content }] }));
+    if (!steps.length) return { error: '보낼 말이 없습니다.' };
+    return { url: `${base}/interactions`, headers: geminiHeaders(apiKey), body: { model: settings.geminiModel, store: false, system_instruction: SYSTEM_PROMPT, input: steps, generation_config: { thinking_level: 'low', max_output_tokens: 1200 } } };
+}
+
+/** 읽어 주기: TTS 모델이 WAV(24kHz 모노)로 돌려준다. */
+function buildGeminiTts(settings, text, apiKey, base = GEMINI.base) {
+    if (!apiKey) return needGeminiKey();
+    const t = String(text || '').trim();
+    if (!t) return { error: '읽을 글이 없습니다.' };
+    return {
+        url: `${base}/interactions`, headers: geminiHeaders(apiKey),
+        body: { model: settings.geminiTtsModel, store: false, input: [{ type: 'user_input', content: [{ type: 'text', text: t.slice(0, 2000), annotations: [{ type: 'speech_metadata', style: '자연스럽고 친근한 대화체로, 또박또박' }] }] }], response_format: { type: 'audio', mime_type: 'audio/wav' }, generation_config: { speech_config: [{ voice: settings.geminiVoice }] } }
+    };
+}
+
+/** Interactions 응답에서 모델이 낸 글과 소리를 꺼낸다: steps[] 중 type 이 model_output 인 단계의 content[]. */
+function parseGeminiOutput(json) {
+    const out = { text: '', audio: '', mime: '' };
+    if (Array.isArray(json)) json = json.find(x => x && Array.isArray(x.steps)) || json[json.length - 1];
+    if (!json || typeof json !== 'object') return out;
+    if (typeof json.output_text === 'string') out.text = json.output_text;
+    const steps = Array.isArray(json.steps) ? json.steps : Array.isArray(json.outputs) ? json.outputs : [];
+    const texts = [];
+    for (const step of steps) {
+        if (!step || (step.type && step.type !== 'model_output')) continue;
+        for (const part of Array.isArray(step.content) ? step.content : []) {
+            if (!part) continue;
+            if (part.type === 'text' && typeof part.text === 'string') texts.push(part.text);
+            if (part.type === 'audio' && typeof part.data === 'string') { out.audio = part.data; out.mime = part.mime_type || ''; }
+        }
+    }
+    if (texts.length) out.text = texts.join('');
+    out.text = out.text.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+    return out;
+}
+
+/**
+ * Gemini 오류를 사람이 읽을 말로.
+ * 실제 응답(2026-12 확인)은 문서와 다르다: 틀린 키가 401 이 아니라 400 + details[].reason "API_KEY_INVALID" 로 오고,
+ * /interactions 는 오류를 배열([{error}])로 감싸 보낸다. 문서의 {error:{code:"authentication"}} 모양도 함께 받는다.
+ */
+function geminiErrorText(status, json, retryAfter = 0) {
+    const body = Array.isArray(json) ? json[0] : json;
+    const e = body && body.error ? body.error : {};
+    const reasons = (Array.isArray(e.details) ? e.details : []).map(d => (d && d.reason) || '').join(' ');
+    const code = `${e.code || ''} ${e.status || ''} ${reasons}`, msg = String(e.message || '').replace(/\s+/g, ' ').slice(0, 160);
+    if (status === 401 || /authentication|API_KEY_INVALID|API key not valid|API_KEY_EXPIRED/i.test(code + ' ' + msg)) return `Gemini 키가 맞지 않거나 만료됐습니다. ${GEMINI.keyPage} 에서 키를 확인하세요.`;
+    if (status === 403) return `이 Gemini 키로는 쓸 수 없습니다 (권한 · 프로젝트 제한). ${msg}`;
+    // 한도가 0 이면 기다려도 풀리지 않는다: 그 모델은 지금 요금제에서 쓸 수 없다
+    if (status === 429 && /limit:\s*0\b/i.test(msg)) { const m = /model\s+([\w.-]+)/i.exec(msg); return `${m ? m[1] : '이 모델'} 은(는) 지금 요금제(${/Free Tier/i.test(msg) ? '무료' : '현재'})에서 쓸 수 없습니다. 설정에서 다른 모델(예: gemini-3.5-flash-lite)을 고르거나 ${GEMINI.tierPage} 에서 요금제를 올리세요.`; }
+    if (status === 429) return `Gemini 사용 한도에 걸렸습니다${/quota_exceeded|PerDay/i.test(code + ' ' + msg) ? ' (하루 한도)' : ''}.${retryAfter ? ` ${waitText(retryAfter)} 뒤에 다시 할 수 있습니다.` : ' 잠시 뒤 다시 하세요.'}`;
+    if (status === 404) return `Gemini 모델을 찾지 못했습니다. 설정에서 다른 모델을 고르세요. ${msg}`;
+    return `Gemini 가 답하지 못했습니다 (${status}). ${msg}`;
+}
 
 const SYSTEM_PROMPT = [
     '당신은 HyperAgent Studio 의 음성 대화 어시스턴트입니다. 사용자는 말로 묻고, 당신의 답은 소리로 읽힙니다.',
@@ -198,4 +299,4 @@ function cleanTranscript(text) {
     return t;
 }
 
-module.exports = { LLM_PRESETS, STT_PRESETS, DEFAULTS, SYSTEM_PROMPT, FISH_DEFAULT_URL, FISH_CLOUD, normalizeSettings, isHttpUrl, isLanHttpUrl, buildFishTtsRequest, fishHealthUrl, trimHistory, buildChatRequest, parseChatReply, speakable, buildTranscriptionRequest, cleanTranscript, retryAfterSeconds, waitText };
+module.exports = { LLM_PRESETS, STT_PRESETS, DEFAULTS, SYSTEM_PROMPT, FISH_DEFAULT_URL, FISH_CLOUD, GEMINI, buildGeminiKeyCheck, buildGeminiTranscription, buildGeminiChat, buildGeminiTts, parseGeminiOutput, geminiErrorText, normalizeSettings, isHttpUrl, isLanHttpUrl, buildFishTtsRequest, fishHealthUrl, trimHistory, buildChatRequest, parseChatReply, speakable, buildTranscriptionRequest, cleanTranscript, retryAfterSeconds, waitText };

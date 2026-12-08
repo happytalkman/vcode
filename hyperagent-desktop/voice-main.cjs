@@ -6,6 +6,7 @@
  * 키는 운영체제의 보호 저장소로 암호화해 둔다 (state 의 'secret:' 항목).
  */
 const path = require('path');
+const { clipboard } = require('electron');
 const { Worker } = require('worker_threads');
 const engine = require('./voice-engine.cjs');
 const audio = require('./voice-audio.cjs');
@@ -87,6 +88,85 @@ function createVoice({ BrowserWindow, ipcMain, session, shell, state, log, appDi
         return { text: String((res.json && res.json.text) || '').trim(), ms: Date.now() - began };
     }
 
+    // ── Gemini (Google AI Studio 키): 받아쓰기 · 답 · 읽어 주기 ──
+    // 주소는 점검에서만 가짜 서버로 바꾼다
+    const geminiBase = () => process.env.HYPERAGENT_GEMINI_BASE || engine.GEMINI.base;
+    async function geminiCall(kind, req, timeoutMs) {
+        if (req.error) return { error: req.error };
+        const began = Date.now();
+        const res = await request(req.url, { method: req.body ? 'POST' : 'GET', headers: req.headers, body: req.body ? JSON.stringify(req.body) : undefined }, timeoutMs);
+        if (res.failure) { log(`voice: gemini ${kind} unreachable: ${res.failure}`); return { error: `Gemini 에 ${res.failure}` }; }
+        if (!res.ok) {
+            const body = Array.isArray(res.json) ? res.json[0] : res.json;
+            const e = body && body.error ? body.error : {};
+            const reason = (Array.isArray(e.details) ? e.details : []).map(d => d && d.reason).filter(Boolean).join(',');
+            // Google 의 설명(message)도 남긴다: 429 가 분당 한도인지, 요금제에 그 모델이 없는 것인지 로그로 가리기 위해 (키는 담기지 않는다)
+            const why = String(e.message || '').replace(/\s+/g, ' ').slice(0, 200);
+            log(`voice: gemini ${kind} answered ${res.status}${e.status || e.code ? ' ' + (e.status || e.code) : ''}${reason ? ' ' + reason : ''}${res.retryAfter ? ` retry-after ${res.retryAfter}s` : ''}${why ? ': ' + why : ''}`);
+            return { error: engine.geminiErrorText(res.status, res.json, res.retryAfter), status: res.status, retryAfter: res.retryAfter };
+        }
+        return { json: res.json, ms: Date.now() - began };
+    }
+    async function geminiTranscribe(samples, s) {
+        const r = await geminiCall('stt', engine.buildGeminiTranscription(s, audio.encodeWav(samples), key('gemini'), geminiBase()), 60000);
+        if (r.error) return r;
+        return { text: engine.parseGeminiOutput(r.json).text, ms: r.ms };
+    }
+    async function geminiChat(history, s) {
+        const r = await geminiCall('chat', engine.buildGeminiChat(s, history, key('gemini'), geminiBase()), 90000);
+        if (r.error) return r;
+        const reply = engine.parseGeminiOutput(r.json).text;
+        if (!reply) return { error: 'Gemini 가 빈 답을 보냈습니다.' };
+        log(`voice: gemini chat ${s.geminiModel} replied in ${r.ms}ms`);
+        return { reply, speech: engine.speakable(reply) };
+    }
+    async function geminiSpeak(text) {
+        const s = settings();
+        const r = await geminiCall('tts', engine.buildGeminiTts(s, text, key('gemini'), geminiBase()), 120000);
+        if (r.error) return r;
+        const out = engine.parseGeminiOutput(r.json);
+        let buf = out.audio ? Buffer.from(out.audio, 'base64') : Buffer.alloc(0);
+        // WAV 를 청했지만 머리말 없는 PCM(audio/l16, 24kHz 모노)으로 오면 WAV 머리말을 붙인다
+        if (buf.length && buf.toString('ascii', 0, 4) !== 'RIFF') { const pcm = new Int16Array(buf.buffer, buf.byteOffset, Math.floor(buf.length / 2)); const f = new Float32Array(pcm.length); for (let i = 0; i < pcm.length; i++) f[i] = pcm[i] / 32768; buf = audio.encodeWav(f, 24000); }
+        if (buf.length < 44) return { error: 'Gemini 가 소리를 보내지 않았습니다.' };
+        log(`voice: gemini tts ${s.geminiTtsModel} ${String(text).length} chars in ${r.ms}ms`);
+        return { audio: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), ms: r.ms };
+    }
+    async function geminiCheck() {
+        const r = await geminiCall('key', engine.buildGeminiKeyCheck(key('gemini'), geminiBase()), 10000);
+        if (r.error) return r;
+        const names = (r.json && Array.isArray(r.json.models) ? r.json.models : []).map(m => String(m && m.name || '').replace(/^models\//, ''));
+        const s = settings();
+        const missing = [s.geminiModel, s.geminiTtsModel].filter(m => names.length && !names.includes(m));
+        return { ok: true, ms: r.ms, models: names.length, missing };
+    }
+
+    /**
+     * 처음부터 끝까지 시험 (마이크 없이): ① 키 확인 → ② 시험 문장을 TTS 로 소리 내기 → ③ 그 소리를 Gemini 가 받아쓰기
+     * → ④ 받아쓴 말에 Gemini 가 답하기 → ⑤ 답을 TTS 로 읽기. 단계마다 걸린 시간과 결과를 돌려준다.
+     */
+    async function geminiTest() {
+        const s = settings(), steps = [];
+        const step = (name, r, detail) => { steps.push({ name, ok: !r.error, ms: r.ms || 0, detail: r.error || detail || '' }); return !r.error; };
+        const sentence = s.language === 'en' ? 'Hello, this is a test. What is the weather like today?' : '안녕하세요, 시험입니다. 오늘 날씨 어때요?';
+        const k = await geminiCheck();
+        if (!step('키 확인', k, k.ok ? `모델 ${k.models}개${k.missing && k.missing.length ? ` · 이 키로 보이지 않는 모델: ${k.missing.join(', ')}` : ''}` : '')) return { steps };
+        const said = await geminiSpeak(sentence);
+        if (!step('시험 문장 소리 내기 (TTS)', said, `"${sentence}"`)) return { steps };
+        let samples;
+        try { samples = audio.decodeWav(Buffer.from(said.audio)).samples; } catch (err) { step('받아쓰기 (STT)', { error: `TTS 소리를 읽지 못했습니다: ${err.message}` }); return { steps }; }
+        const heard = await geminiTranscribe(samples, s);
+        const heardText = heard.error ? '' : engine.cleanTranscript(heard.text);
+        if (!step('받아쓰기 (STT)', heard.error ? heard : heardText ? heard : { error: '받아쓴 글이 비었습니다.' }, `"${heardText}"`)) return { steps };
+        const began = Date.now();
+        const reply = await geminiChat([{ role: 'user', content: heardText }], s);
+        if (!step('답 만들기 (LLM)', reply.error ? reply : { ms: Date.now() - began }, reply.reply ? `"${reply.reply.slice(0, 120)}"` : '')) return { steps };
+        const spoken = await geminiSpeak(reply.speech || reply.reply);
+        if (!step('답 읽기 (TTS)', spoken, s.geminiVoice)) return { steps };
+        log(`voice: gemini test passed (${steps.map(x => x.ms).join('/')}ms)`);
+        return { ok: true, steps, heard: heardText, reply: reply.reply, audio: spoken.audio };
+    }
+
     async function transcribe(buffer) {
         const s = settings();
         const samples = asFloat32(buffer);
@@ -94,14 +174,15 @@ function createVoice({ BrowserWindow, ipcMain, session, shell, state, log, appDi
         if (samples.length > audio.TARGET_RATE * MAX_SECONDS) return { error: `한 번에 ${MAX_SECONDS}초까지만 인식합니다.` };
         const level = audio.loudness(samples);
         if (level.peak < 0.01) return { text: '', quiet: true };      // 거의 무음: 인식에 넘기면 없는 말을 지어낸다
-        const res = s.stt === 'cloud' ? await cloudTranscribe(samples, s) : await localTranscribe(samples, s);
+        const res = s.stt === 'gemini' ? await geminiTranscribe(samples, s) : s.stt === 'cloud' ? await cloudTranscribe(samples, s) : await localTranscribe(samples, s);
         if (res.error) { log(`voice: recognition failed (${s.stt}): ${res.error}`); return res; }
-        log(`voice: recognized ${(samples.length / audio.TARGET_RATE).toFixed(1)}s in ${res.ms}ms (${s.stt}${s.stt === 'local' ? ' ' + s.localModel : ''})`);
+        log(`voice: recognized ${(samples.length / audio.TARGET_RATE).toFixed(1)}s in ${res.ms}ms (${s.stt}${s.stt === 'local' ? ' ' + s.localModel : s.stt === 'gemini' ? ' ' + s.geminiModel : ''})`);
         return { text: engine.cleanTranscript(res.text), ms: res.ms };
     }
 
     async function chat(history) {
         const s = settings();
+        if (s.llm === 'gemini') return geminiChat(Array.isArray(history) ? history.slice(-40) : [], s);
         const req = engine.buildChatRequest(s, Array.isArray(history) ? history.slice(-40) : [], key('llm'));
         if (req.error) return { error: req.error };
         const began = Date.now();
@@ -178,7 +259,7 @@ function createVoice({ BrowserWindow, ipcMain, session, shell, state, log, appDi
     }
 
     const publicState = () => ({
-        version, settings: settings(), hasLlmKey: Boolean(key('llm')), hasSttKey: Boolean(key('stt')), hasFishKey: Boolean(key('fish')), hasFishCloudKey: Boolean(key('fishCloud')), fishDefaultUrl: engine.FISH_DEFAULT_URL, fishCloud: engine.FISH_CLOUD,
+        version, settings: settings(), hasLlmKey: Boolean(key('llm')), hasSttKey: Boolean(key('stt')), hasFishKey: Boolean(key('fish')), hasFishCloudKey: Boolean(key('fishCloud')), hasGeminiKey: Boolean(key('gemini')), gemini: { keyPage: engine.GEMINI.keyPage, models: engine.GEMINI.models, ttsModels: engine.GEMINI.ttsModels, voices: engine.GEMINI.voices }, fishDefaultUrl: engine.FISH_DEFAULT_URL, fishCloud: engine.FISH_CLOUD,
         llmPresets: Object.fromEntries(Object.entries(engine.LLM_PRESETS).map(([k, v]) => [k, { label: v.label, note: v.note, needsKey: v.needsKey, url: v.url, model: v.model }])),
         sttPresets: Object.fromEntries(Object.entries(engine.STT_PRESETS).map(([k, v]) => [k, { label: v.label, url: v.url, model: v.model }])),
         localModels: Object.fromEntries(Object.entries(require('./voice-stt-local.cjs').MODELS).map(([k, v]) => [k, { mb: v[1], note: v[2] }]))
@@ -189,7 +270,7 @@ function createVoice({ BrowserWindow, ipcMain, session, shell, state, log, appDi
         if (!fromVoice(e)) return null;
         const before = settings();
         state.set('voice', engine.normalizeSettings({ ...before, ...(next && typeof next === 'object' ? next : {}) }));
-        for (const name of ['llm', 'stt', 'fish', 'fishCloud']) { const v = keys && keys[name]; if (typeof v === 'string') state.set(`secret:voice.${name}`, v.trim().slice(0, 400)); }
+        for (const name of ['llm', 'stt', 'fish', 'fishCloud', 'gemini']) { const v = keys && keys[name]; if (typeof v === 'string') state.set(`secret:voice.${name}`, v.trim().slice(0, 400)); }
         const after = settings();
         if (after.stt !== 'local' || after.localModel !== before.localModel) stopWorker();      // 모델을 바꾸면 앞의 것은 메모리에서 내린다
         return publicState();
@@ -200,6 +281,13 @@ function createVoice({ BrowserWindow, ipcMain, session, shell, state, log, appDi
     ipcMain.handle('voice:studio', (e, text) => (fromVoice(e) ? putStudioPrompt(text) : false));
     ipcMain.handle('voice:fish-speak', (e, text) => (fromVoice(e) ? fishSpeak(text) : { error: '허용되지 않은 요청입니다.' }));
     ipcMain.handle('voice:fish-check', (e) => (fromVoice(e) ? fishCheck() : { error: '허용되지 않은 요청입니다.' }));
+    ipcMain.handle('voice:gemini-speak', (e, text) => (fromVoice(e) ? geminiSpeak(text) : { error: '허용되지 않은 요청입니다.' }));
+    ipcMain.handle('voice:gemini-test', (e) => (fromVoice(e) ? geminiTest() : { error: '허용되지 않은 요청입니다.' }));
+    ipcMain.handle('voice:gemini-check', (e) => (fromVoice(e) ? geminiCheck() : { error: '허용되지 않은 요청입니다.' }));
+    // 키 붙여넣기: 창은 sandbox 라 클립보드를 직접 못 읽는다. 키처럼 보이는 한 줄만 돌려준다.
+    ipcMain.handle('voice:paste', (e) => { if (!fromVoice(e)) return ''; const t = String(clipboard.readText() || '').trim(); return /^\S{10,400}$/.test(t) ? t : ''; });
+    // 저장된 키 지우기 (gemini · fishCloud 등)
+    ipcMain.handle('voice:forget-key', (e, name) => { if (!fromVoice(e) || !['llm', 'stt', 'fish', 'fishCloud', 'gemini'].includes(name)) return null; state.set(`secret:voice.${name}`, ''); log(`voice: ${name} key removed`); return publicState(); });
     const stt = require('./voice-stt-local.cjs');
     ipcMain.handle('voice:model-status', (e, model) => (fromVoice(e) ? { downloaded: stt.isDownloaded(stt.MODELS[model] ? model : settings().localModel, modelDir()) } : null));
     ipcMain.handle('voice:prepare-model', async (e, model) => {
@@ -239,7 +327,7 @@ function createVoice({ BrowserWindow, ipcMain, session, shell, state, log, appDi
         log('voice: window opened');
     }
 
-    return { show, transcribe, chat, fishSpeak, fishCheck, get window() { return win; }, dispose: stopWorker };
+    return { show, transcribe, chat, fishSpeak, fishCheck, geminiSpeak, geminiCheck, get window() { return win; }, dispose: stopWorker };
 }
 
 module.exports = { createVoice, asFloat32 };
