@@ -36,7 +36,12 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 app.setPath('userData', DATA_DIR);
 app.setName('HyperAgent Studio');
 if (process.platform === 'win32') app.setAppUserModelId('HyperAgent.Studio');
-if (process.env.HYPERAGENT_DESKTOP_DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', String(process.env.HYPERAGENT_DESKTOP_DEBUG_PORT));
+if (process.env.HYPERAGENT_DESKTOP_DEBUG_PORT) {
+    app.commandLine.appendSwitch('remote-debugging-port', String(process.env.HYPERAGENT_DESKTOP_DEBUG_PORT));
+    // 자동 점검 중에는 창이 다른 창에 완전히 가려져도 화면이 계속 갱신되게 한다. 가려진 창은 Chromium 이 숨은 것으로 보아
+    // 크기 변화 알림(ResizeObserver)과 뷰 크기 반영을 다시 보일 때까지 미루므로, 자리 · 배율을 재는 점검이 옛 값을 읽는다.
+    app.on('web-contents-created', (e, contents) => { try { contents.setBackgroundThrottling(false); } catch (err) { /* 닫히는 중 */ } });
+}
 
 const logFile = path.join(DATA_DIR, 'desktop.log');
 // 시작할 때 이전 실행의 로그를 desktop.log.1 로 남긴다 (문제가 생긴 뒤 다시 켜도 직전 기록을 볼 수 있게).

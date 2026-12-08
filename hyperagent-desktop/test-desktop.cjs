@@ -814,7 +814,7 @@ async function appTests() {
         check('새로운 기능: 변경 내역이 탭으로 열리고 지금 버전이 맨 위에 있다 (처음 켰을 때는 저절로 열리지 않는다)', autoOpened === false && newsTab && newsTab.h2.length >= 6 && newsTab.h2[0].startsWith(appVersion) && newsTab.lead.includes(appVersion) && /lastVersion/.test(fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8')), [autoOpened, newsTab]);
         // 화면 배율: 크게 하면 작업대와 스튜디오가 함께 커지고, 스튜디오 자리(창 좌표)는 그대로이며, 원래대로 돌아온다
         {
-            const measure = async () => ({ wb: await evaluate('workbench.html', "({ dpr: window.devicePixelRatio, studio: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--studio')), inner: window.innerWidth })"), st: await evaluate('studio.html', 'window.devicePixelRatio') });
+            const measure = async () => ({ wb: await evaluate('workbench.html', "({ dpr: window.devicePixelRatio, studio: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--studio')), inner: window.innerWidth })"), st: await evaluate('studio.html', 'window.devicePixelRatio'), shown: [await evaluate('workbench.html', 'document.visibilityState'), await evaluate('studio.html', 'document.visibilityState')].join('/') });   // shown: 실패했을 때 창이 가려져 있었는지 알 수 있게 남긴다
             const readZoom = () => { try { return JSON.parse(fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8')).zoomLevel; } catch (e) { return undefined; } };
             const near = (a, b, tolerance) => Math.abs(a - b) <= tolerance;
             await ensureWindowShown('화면 배율 점검');
