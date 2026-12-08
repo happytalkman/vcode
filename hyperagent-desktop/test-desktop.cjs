@@ -178,6 +178,50 @@ async function shimTests() {
             const zk = ve.classifyLimit(402, null, '{"error":{"code":"FREE_LIMIT","message":"Free limit reached: 1 reply every 45 seconds per IP. Retry after 19s, or use a key"}}');
             const pay = ve.classifyLimit(402, null, '{"error":{"message":"Payment required"}}');
             check('음성: 한도 응답을 코딩 엔진과 같은 공용 모듈로 가린다 (본문의 Retry after, 402 간격 제한 · 결제 필요)', zk.kind === 'free-limit' && zk.waitSeconds === 19 && pay.kind === 'payment' && ve.classifyLimit(429, '30', '').waitSeconds === 30);
+
+            // 코딩 작업 요약: 실행 기록의 사실만 말한다
+            const t0 = Date.parse('2026-12-09T00:00:00Z');
+            const doneSum = ve.agentRunSummary({ status: 'done', startedAt: t0, endedAt: t0 + 95000, files: ['a.js', 'b.js'], reply: '두 파일을 고쳤습니다.' });
+            const stopSum = ve.agentRunSummary({ status: 'stopped', startedAt: t0, endedAt: t0 + 5000, files: [], statusNote: '사용자가 멈춤' });
+            check('음성: 코딩 작업이 끝난 모양 · 걸린 시간 · 바뀐 파일 수를 요약한다 (실행 중이면 요약하지 않는다)', /끝났습니다 \(2분\)\. 파일 2개를 바꿨습니다\.\n두 파일을 고쳤습니다\./.test(doneSum.text) && doneSum.speech === '코딩 작업이 끝났습니다. 파일 2개를 바꿨습니다.'
+                && /멈췄습니다 \(5초\)\. 바꾼 파일은 없습니다\.\n사용자가 멈춤/.test(stopSum.text) && /스튜디오에서 내용을 확인/.test(stopSum.speech) && ve.agentRunSummary({ status: 'running' }) === null && ve.agentRunSummary(null) === null);
+
+            // 음성 창 대역: 가짜 창 · 가짜 IPC 로 메인 쪽 흐름(넘긴 작업의 결과 알림, 무료 한도일 때 Ollama 제안)을 본다
+            const handlers = new Map(), sent = [], store = new Map();
+            class FakeWindow {
+                constructor() { this.webContents = { send: (c, p) => sent.push([c, p]), setWindowOpenHandler() {}, on() {} }; }
+                isDestroyed() { return false; } setMenuBarVisibility() {} on() {} loadFile() {}
+            }
+            let studioOk = true;
+            const voice = vm.createVoice({
+                BrowserWindow: FakeWindow, ipcMain: { handle: (c, fn) => handlers.set(c, fn), on() {} }, session: { defaultSession: { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} } }, shell: {}, clipboard: { readText: () => '' },
+                state: { get: (k, d) => (store.has(k) ? store.get(k) : d), set: (k, v) => store.set(k, v) }, log() {}, appDir: __dirname, dataDir: os.tmpdir(), icon: () => undefined,
+                zoomFactor: () => 1, parentWindow: () => null, putStudioPrompt: async () => studioOk, version: '9.9.9'
+            });
+            voice.show();
+            const fromWin = { sender: voice.window.webContents };
+            const notHanded = voice.agentRunEnded({ status: 'done', startedAt: Date.now(), endedAt: Date.now(), files: [] });
+            const handed = await handlers.get('voice:studio')(fromWin, '메모 화면 만들어 줘');
+            const old = voice.agentRunEnded({ status: 'done', startedAt: Date.now() - 60000, endedAt: Date.now(), files: [] });   // 넘기기 전에 시작한 실행
+            const told = voice.agentRunEnded({ status: 'done', startedAt: Date.now() + 5, endedAt: Date.now() + 2000, files: ['Memo.java'], reply: '만들었습니다.' });
+            const again = voice.agentRunEnded({ status: 'done', startedAt: Date.now() + 10, endedAt: Date.now() + 20, files: [] });
+            const stranger = await handlers.get('voice:studio')({ sender: {} }, 'x');
+            check('음성 → 코딩: 스튜디오로 넘긴 뒤 시작한 실행이 끝나면 음성 창에 한 번 알린다 (넘기지 않았거나 앞서 시작한 실행은 알리지 않는다)', handed === true && old === false && told === true && again === false && stranger === false && notHanded === false
+                && sent.length === 1 && sent[0][0] === 'voice:agent-done' && /파일 1개를 바꿨습니다/.test(sent[0][1].speech) && /만들었습니다/.test(sent[0][1].text), JSON.stringify(sent));
+
+            const realFetch = global.fetch;
+            let ollamaUp = true;
+            global.fetch = async (url) => {
+                if (String(url).includes('11434/api/tags')) { if (!ollamaUp) throw Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); return new Response(JSON.stringify({ models: [{ name: 'qwen2.5-coder:7b' }, { name: 'llama3.2' }] }), { status: 200 }); }
+                return new Response('{"error":{"code":"FREE_LIMIT","message":"Free limit reached: 1 reply every 45 seconds per IP. Retry after 19s, or use a key"}}', { status: 402 });
+            };
+            try {
+                const withOllama = await voice.chat([{ role: 'user', content: '안녕' }]);
+                ollamaUp = false;
+                const without = await voice.chat([{ role: 'user', content: '안녕' }]);
+                check('음성: Zero-Key 무료 한도에 걸리면 기다릴 시간을 알리고, 이 PC 에 Ollama 모델이 있을 때만 바꿔 쓰기를 제안한다', /19초 뒤/.test(withOllama.error) && withOllama.offer && withOllama.offer.llm === 'ollama' && withOllama.offer.llmModel === 'qwen2.5-coder:7b' && /Ollama\(qwen2\.5-coder:7b\)/.test(withOllama.error)
+                    && without.offer === null && /19초 뒤/.test(without.error) && /설정에서 Ollama/.test(without.error) && voice.window && store.get('voice') === undefined, JSON.stringify([withOllama, without]));
+            } finally { global.fetch = realFetch; }
             const sl = require('./voice-stt-local.cjs');
             const cache = fs.mkdtempSync(path.join(os.tmpdir(), 'hyperagent-models-'));
             const before = sl.isDownloaded('base', cache);

@@ -285,6 +285,26 @@ function buildTranscriptionRequest(settings, wav, apiKey = '', boundary = `----h
     return { url, headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': `multipart/form-data; boundary=${boundary}` }, body: Buffer.concat(parts) };
 }
 
+/**
+ * 음성으로 넘긴 코딩 작업이 끝났을 때 음성 창이 보여 주고 읽어 줄 요약. run 은 엔진의 실행 기록(engineTrace.run).
+ * LLM 을 다시 부르지 않고 실행 기록의 사실만 말한다: 끝난 모양, 걸린 시간, 바뀐 파일 수, 멈춘 까닭.
+ * 반환: { text(화면), speech(읽을 말) } · 끝나지 않은 실행이면 null.
+ */
+function agentRunSummary(run) {
+    if (!run || !['done', 'stopped', 'error'].includes(run.status)) return null;
+    const secs = Math.max(1, Math.round(((run.endedAt || Date.now()) - (run.startedAt || Date.now())) / 1000));
+    const took = rateLimit.waitText(secs);
+    const files = Array.isArray(run.files) ? run.files.length : 0;
+    const changed = files ? `파일 ${files}개를 바꿨습니다.` : '바꾼 파일은 없습니다.';
+    const note = String(run.statusNote || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (run.status === 'done') {
+        const reply = String(run.reply || '').replace(/\s+/g, ' ').trim();
+        return { text: `코딩 작업이 끝났습니다 (${took}). ${changed}${reply ? `\n${reply.slice(0, 300)}` : ''}`, speech: `코딩 작업이 끝났습니다. ${changed}` };
+    }
+    const head = run.status === 'stopped' ? '코딩 작업이 멈췄습니다' : '코딩 작업이 오류로 끝났습니다';
+    return { text: `${head} (${took}). ${changed}${note ? `\n${note}` : ''}`, speech: `${head}. ${changed} 스튜디오에서 내용을 확인하세요.` };
+}
+
 /** Retry-After 머리말(초 또는 HTTP 날짜) → 기다릴 초, 기다릴 시간을 말로. 코딩 엔진과 같은 공용 모듈. */
 const retryAfterSeconds = rateLimit.retryAfterHeaderSeconds;
 const waitText = rateLimit.waitText;
@@ -297,4 +317,4 @@ function cleanTranscript(text) {
     return t;
 }
 
-module.exports = { LLM_PRESETS, STT_PRESETS, DEFAULTS, SYSTEM_PROMPT, FISH_DEFAULT_URL, FISH_CLOUD, GEMINI, buildGeminiKeyCheck, buildGeminiTranscription, buildGeminiChat, buildGeminiTts, parseGeminiOutput, geminiErrorText, normalizeSettings, isHttpUrl, isLanHttpUrl, buildFishTtsRequest, fishHealthUrl, trimHistory, buildChatRequest, parseChatReply, speakable, buildTranscriptionRequest, cleanTranscript, retryAfterSeconds, waitText, classifyLimit: rateLimit.classifyLimit };
+module.exports = { LLM_PRESETS, STT_PRESETS, DEFAULTS, SYSTEM_PROMPT, FISH_DEFAULT_URL, FISH_CLOUD, GEMINI, buildGeminiKeyCheck, buildGeminiTranscription, buildGeminiChat, buildGeminiTts, parseGeminiOutput, geminiErrorText, normalizeSettings, isHttpUrl, isLanHttpUrl, buildFishTtsRequest, fishHealthUrl, trimHistory, buildChatRequest, parseChatReply, speakable, buildTranscriptionRequest, cleanTranscript, retryAfterSeconds, waitText, classifyLimit: rateLimit.classifyLimit, agentRunSummary };

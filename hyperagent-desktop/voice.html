@@ -284,13 +284,26 @@
         history.push({ role: 'user', content: text });
         setState('working', '답을 만드는 중…');
         const res = await api.chat(history);
-        if (res.error) { history.pop(); add('error', res.error); setState('idle'); return; }
+        if (res.error) {
+            history.pop();
+            // 무료 한도에 걸렸고 이 PC 에 Ollama 가 있으면: 누르면 답하는 LLM 을 Ollama 로 바꾸고 같은 말을 다시 묻는다
+            const offer = res.offer && res.offer.llm === 'ollama' ? res.offer : null;
+            add('error', res.error, offer ? [[`Ollama 로 바꿔 다시 묻기`, async (b) => { b.disabled = true; info = await api.save({ llm: 'ollama', llmModel: offer.llmModel }); settings = info.settings; b.textContent = `Ollama(${offer.llmModel})로 바꿨습니다`; if (state === 'idle') handleText(text); }]] : undefined);
+            setState('idle'); return;
+        }
         history.push({ role: 'assistant', content: res.reply });
         add('assistant', res.reply);
         if (settings.speak) { setState('speaking'); await speak(res.speech || res.reply); }
         if (state === 'speaking' || state === 'working') setState('idle');
         if (settings.handsFree && state === 'idle') startListening();
     }
+
+    // 스튜디오로 넘긴 코딩 작업이 끝나면 결과를 보여 주고 읽어 준다. 듣거나 답을 만드는 중이면 끼어들지 않고 글로만 남긴다.
+    api.onAgentDone(async (s) => {
+        if (!s || !s.text) return;
+        add('note', s.text);
+        if (settings.speak && state === 'idle') { setState('speaking'); await speak(s.speech || s.text); if (state === 'speaking') setState('idle'); }
+    });
 
     $('mic').onclick = () => { if (state === 'listening') finishListening(); else startListening(); };
     $('btnStop').onclick = () => { stopSpeaking(); if (state === 'listening') { chunks = []; releaseMic(); setState('idle'); } };

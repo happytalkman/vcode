@@ -196,7 +196,11 @@ function createVoice({ BrowserWindow, ipcMain, session, shell, clipboard = requi
             if (res.limit === 'payment') return { error: `LLM 이 결제가 필요하다고 답했습니다 (402). 키의 크레딧을 확인하거나 설정에서 다른 LLM 으로 바꾸세요. ${errorDetail(res)}`.trim() };
             if (res.status === 402 || res.status === 429) {
                 const wait = res.retryAfter ? ` ${engine.waitText(res.retryAfter)} 뒤에 다시 할 수 있습니다.` : ' 잠시 뒤 다시 하세요.';
-                return { error: (s.llm === 'zero-key' ? '무료 한도에 걸렸습니다 (요청 사이 간격 또는 하루 횟수).' : '요청 한도에 걸렸습니다.') + wait + (s.llm === 'zero-key' ? ' 자주 쓰려면 설정에서 Ollama 로 바꾸세요.' : ''), retryAfter: res.retryAfter };
+                if (s.llm !== 'zero-key') return { error: '요청 한도에 걸렸습니다.' + wait, retryAfter: res.retryAfter };
+                // 이 PC 에 Ollama 가 켜져 있고 모델이 있으면, 기다리는 대신 바로 바꿔 쓸 수 있게 창에 제안한다 (바꾸는 것은 사용자가 누를 때만)
+                const local = await ollamaModels();
+                const offer = local.models.length ? { llm: 'ollama', llmModel: local.models[0] } : null;
+                return { error: '무료 한도에 걸렸습니다 (요청 사이 간격 또는 하루 횟수).' + wait + (offer ? ` 이 PC 의 Ollama(${offer.llmModel})로 바꾸면 기다리지 않아도 됩니다.` : ' 자주 쓰려면 설정에서 Ollama 로 바꾸세요.'), retryAfter: res.retryAfter, offer };
             }
             if (res.status === 401 || res.status === 403) return { error: 'LLM 키가 맞지 않습니다.' };
             return { error: `LLM 이 답하지 못했습니다 (${res.status}). ${errorDetail(res)}` };
@@ -282,7 +286,25 @@ function createVoice({ BrowserWindow, ipcMain, session, shell, clipboard = requi
     ipcMain.handle('voice:transcribe', (e, buffer) => (fromVoice(e) ? transcribe(buffer) : { error: '허용되지 않은 요청입니다.' }));
     ipcMain.handle('voice:chat', (e, history) => (fromVoice(e) ? chat(history) : { error: '허용되지 않은 요청입니다.' }));
     ipcMain.handle('voice:ollama-models', (e) => (fromVoice(e) ? ollamaModels() : { models: [] }));
-    ipcMain.handle('voice:studio', (e, text) => (fromVoice(e) ? putStudioPrompt(text) : false));
+    // 스튜디오로 넘긴 뒤 시작된 코딩 작업이 끝나면 음성 창에 결과를 알린다 (agentRunEnded). 넘긴 지 30분이 지나면 기다리지 않는다.
+    let handedAt = 0;
+    ipcMain.handle('voice:studio', async (e, text) => {
+        if (!fromVoice(e)) return false;
+        const ok = await putStudioPrompt(text);
+        if (ok) handedAt = Date.now();
+        return ok;
+    });
+    /** main.cjs 가 에이전트 실행이 끝날 때 부른다. 음성에서 넘긴 뒤 시작한 실행일 때만 한 번 알린다. */
+    function agentRunEnded(run) {
+        if (handedAt && Date.now() - handedAt > 30 * 60 * 1000) handedAt = 0;
+        if (!handedAt || !run || !(run.startedAt >= handedAt)) return false;
+        const summary = engine.agentRunSummary(run);
+        if (!summary) return false;
+        handedAt = 0;
+        toWindow('voice:agent-done', summary);
+        log(`voice: told the window the coding run ended (${run.status})`);
+        return true;
+    }
     ipcMain.handle('voice:fish-speak', (e, text) => (fromVoice(e) ? fishSpeak(text) : { error: '허용되지 않은 요청입니다.' }));
     ipcMain.handle('voice:fish-check', (e) => (fromVoice(e) ? fishCheck() : { error: '허용되지 않은 요청입니다.' }));
     ipcMain.handle('voice:gemini-speak', (e, text) => (fromVoice(e) ? geminiSpeak(text) : { error: '허용되지 않은 요청입니다.' }));
@@ -331,7 +353,7 @@ function createVoice({ BrowserWindow, ipcMain, session, shell, clipboard = requi
         log('voice: window opened');
     }
 
-    return { show, transcribe, chat, fishSpeak, fishCheck, geminiSpeak, geminiCheck, get window() { return win; }, dispose: stopWorker };
+    return { show, transcribe, chat, fishSpeak, fishCheck, geminiSpeak, geminiCheck, agentRunEnded, get window() { return win; }, dispose: stopWorker };
 }
 
 module.exports = { createVoice, asFloat32 };

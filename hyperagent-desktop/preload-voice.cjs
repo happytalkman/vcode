@@ -20,5 +20,6 @@ contextBridge.exposeInMainWorld('voice', {
     paste: () => ipcRenderer.invoke('voice:paste'),
     forgetKey: (name) => ipcRenderer.invoke('voice:forget-key', name),
     toStudio: (text) => ipcRenderer.invoke('voice:studio', text),
+    onAgentDone: (handler) => ipcRenderer.on('voice:agent-done', (event, payload) => handler(payload)),
     onProgress: (handler) => ipcRenderer.on('voice:progress', (event, payload) => handler(payload))
 });

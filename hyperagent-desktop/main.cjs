@@ -1022,6 +1022,8 @@ async function start() {
             if (running === wasRunning) return;
             wasRunning = running;
             toShell('workbench:agent', { running, status: run ? run.status : '' });
+            // 음성 대화에서 넘긴 작업이면 음성 창이 결과를 보여 주고 읽어 준다
+            if (!running && run && voice) { try { voice.agentRunEnded(run); } catch (err) { log(`voice run notice failed: ${err.message}`); } }
         });
     } catch (err) { log(`engine trace unavailable: ${err.message}`); }
 
