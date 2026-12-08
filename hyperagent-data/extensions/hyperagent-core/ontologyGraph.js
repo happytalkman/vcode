@@ -12,10 +12,13 @@
 const fs = require('fs');
 const path = require('path');
 
+const FILE_PARSE_CACHE_MAX = 6000; // 한 번에 읽는 파일이 최대 2,000개라 여러 범위를 오가도 넉넉하다
+
 class OntologyGraphEngine {
     constructor(workspaceRoot = process.cwd()) {
         this.workspaceRoot = workspaceRoot;
         this._ontologyCache = new Map();
+        this._fileParseCache = new Map(); // 절대 경로 → { mtimeMs, size, calls }: 파일별 파싱 결과
     }
 
     /**
@@ -35,7 +38,6 @@ class OntologyGraphEngine {
         const nodesMap = new Map();
         const links = [];
         const triples = [];
-        const fileContents = new Map();
 
         const addNode = (id, label, layer, kind, file = '', line = 1, code = '', metadata = {}) => {
             if (!nodesMap.has(id)) {
@@ -102,23 +104,36 @@ class OntologyGraphEngine {
                     walk(full, depth + 1);
                 } else if (/\.(java|js|cjs|ts|jsx|tsx|xml|yml|yaml)$/i.test(entry.name)) {
                     scannedFileCount++;
+                    let st;
+                    try { st = fs.statSync(full); } catch (_) { continue; }
+                    // 바뀌지 않은 파일은 다시 읽고 파싱하지 않고, 지난번에 낸 addNode · addTriple 호출을 같은 순서로 다시 낸다.
+                    // 파서는 이 두 함수 말고는 아무 상태도 건드리지 않으므로 결과(차수 포함)가 새로 파싱한 것과 같다.
+                    const hit = this._fileParseCache.get(full);
+                    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) {
+                        for (const [fn, args] of hit.calls) (fn === 0 ? addNode : addTriple)(...args);
+                        continue;
+                    }
                     let content = '';
                     try { content = fs.readFileSync(full, 'utf8'); } catch (_) { continue; }
                     const relFile = path.relative(this.workspaceRoot, full).replace(/\\/g, '/');
-                    fileContents.set(relFile, content);
+                    const calls = [];
+                    const recNode = (...args) => { calls.push([0, args]); return addNode(...args); };
+                    const recTriple = (...args) => { calls.push([1, args]); return addTriple(...args); };
 
                     // 1. JAVA SOURCE PARSING
                     if (/\.java$/i.test(entry.name)) {
-                        this._parseJavaOntology(content, relFile, addNode, addTriple);
+                        this._parseJavaOntology(content, relFile, recNode, recTriple);
                     }
                     // 2. JAVASCRIPT / TYPESCRIPT PARSING
                     else if (/\.(js|cjs|ts|jsx|tsx)$/i.test(entry.name)) {
-                        this._parseJsOntology(content, relFile, addNode, addTriple);
+                        this._parseJsOntology(content, relFile, recNode, recTriple);
                     }
                     // 3. MYBATIS XML PARSING
                     else if (/\.xml$/i.test(entry.name) && content.includes('<mapper')) {
-                        this._parseMyBatisOntology(content, relFile, addNode, addTriple);
+                        this._parseMyBatisOntology(content, relFile, recNode, recTriple);
                     }
+                    if (this._fileParseCache.size >= FILE_PARSE_CACHE_MAX) this._fileParseCache.delete(this._fileParseCache.keys().next().value);
+                    this._fileParseCache.set(full, { mtimeMs: st.mtimeMs, size: st.size, calls });
                 }
             }
         };

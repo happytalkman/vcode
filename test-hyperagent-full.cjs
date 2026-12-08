@@ -613,6 +613,26 @@ async function runTests() {
     const { getOntologyEngine } = require('./hyperagent-data/extensions/hyperagent-core/ontologyGraph');
     const ontologyEngine = getOntologyEngine(workspaceRoot);
     const ontologyResult = ontologyEngine.buildOntology('egov-msa-generated/calculator-service');
+    {
+        // 파일별 파싱 캐시: 바뀌지 않은 파일은 다시 파싱하지 않아도 결과가 같고, 고친 파일은 다시 파싱한다
+        const strip = (o) => JSON.stringify({ ...o, timestamp: 0, cacheHit: 0 });
+        ontologyEngine._ontologyCache.clear();
+        const replayed = ontologyEngine.buildOntology('egov-msa-generated/calculator-service');
+        assert.strictEqual(strip(replayed), strip(ontologyResult), 'A replayed ontology must equal a freshly parsed one');
+        const cacheDir = path.join(workspaceRoot, 'engine-suite18-cache-tmp');
+        fs.rmSync(cacheDir, { recursive: true, force: true });
+        fs.mkdirSync(cacheDir, { recursive: true });
+        const javaFile = path.join(cacheDir, 'AlphaService.java');
+        fs.writeFileSync(javaFile, 'package a;\npublic class AlphaService {\n}\n');
+        const before = ontologyEngine.buildOntology('engine-suite18-cache-tmp');
+        fs.writeFileSync(javaFile, 'package a;\npublic class BetaService {\n}\n');
+        fs.utimesSync(javaFile, new Date(), new Date(Date.now() + 5000)); // 같은 밀리초 안의 재기록도 바뀐 것으로 보이게
+        ontologyEngine._ontologyCache.clear();
+        const after = ontologyEngine.buildOntology('engine-suite18-cache-tmp');
+        fs.rmSync(cacheDir, { recursive: true, force: true });
+        assert.ok(before.nodes.some(n => n.id === 'AlphaService') && after.nodes.some(n => n.id === 'BetaService') && !after.nodes.some(n => n.id === 'AlphaService'), 'An edited file must be parsed again: ' + JSON.stringify(after.nodes.map(n => n.id)));
+        console.log('  ✓ ontology file cache: unchanged files replay to the same graph, edited files are parsed again');
+    }
 
     assert.ok(ontologyResult.nodes.length >= 10, `Expected >= 10 ontology nodes, got ${ontologyResult.nodes.length}`);
     assert.ok(ontologyResult.triples.length >= 10, `Expected >= 10 SPO triples, got ${ontologyResult.triples.length}`);
