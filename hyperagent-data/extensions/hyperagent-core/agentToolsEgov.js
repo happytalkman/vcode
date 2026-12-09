@@ -189,7 +189,9 @@ const egovTools = {
                 const mark = s.ok ? '✔' : '✖';
                 if (s.step === 'create_project') lines.push(`${mark} 프로젝트 생성 (${s.mode === 'clone' ? '공식 egovframe-boot-sample-java-config' : '내장 골격'}${s.basePackage ? `, 패키지 ${s.basePackage}` : ''})`);
                 else if (s.step === 'use_project') lines.push(`${mark} 기존 프로젝트 사용`);
-                else if (s.step === 'add_domain') {
+                else if (s.step === 'add_domain' && s.existing) {
+                    lines.push(`${mark} 이미 있는 업무: ${s.koreanTitle ? `${s.koreanTitle} (${s.domainName})` : s.domainName} — 그대로 둠${s.entryUrl ? `, 화면 ${s.entryUrl}` : ''}. 항목을 바꾸려면 egov_modify_domain 을 쓰세요.`);
+                } else if (s.step === 'add_domain') {
                     lines.push(s.ok ? `${mark} 업무 생성: ${s.koreanTitle} (${s.domainName}) — 파일 ${s.files}개${s.entryUrl ? `, 화면 ${s.entryUrl}` : ''}${s.apiUrl ? `, API ${s.apiUrl}` : ''}` : `${mark} 업무 생성 실패: ${s.domainName} — ${s.reason}`);
                     for (const t of s.todos || []) lines.push(`    - 남은 작업: ${t}`);
                 } else if (s.step === 'build') {

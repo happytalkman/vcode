@@ -1314,7 +1314,9 @@ function scaffoldBootDomain(workspaceRoot, projectRelDir, options = {}, shadowGi
 	const idKey = previous ? idKeyOf(D, previous) : makeIdKey(D, takenIdKeys);
 	const existing = path.join(projectAbs, 'src', 'main', 'java', ...pkg.split('.'), 'web', `Egov${D}Controller.java`);
 	if (fs.existsSync(existing) && !options.overwrite) {
-		throw new Error(`이미 ${pkg} 업무가 있습니다 (Egov${D}Controller.java). 항목을 바꾸려면 egov_modify_domain 을 쓰세요.`);
+		const err = new Error(`이미 ${pkg} 업무가 있습니다 (Egov${D}Controller.java). 항목을 바꾸려면 egov_modify_domain 을 쓰세요.`);
+		err.code = 'DOMAIN_EXISTS';   // 같은 요청을 다시 보낸 경우: 바이브 코딩은 실패가 아니라 "이미 있음" 으로 알린다
+		throw err;
 	}
 
 	const built = buildFiles({ D, d, sub, pkg, basePackage, koreanTitle, tableName, columns, info, idBean, idKey, withApi, withTest });

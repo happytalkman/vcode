@@ -3153,6 +3153,12 @@ ${cols.map(c => `				<td th:text="\${result.${c.javaName}}"></td>`).join('\n')}
 			const candidates = this.findBootProjects();
 			if (candidates.length) projectDir = candidates[0];
 		}
+		// 이름만 주었는데 그 이름의 프로젝트가 이미 있으면 그것을 쓴다 (createProject 와 같은 규칙으로 폴더 이름을 만든다).
+		// 근거(2026-12-09): 멈춘 실행을 같은 요청으로 다시 보내자, 첫 실행이 만든 폴더 때문에 "대상 폴더가 이미 있고 비어 있지 않습니다" 로 곧바로 실패했다.
+		if (!projectDir && options.projectName) {
+			const byName = String(options.projectName).trim().replace(/[^\w.\-]/g, '-');
+			try { if (byName && exists(byName)) projectDir = byName; } catch (_) { /* 작업 폴더 밖의 이름: 아래 createProject 가 알린다 */ }
+		}
 		if (!projectDir || !exists(projectDir)) {
 			const created = await this.createProject({ projectName: options.projectName || projectDir || 'egov-app', targetDir: projectDir || undefined });
 			projectDir = created.projectDir;
@@ -3165,6 +3171,7 @@ ${cols.map(c => `				<td th:text="\${result.${c.javaName}}"></td>`).join('\n')}
 		}
 
 		const domains = [];
+		const existingUrls = [];   // 이미 있던 업무의 화면 (실행 안내에 함께 쓴다)
 		for (const dom of Array.isArray(options.domains) ? options.domains : []) {
 			if (!dom || !(dom.domainName || dom.domain_name)) continue;
 			try {
@@ -3179,7 +3186,16 @@ ${cols.map(c => `				<td th:text="\${result.${c.javaName}}"></td>`).join('\n')}
 				domains.push(res);
 				steps.push({ step: 'add_domain', ok: true, domainName: res.domainName, koreanTitle: res.koreanTitle, entryUrl: res.entryUrl, apiUrl: res.apiUrl, files: res.generatedCount, todos: res.todos || [] });
 			} catch (e) {
-				steps.push({ step: 'add_domain', ok: false, domainName: dom.domainName || dom.domain_name, reason: e.message });
+				if (e.code === 'DOMAIN_EXISTS') {
+					// 이미 만든 업무: 덮어쓰지 않고 그대로 두며, 실패로 치지 않는다 (같은 요청을 다시 보내 이어 가는 경우)
+					const name = String(dom.domainName || dom.domain_name);
+					let known = null;
+					try { known = this.listDomains(projectDir).find(d => String(d.domainName).toLowerCase() === name.toLowerCase()) || null; } catch (_) { /* 목록을 못 읽어도 알림은 한다 */ }
+					if (known && known.entryUrl) existingUrls.push(known.entryUrl);
+					steps.push({ step: 'add_domain', ok: true, existing: true, domainName: name, koreanTitle: (known && known.koreanTitle) || dom.koreanTitle || dom.korean_title || '', entryUrl: known ? known.entryUrl : '', apiUrl: known ? known.apiUrl : '' });
+				} else {
+					steps.push({ step: 'add_domain', ok: false, domainName: dom.domainName || dom.domain_name, reason: e.message });
+				}
 			}
 		}
 
@@ -3192,7 +3208,7 @@ ${cols.map(c => `				<td th:text="\${result.${c.javaName}}"></td>`).join('\n')}
 		const audit = this.auditStandardAndSecurity(`${projectDir === '.' ? '' : projectDir + '/'}src/main`);
 		steps.push({ step: 'audit', ok: audit.summary.critical === 0, score: audit.score, grade: audit.grade, summary: audit.summary, findings: audit.findings.slice(0, 15) });
 
-		return { ok: true, projectDir, steps, domains, entryUrls: domains.map(d => d.entryUrl).filter(Boolean) };
+		return { ok: true, projectDir, steps, domains, entryUrls: domains.map(d => d.entryUrl).concat(existingUrls).filter(Boolean) };
 	}
 
 	/**

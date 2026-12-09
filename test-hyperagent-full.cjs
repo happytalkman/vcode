@@ -1382,6 +1382,17 @@ async function runTests() {
     // 빌드 실패 시 파이프라인이 그 단계에서 멈추고 원인을 돌려준다 (빌드 도구가 없거나 pom 이 불완전한 경우 포함)
     const vibeOut = await agent.executeTool('egov_vibe_app', { project_dir: guideDir, domains: [{ domain_name: 'Memo', korean_title: '메모' }] });
     assert.ok(vibeOut.includes('업무 생성: 메모 (Memo)') && vibeOut.includes('/memo/selectMemoList.do') && vibeOut.includes('컴파일 실패') && vibeOut.includes('중단'), 'egov_vibe_app must report each step and stop at a failed build');
+    {
+        // 같은 요청을 다시 보낸 경우 (2026-12-09 실행 기록): 이름만 주어도 이미 있는 프로젝트를 쓰고, 이미 있는 업무는 실패가 아니라 "이미 있음" 으로 알린다
+        const again = await agent.executeTool('egov_vibe_app', { project_name: guideDir, domain_name: 'Memo', korean_title: '메모' });
+        assert.ok(again.includes('기존 프로젝트 사용') && !again.includes('대상 폴더가 이미 있고'), 'A project name that already exists must be reused, not fail: ' + again);
+        assert.ok(again.includes('이미 있는 업무: 메모 (Memo)') && again.includes('/memo/selectMemoList.do') && !again.includes('업무 생성 실패'), 'An existing domain is reported as kept, with its screen: ' + again);
+        const res = await agent.egovEngine.vibeApp({ projectName: guideDir, domains: [{ domain_name: 'Memo', korean_title: '메모' }] });
+        const step = res.steps.find(s => s.step === 'add_domain');
+        assert.ok(step && step.ok === true && step.existing === true && res.projectDir === guideDir, 'The step result marks the domain as existing: ' + JSON.stringify(step));
+        const { addDomain } = agent.egovEngine;
+        assert.throws(() => addDomain.call(agent.egovEngine, { projectDir: guideDir, domainName: 'Memo', koreanTitle: '메모' }), (e) => e.code === 'DOMAIN_EXISTS', 'addDomain itself still refuses to overwrite');
+    }
     fs.rmSync(path.join(guideAbs, 'pom.xml'), { force: true });
     assert.ok(noPomBuild.includes('빌드 실패') && noPomBuild.includes('pom.xml'), 'egov_build must report a missing build file');
     const outsideBuild = await agent.executeTool('egov_build', { project_dir: '../outside' });
