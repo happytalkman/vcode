@@ -2329,6 +2329,26 @@ async function runTests() {
         await agentRun.runUserMessage('마을 지킴이 앱 만들어줘', {});
         assert.strictEqual(toolCalls.filter(c => c.name === 'run_local_server').length, 1, 'A stop on another port does not trigger a restart');
         await agentRun.whenIdle();
+        // 읽기만 10턴 이어지면 실제 작업을 하라고, 턴이 5개 남으면 마무리하라고 마지막 도구 결과에 붙인다 (2026-12-09: 40턴 중 36턴을 읽기만 하다 1/7 에서 멈춤)
+        agentRun.executeTool = async () => 'file body';
+        agentRun.maxTurns = 14;
+        const bodies = [];
+        let n = 0;
+        agentRun._fetchCompletionWithStreaming = async (endpoint, headers, body) => {
+            bodies.push(JSON.parse(JSON.stringify(body.messages)));
+            n++;
+            return n < 14 ? { role: 'assistant', content: '', tool_calls: [tc27('x' + n, 'read_file', { file_path: 'f' + n + '.js' })] } : { role: 'assistant', content: '정리했습니다.' };
+        };
+        await agentRun.runUserMessage('대시보드 만들어줘', {});
+        const lastBody = bodies[bodies.length - 1];
+        const askAt = lastBody.map(m => m.role === 'user' && String(m.content).includes('대시보드 만들어줘')).lastIndexOf(true);
+        const toolTexts = lastBody.slice(askAt).filter(m => m.role === 'tool').map(m => String(m.content));
+        const nudgeAt = toolTexts.findIndex(t => t.includes('only reading and listing'));
+        const warnAt = toolTexts.findIndex(t => t.includes('turns remain. Wrap up now'));
+        assert.strictEqual(nudgeAt, 9, 'The tenth reading-only turn gets the explore nudge: ' + nudgeAt);
+        assert.strictEqual(warnAt, 8, 'Five turns before the limit the model is told to wrap up: ' + warnAt);
+        assert.strictEqual(toolTexts.filter(t => t.includes('only reading and listing')).length, 1, 'The nudge is not repeated every turn');
+        agentRun.maxTurns = 40;
         assert.ok(agentRun.getSystemPrompt().includes('finish by leaving it running') && agentRun.getSystemPrompt(true).includes('확인용 서버를 끄지 않는다'), 'Both prompts tell the model to leave the app running');
     }
     {

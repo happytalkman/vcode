@@ -65,6 +65,10 @@ const VERIFY_TOOLS = new Set(['run_terminal_command', 'egov_build', 'get_diagnos
 
 /** 부작용이 없어 한 턴 안에서 동시에 실행해도 되는 도구 */
 const READ_ONLY_TOOLS = new Set(['read_file', 'list_directory', 'grep_search', 'glob_files', 'get_diagnostics', 'repo_map']);
+// 둘러보기만 하는 도구: 이것만 부르는 턴이 이어지면 실제 작업을 하도록 알린다 (2026-12-09: 40턴 중 36턴을 읽기만 하다 1/7 에서 멈춤)
+const EXPLORE_TOOLS = new Set([...READ_ONLY_TOOLS, 'egov_list_domains', 'update_todo_list', 'analyze_code_graph', 'egov_search_component', 'read_command_output']);
+const EXPLORE_STREAK_NUDGE = 10;   // 읽기만 한 턴이 이만큼 이어지면 알린다 (실행당 두 번까지)
+const TURN_BUDGET_WARN = 5;        // 남은 턴이 이만큼이면 마무리하라고 알린다
 
 /** 제공자별 컨텍스트 예산(문자 수). 모델 컨텍스트 창의 대략 절반 이하로 잡는다. */
 const CONTEXT_BUDGET_CHARS = {
@@ -1713,6 +1717,7 @@ Directives:
    - An edit_file search block must match exactly one location: include enough surrounding lines to make it unique, or set replace_all. Prefer edit_file / multi_edit_file over rewriting a whole file.
    - For one coordinated change across several files (rename, signature change, add + update + delete), use a single apply_patch call: it applies everything or nothing. Edit results show the changed lines, so do not re-read a file just to confirm an edit.
    - After changing code, verify it: run the build or tests, or call get_diagnostics, and fix what you broke. Never report success for something you did not verify; report failures and skipped steps plainly.
+   - Keep exploration short: read what the change needs, then act. Runs have a turn limit, and a run that only reads ends with nothing done. If what the user asked for already exists, say so, run it, and stop instead of inventing extra features.
    - Stay within the request. Do not refactor unrelated code, add features nobody asked for, or create documentation files unless asked.
    - For dev servers, watchers and anything that takes minutes, call run_terminal_command with run_in_background=true, keep working, and check it with read_command_output; stop it with stop_command when done.
    - If a tool call fails, read the error and change your approach; do not repeat the identical call.
@@ -2176,6 +2181,9 @@ ${EGOV_GUIDE_PROMPT}
         let todoNudged = false;
         let verifyNudged = false;
         let appServer = null;      // 이번 실행에서 띄운 앱 서버 { args, url, stopped } (trackAppServer)
+        let exploreStreak = 0;     // 읽기만 한 턴이 이어진 수
+        let exploreNudges = 0;
+        let budgetWarned = false;
         this.verification.verified(); // 이번 실행에서 고친 파일만 추적한다
         const executedToolSummaries = [];
         const doom = new runtime.DoomLoopDetector();
@@ -2371,6 +2379,25 @@ ${EGOV_GUIDE_PROMPT}
                     }
                 }
                 throwIfCancelled();
+
+                // 둘러보기만 이어지거나 턴이 얼마 남지 않으면, 마지막 도구 결과 끝에 알림을 붙인다 (모든 엔진이 받는 자리)
+                if (this.mode === 'Act Mode' && turn < this.maxTurns) {
+                    exploreStreak = prepared.every(c => EXPLORE_TOOLS.has(c.resolvedName)) ? exploreStreak + 1 : 0;
+                    const notes = [];
+                    if (exploreStreak >= EXPLORE_STREAK_NUDGE && exploreNudges < 2) {
+                        exploreNudges++;
+                        exploreStreak = 0;
+                        notes.push(`You have spent the last ${EXPLORE_STREAK_NUDGE} turns only reading and listing, and ${this.maxTurns - turn} of ${this.maxTurns} turns remain. Stop exploring: you know enough to act. Make the change the user asked for now (write_file / edit_file / an egov_* generator). If the request is already satisfied by what exists, verify it, run it with run_local_server, and give the final answer.`);
+                    }
+                    if (!budgetWarned && this.maxTurns - turn <= TURN_BUDGET_WARN) {
+                        budgetWarned = true;
+                        notes.push(`Only ${this.maxTurns - turn} turns remain. Wrap up now: leave the code compiling (fix or remove half-finished files), run the app if this is an app request, update the todo list to the real state, and give the final answer with what is done and what is left.`);
+                    }
+                    const lastTool = messages[messages.length - 1];
+                    if (notes.length && lastTool && lastTool.role === 'tool') {
+                        lastTool.content = `${lastTool.content}\n\n[system] ${notes.join('\n[system] ')}`;
+                    }
+                }
 
                 if (abortLoop) {
                     traceStatus = 'stopped';
