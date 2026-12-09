@@ -15,9 +15,24 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
+const { limitStopNote } = require('./rateLimit');
+
 const DEFAULT_MAX_RUNS = 60;
 const KEY_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const INDEX_FILE = 'index.json';
+
+/** 예전 버전이 까닭을 뭉뚱그려 남긴 문구. 이 문구로 남은 실행은 답(reply)에 적힌 실제 오류로 까닭을 다시 낸다. */
+const LEGACY_STOP_NOTE = 'LLM 연결이 끊겨 중간에 멈췄습니다.';
+/**
+ * 멈춘 까닭. 예전 기록이 "LLM 연결이 끊겨" 로만 남았으면 답 첫 줄의 "(API error (402): ...)" · "(fetch failed)" 로 실제 까닭을 낸다.
+ * 근거(2026-12-09): 실제로는 Zero-Key 의 402 FREE_LIMIT 로 멈춘 실행이 통계에 "연결이 끊겨" 로 보여, 무엇을 해야 할지 알 수 없었다.
+ */
+function stopNoteOf(run) {
+    const note = run && run.statusNote ? String(run.statusNote) : '';
+    if (note !== LEGACY_STOP_NOTE || !run.reply) return note;
+    const m = /\*\*\s*\(([\s\S]*?)\)\s*(?:\n|지금까지)/.exec(String(run.reply));
+    return (m && limitStopNote(m[1])) || note;
+}
 
 /** 비밀 값처럼 보이는 부분을 가린다 (완벽한 탐지가 아니라, 흔한 형태만 막는 안전장치). */
 function redact(text) {
@@ -86,7 +101,7 @@ function toEntry(key, run) {
         key,
         prompt: run.prompt,
         status: run.status,
-        statusNote: run.statusNote,
+        statusNote: stopNoteOf(run),
         mode: run.mode,
         model: run.model,
         selection: run.selection || '',
@@ -305,6 +320,13 @@ class EngineHistory {
         try {
             const parsed = JSON.parse(fs.readFileSync(path.join(this.dir, INDEX_FILE), 'utf8'));
             if (Array.isArray(parsed)) index = parsed.filter(e => e && KEY_RE.test(String(e.key)) && fs.existsSync(this._file(e.key)));
+            // 예전 문구로 남은 항목만 실행 파일을 다시 읽어 실제 까닭으로 고친다 (몇 건뿐이라 목록 전체를 다시 만들지 않는다)
+            if (index) {
+                for (const e of index) {
+                    if (e.statusNote !== LEGACY_STOP_NOTE) continue;
+                    try { e.statusNote = stopNoteOf(JSON.parse(fs.readFileSync(this._file(e.key), 'utf8'))); } catch (err) { /* 그대로 둔다 */ }
+                }
+            }
         } catch (e) { /* 아래에서 다시 만든다 */ }
         if (!index) {
             index = [];
@@ -358,6 +380,7 @@ class EngineHistory {
         if (!this.dir || !KEY_RE.test(String(key))) return null;
         try {
             const run = JSON.parse(fs.readFileSync(this._file(key), 'utf8'));
+            if (run && run.statusNote) run.statusNote = stopNoteOf(run);   // 지난 실행을 다시 볼 때도 실제 까닭으로
             return run && Array.isArray(run.turns) ? run : null;
         } catch (e) {
             return null;

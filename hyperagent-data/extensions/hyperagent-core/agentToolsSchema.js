@@ -56,6 +56,11 @@ const OPENROUTER_MODELS = [
     { id: 'openrouter/free', provider: 'openrouter', name: '🌐 OpenRouter 무료 자동 선택 (OpenRouter 키 · 추천)', desc: 'Routes to an available free model that supports tool calls' },
     { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', provider: 'openrouter', name: '🧠 NVIDIA Nemotron 3 Ultra (OpenRouter 무료)', desc: 'Large free model with tool calling' },
     { id: 'google/gemma-4-31b-it:free', provider: 'openrouter', name: '💻 Google Gemma 4 31B (OpenRouter 무료)', desc: 'Free model with tool calling' },
+    // OpenRouter 유료 모델 (OpenRouter 키 · 크레딧 사용). 무료 모델의 사용량 제한 없이 돈다. 가격은 1M 토큰당 입력/출력 (2026-12-09 확인)
+    { id: 'anthropic/claude-sonnet-5.5', provider: 'openrouter', name: '🟣 Claude Sonnet 5.5 (OpenRouter 유료 · 추천)', desc: 'Strong agentic coding model ($2 / $10 per 1M tokens)' },
+    { id: 'anthropic/claude-haiku-5.5', provider: 'openrouter', name: '🟣 Claude Haiku 5.5 (OpenRouter 유료 · 저렴)', desc: 'Fast, low-cost model ($0.10 / $0.50 per 1M tokens)' },
+    { id: 'deepseek/deepseek-v4.1-flash', provider: 'openrouter', name: '🐋 DeepSeek V4.1 Flash (OpenRouter 유료 · 아주 저렴)', desc: 'Very low-cost model ($0.12 / $0.48 per 1M tokens)' },
+    { id: 'google/gemini-3.8-flash', provider: 'openrouter', name: '🔵 Gemini 3.8 Flash (OpenRouter 유료)', desc: 'Google model through OpenRouter ($0.83 / $4.12 per 1M tokens)' },
     { id: 'openai/gpt-4o', provider: 'openai', name: '🟢 OpenAI GPT-4o (OpenAI API Key)', desc: 'Flagship OpenAI coding & reasoning model' },
     { id: 'gemini/gemini-3.5-flash-lite', provider: 'gemini', name: '🔵 Google Gemini 3.5 Flash-Lite (Gemini API Key · 무료 요금제 가능)', desc: 'Official Google Gemini API model (gemini-2.0-flash 는 종료됨)' },
     { id: 'gemini/gemini-3.8-flash', provider: 'gemini', name: '🔵 Google Gemini 3.8 Flash (Gemini API Key)', desc: 'Official Google Gemini API model' },

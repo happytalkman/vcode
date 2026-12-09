@@ -63,8 +63,17 @@ function waitText(seconds) {
  * 근거(실행 기록, 2026-12-09): Zero-Key 의 402 FREE_LIMIT 로 멈춘 실행이 "LLM 연결이 끊겨" 로만 남아, 까닭을 알 수 없었다.
  */
 function limitStopNote(errorMessage) {
-    const m = /API error \((\d+)\):\s*([\s\S]*)/.exec(String(errorMessage || ''));
+    const text = String(errorMessage || '');
+    // 응답을 받지 못한 경우 (네트워크 끊김 · 시간 초과): 공급자 탓이 아니라 연결 문제임을 그대로 말한다
+    if (/^\s*(fetch failed|network|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up)/i.test(text)) {
+        return '네트워크 연결이 끊겨 LLM 응답을 받지 못하고 멈췄습니다. 인터넷 연결을 확인한 뒤 같은 요청을 다시 보내면 이어서 진행합니다.';
+    }
+    const m = /API error \((\d+)\):\s*([\s\S]*)/.exec(text);
     if (!m) return '';
+    const status = Number(m[1]);
+    if (status === 413) return '보낸 대화가 LLM 이 받을 수 있는 크기를 넘어(HTTP 413) 멈췄습니다. 대화를 비우거나 요청을 나누어 다시 보내세요.';
+    if (status === 401 || status === 403) return `LLM 공급자가 키를 받아들이지 않아(HTTP ${status}) 멈췄습니다. 엔진/MCP 탭에서 키를 확인하거나 교체하세요.`;
+    if (status === 500 || status === 502 || status === 504) return `LLM 서버 오류(HTTP ${status})로 멈췄습니다. 잠시 뒤 같은 요청을 다시 보내면 이어서 진행합니다.`;
     const { kind, waitSeconds } = classifyLimit(Number(m[1]), null, m[2]);
     const retry = waitSeconds ? `${waitText(waitSeconds)} 뒤에 같은 요청을 다시 보내면 이어서 진행합니다.` : '잠시 뒤 같은 요청을 다시 보내면 이어서 진행합니다.';
     if (kind === 'free-limit') return `무료 한도(요청 간격 제한)에 걸려 멈췄습니다. ${retry}`;

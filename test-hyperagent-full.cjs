@@ -278,9 +278,52 @@ async function runTests() {
         }
         const { OPENROUTER_MODELS: catalog } = require('./hyperagent-data/extensions/hyperagent-core/agentCore');
         const sidebar9 = fs.readFileSync(path.join(__dirname, 'hyperagent-data/extensions/hyperagent-core/webview/index.html'), 'utf8');
-        const offered = [...sidebar9.matchAll(/<option value="([^"]+:free|openrouter\/[^"]+)"/g)].map(m => m[1]);
+        const offered = [...sidebar9.matchAll(/<option value="([^"]+)" data-openrouter="(?:free|paid)"/g)].map(m => m[1]);
         assert.ok(offered.length >= 3 && offered.includes('openrouter/free') && offered.every(id => !(id in { 'deepseek/deepseek-r1:free': 1, 'deepseek/deepseek-chat:free': 1, 'qwen/qwen-2.5-coder-32b-instruct:free': 1, 'google/gemini-2.0-flash-exp:free': 1 })), 'The engine list offers only current OpenRouter models: ' + offered);
         assert.ok(catalog.filter(m => m.provider === 'openrouter').every(m => offered.includes(m.id)), 'The model catalog and the engine list agree');
+        // OpenRouter 유료 항목: OpenRouter 키면 그 이름 그대로, Anthropic 직통 키면 직통 이름으로, 키가 없으면 OpenRouter 키가 없다고 알린다
+        agent.setModel('anthropic/claude-sonnet-5.5');
+        assert.deepStrictEqual([agent.resolveLlmEndpointConfig().provider, agent.resolveLlmEndpointConfig().model], ['openrouter', 'anthropic/claude-sonnet-5.5']);
+        agent.setApiKey('sk-ant-test');
+        assert.deepStrictEqual([agent.resolveLlmEndpointConfig().provider, agent.resolveLlmEndpointConfig().model], ['anthropic', 'claude-sonnet-5-5']);
+        agent.setApiKey('');
+        assert.ok(/^OpenRouter API 키가 없어/.test(agent.resolveLlmEndpointConfig().fallbackNote), 'An OpenRouter entry without a key names OpenRouter');
+        // 오류 때 Zero-Key 로 넘기는 것은 OpenRouter 무료 모델만: 유료 모델의 오류는 그대로 알린다
+        const realFetch9 = global.fetch, calls9 = [];
+        const failAgent = new HyperAgentCore();
+        failAgent.llmRetries = 0;
+        try {
+            global.fetch = async (url, init) => {
+                calls9.push(String(url));
+                if (String(url).includes('openrouter.ai')) return new Response('{"error":{"message":"Insufficient credits"}}', { status: 402 });
+                return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'zero-key reply' } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+            };
+            const paidErr = await failAgent._fetchCompletionWithStreaming('https://openrouter.ai/api/v1/chat/completions', {}, { model: 'anthropic/claude-sonnet-5.5', messages: [{ role: 'user', content: 'hi' }] }, {}, 'openrouter').then(() => null, (e) => e);
+            assert.ok(paidErr && /API error \(402\)/.test(paidErr.message) && calls9.length === 1, 'A paid OpenRouter model must report its error instead of switching to Zero-Key: ' + calls9);
+            assert.ok(/결제가 필요/.test(require('./hyperagent-data/extensions/hyperagent-core/rateLimit').limitStopNote(paidErr.message)), 'and the stop note says why');
+            calls9.length = 0;
+            const freeMsg = await failAgent._fetchCompletionWithStreaming('https://openrouter.ai/api/v1/chat/completions', {}, { model: 'openrouter/free', messages: [{ role: 'user', content: 'hi' }] }, {}, 'openrouter');
+            assert.ok(freeMsg.content === 'zero-key reply' && calls9.length === 2 && calls9[1].includes('pollinations'), 'A free OpenRouter model still falls back to Zero-Key: ' + calls9);
+        } finally {
+            global.fetch = realFetch9;
+        }
+        // 예전 기록의 "LLM 연결이 끊겨" 는 답에 남은 실제 오류로 까닭을 다시 낸다 (2026-12-09 실제 기록과 같은 모양)
+        const { EngineHistory: Hist9 } = require('./hyperagent-data/extensions/hyperagent-core/engineHistory');
+        const hDir9 = fs.mkdtempSync(path.join(require('os').tmpdir(), 'engine-suite9-hist-'));
+        const legacyRun = { id: 'run_1', prompt: '마을 지키미', mode: 'Act Mode', model: 'openai', maxTurns: 40, startedAt: 1796818031949, endedAt: 1796818125170, status: 'stopped', statusNote: 'LLM 연결이 끊겨 중간에 멈췄습니다.', reply: '⚠️ **LLM 연결이 끊겨 작업이 중간에 멈췄습니다** (API error (402): {"status":402,"success":false,"error":{"code":"FREE_LIMIT","message":"Free limit reached: 1 reply every 45 seconds per IP. Retry after 35s, or ) 지금까지 실행된 도구: • **egov_vibe_app**: ...', todos: [], files: [], turns: [{ n: 1, startedAt: 1796818033945, llmEndedAt: 1796818045048, endedAt: 1796818113666, note: '', tokensIn: 0, tokensOut: 0, tools: [] }] };
+        const legacyKey9 = '1796818031949-4ffc5c';
+        fs.writeFileSync(path.join(hDir9, legacyKey9 + '.json'), JSON.stringify(legacyRun));
+        fs.writeFileSync(path.join(hDir9, 'index.json'), JSON.stringify([{ key: legacyKey9, prompt: '마을 지키미', status: 'stopped', statusNote: 'LLM 연결이 끊겨 중간에 멈췄습니다.', startedAt: legacyRun.startedAt, endedAt: legacyRun.endedAt, turns: 1, toolCalls: 0, failed: 0, files: 0, fileList: [], tools: {} }]));
+        const hist9 = new Hist9({ dir: hDir9 });
+        assert.ok(/^무료 한도\(요청 간격 제한\)에 걸려 멈췄습니다/.test(hist9.list()[0].statusNote), 'An old index entry shows the real reason: ' + hist9.list()[0].statusNote);
+        assert.ok(/^무료 한도/.test(hist9.insights().stopReasons[0].name), 'Insights group it under the real reason');
+        assert.ok(/^무료 한도/.test(hist9.load(legacyKey9).statusNote), 'Replaying the run shows the real reason');
+        fs.unlinkSync(path.join(hDir9, 'index.json'));
+        assert.ok(/^무료 한도/.test(new Hist9({ dir: hDir9 }).list()[0].statusNote), 'A rebuilt index shows it too');
+        const plain9 = { ...legacyRun, reply: 'no error text' };
+        fs.writeFileSync(path.join(hDir9, legacyKey9 + '.json'), JSON.stringify(plain9));
+        assert.strictEqual(new Hist9({ dir: hDir9 }).load(legacyKey9).statusNote, 'LLM 연결이 끊겨 중간에 멈췄습니다.', 'Without an error in the reply the note stays');
+        fs.rmSync(hDir9, { recursive: true, force: true });
     }
     agent.setApiKey('');
     agent.setModel('zero-key/openai');
@@ -1472,8 +1515,11 @@ async function runTests() {
         assert.ok(/결제가 필요/.test(rl.limitStopNote('API error (402): {"error":{"message":"Payment required"}}')));
         assert.ok(/HTTP 429/.test(rl.limitStopNote('API error (429): slow down')) && /잠시 뒤/.test(rl.limitStopNote('API error (429): slow down')));
         assert.ok(/HTTP 503.*10초 뒤/.test(rl.limitStopNote('API error (503): The Classic API is at its limit right now. Retry after 10s')));
-        assert.strictEqual(rl.limitStopNote('fetch failed'), '', 'A dropped connection keeps the original message');
-        assert.strictEqual(rl.limitStopNote('API error (500): boom'), '');
+        assert.ok(/네트워크 연결이 끊겨/.test(rl.limitStopNote('fetch failed')), 'A dropped connection is named as a network problem');
+        assert.ok(/LLM 서버 오류\(HTTP 500\)/.test(rl.limitStopNote('API error (500): boom')) && /HTTP 502/.test(rl.limitStopNote('API error (502): bad gateway')));
+        assert.ok(/HTTP 413/.test(rl.limitStopNote('API error (413): too large')) && /키를 확인하거나 교체/.test(rl.limitStopNote('API error (401): no auth')));
+        assert.strictEqual(rl.limitStopNote('API error (418): teapot'), '', 'Unknown errors keep the original message');
+        assert.strictEqual(rl.limitStopNote('something odd'), '');
         assert.strictEqual(rl.limitStopNote(undefined), '');
         console.log('  ✓ fetchWithRetry: 무료 간격 제한(402 FREE_LIMIT)은 알려 준 시간만큼 기다렸다 재시도, 결제 필요 402 는 바로 돌려준다 (공용 rateLimit 판단 포함)');
     }

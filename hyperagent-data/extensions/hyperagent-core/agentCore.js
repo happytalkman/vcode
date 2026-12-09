@@ -99,7 +99,9 @@ const RETIRED_MODELS = {
 /** 키가 없어 Zero-Key 로 대신 실행할 때 알릴 말. modelStr 은 사용자가 고른 엔진 항목. */
 function keylessFallbackNote(modelStr) {
     const m = String(modelStr || '');
-    const name = m.startsWith('gemini/') ? 'Gemini'
+    const viaOpenRouter = OPENROUTER_MODELS.some(x => x.id === m && x.provider === 'openrouter');   // 예: anthropic/claude-sonnet-5.5 (OpenRouter 항목)
+    const name = viaOpenRouter ? 'OpenRouter'
+        : m.startsWith('gemini/') ? 'Gemini'
         : m.startsWith('openai/') ? 'OpenAI'
             : (m.startsWith('anthropic/') || m.startsWith('claude-')) ? 'Anthropic'
                 : m.startsWith('deepseek-') ? 'DeepSeek'
@@ -275,7 +277,8 @@ class HyperAgentCore {
             return {
                 provider: 'anthropic',
                 endpoint: 'https://api.anthropic.com/v1/messages',
-                model: modelStr.replace(/^anthropic\//, ''),
+                // OpenRouter 식 이름(claude-sonnet-5.5)을 Anthropic 직통 이름(claude-sonnet-5-5)으로 맞춘다
+                model: modelStr.replace(/^anthropic\//, '').replace(/(\d)\.(\d)/g, '$1-$2'),
                 headers: {
                     'Content-Type': 'application/json',
                     'x-api-key': this.apiKey,
@@ -1904,8 +1907,11 @@ ${EGOV_GUIDE_PROMPT}
             }
         });
 
-        // Automatic Failover for OpenRouter / Anthropic rate limits or upstream errors
-        if (options.failover !== false && !response.ok && (response.status === 429 || response.status === 402 || response.status >= 500) && (endpoint.includes('openrouter.ai') || isAnthropic)) {
+        // Automatic Failover for OpenRouter / Anthropic rate limits or upstream errors.
+        // OpenRouter 는 무료 모델일 때만 Zero-Key 로 넘긴다: 유료 모델의 오류(크레딧 부족 등)를 Zero-Key 로 덮으면
+        // 그쪽의 45초 간격 제한에 다시 걸려 "왜 멈췄는지" 가 사라진다 (2026-12-09, 유료 요금제 사용자의 요청).
+        const orFree = endpoint.includes('openrouter.ai') && /^openrouter\/free$|:free$/.test(String(outgoingPayload.model || ''));
+        if (options.failover !== false && !response.ok && (response.status === 429 || response.status === 402 || response.status >= 500) && (orFree || isAnthropic)) {
             if (callbacks.onProgress) {
                 callbacks.onProgress({ turn: 1, maxTurns: this.maxTurns, status: '외부 API 쿼터/한도 감지 → Zero-Key 백업 LLM으로 자동 우회 중...' });
             }

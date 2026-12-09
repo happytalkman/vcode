@@ -742,9 +742,14 @@
         <option value="zero-key/deepseek">🧠 [즉시 연결] Zero-Key DeepSeek Reasoning (API 키 불필요)</option>
         <!-- OpenRouter 무료 모델은 자주 바뀐다. 아래는 openrouter.ai/api/v1/models 에 있고 도구 호출(tools)을 지원하는 것 (2026-12-09 확인).
              예전 항목(deepseek-r1 · deepseek-chat · qwen-2.5-coder · gemini-2.0-flash-exp 의 :free)은 없어져 agentCore 의 RETIRED_MODELS 가 openrouter/free 로 바꾼다 -->
-        <option value="openrouter/free">🌐 OpenRouter 무료 자동 선택 (OpenRouter 키 · 추천)</option>
-        <option value="nvidia/nemotron-3-ultra-550b-a55b:free">🧠 NVIDIA Nemotron 3 Ultra (OpenRouter 무료)</option>
-        <option value="google/gemma-4-31b-it:free">💻 Google Gemma 4 31B (OpenRouter 무료)</option>
+        <option value="openrouter/free" data-openrouter="free">🌐 OpenRouter 무료 자동 선택 (OpenRouter 키)</option>
+        <option value="nvidia/nemotron-3-ultra-550b-a55b:free" data-openrouter="free">🧠 NVIDIA Nemotron 3 Ultra (OpenRouter 무료)</option>
+        <option value="google/gemma-4-31b-it:free" data-openrouter="free">💻 Google Gemma 4 31B (OpenRouter 무료)</option>
+        <!-- OpenRouter 유료 (크레딧 사용, 무료 모델의 사용량 제한 없음). 1M 토큰당 입력/출력 가격, 2026-12-09 확인 -->
+        <option value="anthropic/claude-sonnet-5.5" data-openrouter="paid">🟣 Claude Sonnet 5.5 (OpenRouter 유료 · 추천 · $2/$10)</option>
+        <option value="anthropic/claude-haiku-5.5" data-openrouter="paid">🟣 Claude Haiku 5.5 (OpenRouter 유료 · 저렴 · $0.1/$0.5)</option>
+        <option value="deepseek/deepseek-v4.1-flash" data-openrouter="paid">🐋 DeepSeek V4.1 Flash (OpenRouter 유료 · 아주 저렴)</option>
+        <option value="google/gemini-3.8-flash" data-openrouter="paid">🔵 Gemini 3.8 Flash (OpenRouter 유료)</option>
         <option value="openai/gpt-4o">🟢 OpenAI GPT-4o (OpenAI API Key)</option>
         <!-- gemini-2.0-flash 는 종료된 모델이라 뺐다 (aistudio.google.com/docs/models, 2026-12 확인). 3.5 Flash-Lite 는 무료 요금제에서 실제 키로 동작 확인 -->
         <option value="gemini/gemini-3.5-flash-lite">🔵 Google Gemini 3.5 Flash-Lite (Gemini API Key · 무료 요금제 가능)</option>
@@ -2647,7 +2652,11 @@
 
     // ─── OpenRouter 키 연결 (무료 엔진 한도 · 키 없음으로 생기는 오류를 피하게 한다) ───
     const orOffer = { dismissedFor: '' };   // 닫은 실행의 시작 시각: 같은 실행에는 다시 띄우지 않는다
-    function orIsModel(value) { return /^openrouter\//.test(value) || /:free$/.test(value); }
+    /** OpenRouter 로 도는 엔진 항목인가 (목록의 data-openrouter 표시로 가린다: 무료 · 유료 모두). */
+    function orIsModel(value) {
+      const opt = Array.prototype.find.call(document.getElementById('modelSelect').options, o => o.value === value);
+      return opt ? !!opt.getAttribute('data-openrouter') : (/^openrouter\//.test(value) || /:free$/.test(value));
+    }
     function orHasKey() { return /^sk-or-/.test(llmKey.current); }
     /** 엔진 목록에서 OpenRouter 로 도는 항목만 골라 채운다 (목록이 바뀌어도 따라간다). */
     function orFillModels(preferred) {
