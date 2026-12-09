@@ -89,6 +89,27 @@ try {
 }
 
 /** OpenRouter 에서 없어진 무료 모델 → 대신 쓸 엔진 항목 (openrouter.ai/api/v1/models, 2026-12-09 확인). */
+/**
+ * 실행 중 앱 서버의 상태를 따라간다. run_local_server 가 성공하면 그 설정과 URL 을 기억하고,
+ * 그 서버가 실제로 뜬 포트의 stop_local_server 가 성공(stopped)하면 꺼졌다고 표시한다.
+ * (다른 포트를 끄거나 not_found 로 끝난 호출은 앱을 끈 것이 아니다.)
+ * @returns {{args:object, url:string, port:number, stopped:boolean}|null}
+ */
+function trackAppServer(state, toolName, args, result) {
+    const text = String(result || '');
+    if (toolName === 'run_local_server') {
+        if (!/^\[(실제 애플리케이션 실행 중|Local Dev Server Running)\]/.test(text)) return state;
+        const url = (text.match(/^- URL: (\S+)/m) || [])[1] || '';
+        const port = Number((url.match(/:(\d+)/) || [])[1]) || Number(args && args.port) || 8080;
+        return { args: { ...(args || {}) }, url, port, stopped: false };
+    }
+    if (toolName === 'stop_local_server' && state && !state.stopped && /\(stopped\)/.test(text)) {
+        const stoppedPort = Number((text.match(/포트 (\d+)/) || [])[1]) || Number(args && args.port) || 8080;
+        if (stoppedPort === state.port) return { ...state, stopped: true };
+    }
+    return state;
+}
+
 const RETIRED_MODELS = {
     'deepseek/deepseek-r1:free': 'openrouter/free',
     'deepseek/deepseek-chat:free': 'openrouter/free',
@@ -1650,6 +1671,7 @@ Mode: ${this.mode}. ${isPlan ? 'Do NOT edit files; produce a step-by-step plan.'
 Rules:
 - 업무 화면 요청("○○ 게시판/관리 만들어줘")은 egov_vibe_app 한 번으로 처리한다 (프로젝트 생성 → CRUD 생성 → 컴파일 → 점검, run=true 면 실행).
 - 코드를 고친 뒤에는 egov_build 로 컴파일을 검증하고 오류를 고친다. 실행은 run_local_server(target_dir=프로젝트 폴더).
+- 앱을 만들거나 고친 요청이면 마지막에 run_local_server 로 앱을 띄운 채 끝내고(확인용 서버를 끄지 않는다), 답에 실행 URL 을 적는다.
 - 계층: Controller → Egov*Service → Egov*ServiceImpl(extends EgovAbstractServiceImpl) → @EgovMapper → MyBatis XML. 생성자 주입.
 - jakarta.* 와 org.egovframe.rte.* 만 쓴다 (javax.servlet 등 금지, javax.sql/crypto 는 JDK).
 - MyBatis 는 #{} 바인딩만, 화면은 th:text/th:field, 문구는 메시지 번들(#{key}), 로깅은 SLF4J.
@@ -1694,6 +1716,7 @@ Directives:
    - Stay within the request. Do not refactor unrelated code, add features nobody asked for, or create documentation files unless asked.
    - For dev servers, watchers and anything that takes minutes, call run_terminal_command with run_in_background=true, keep working, and check it with read_command_output; stop it with stop_command when done.
    - If a tool call fails, read the error and change your approach; do not repeat the identical call.
+   - When the request was to build or change a runnable app (web app, server, page), finish by leaving it running: call run_local_server (open_browser stays on) as the last step and do not stop a server you started to check it. Put the running URL in the final reply.
    - When finished, reply with a short summary: what changed (file paths), how it was verified, and anything left open. Answer in the user's language.
 
 Environment:
@@ -2085,6 +2108,37 @@ ${EGOV_GUIDE_PROMPT}
         }
     }
 
+    /**
+     * 실행이 끝날 때 앱이 떠 있게 한다. 이번 실행에서 띄운 앱 서버를 모델이 확인 뒤 꺼 버렸으면
+     * 같은 설정으로 다시 띄워 브라우저를 열고, 답에 실행 URL 을 붙인다. 떠 있는데 답에 URL 이 없으면 URL 만 붙인다.
+     * 사용자가 서버를 끄라고 한 요청이면 건드리지 않는다.
+     */
+    async _keepAppRunning(appServer, userPrompt, reply, callbacks = {}) {
+        if (!appServer || !appServer.args) return reply;
+        if (/종료|중지|중단|꺼\s*줘|끄고|끄기|stop|shut\s*down|kill/i.test(String(userPrompt || ''))) return reply;
+        if (!appServer.stopped) {
+            return appServer.url && !reply.includes(appServer.url)
+                ? `${reply}\n\n▶ 실행 중: ${appServer.url}`
+                : reply;
+        }
+        const args = { ...appServer.args, port: appServer.port, open_browser: true };
+        const id = 'keep_app_running';
+        try {
+            if (callbacks.onProgress) callbacks.onProgress({ status: '만든 앱을 다시 실행하는 중...' });
+            if (callbacks.onToolStart) callbacks.onToolStart({ id, name: 'run_local_server', args });
+            const result = String(await this.executeTool('run_local_server', args));
+            if (callbacks.onToolResult) callbacks.onToolResult({ id, name: 'run_local_server', result });
+            const after = trackAppServer(null, 'run_local_server', args, result);
+            if (after && after.url) {
+                return `${reply}\n\n▶ 실행 중: ${after.url} (브라우저에서 열었습니다. 종료하려면 "서버 종료해줘" 라고 하세요.)`;
+            }
+            const why = result.split('\n')[0].slice(0, 200);
+            return `${reply}\n\n⚠️ 앱을 다시 실행하지 못했습니다: ${why}`;
+        } catch (e) {
+            return `${reply}\n\n⚠️ 앱을 다시 실행하지 못했습니다: ${e && e.message ? e.message : e}`;
+        }
+    }
+
     async runUserMessage(userPrompt, callbacks = {}) {
         if (userPrompt && userPrompt.trim().startsWith('[demo]')) {
             return await this.runDemoSimulation(callbacks);
@@ -2121,6 +2175,7 @@ ${EGOV_GUIDE_PROMPT}
         let emptyReplies = 0;
         let todoNudged = false;
         let verifyNudged = false;
+        let appServer = null;      // 이번 실행에서 띄운 앱 서버 { args, url, stopped } (trackAppServer)
         this.verification.verified(); // 이번 실행에서 고친 파일만 추적한다
         const executedToolSummaries = [];
         const doom = new runtime.DoomLoopDetector();
@@ -2297,6 +2352,7 @@ ${EGOV_GUIDE_PROMPT}
 
                 const record = (call, result) => {
                     if (trace) trace.toolEnd(turn, call.id, result);
+                    appServer = trackAppServer(appServer, call.resolvedName, call.args, result);
                     executedToolSummaries.push(`• **${call.name}**: ${String(result).slice(0, 300)}`);
                     if (callbacks.onToolResult) callbacks.onToolResult({ id: call.id, name: call.name, result });
                     messages.push({ role: 'tool', tool_call_id: call.id, name: call.name, content: String(result) });
@@ -2329,6 +2385,11 @@ ${EGOV_GUIDE_PROMPT}
                 traceStatus = 'stopped';
                 traceNote = `턴 한도(${this.maxTurns})에 도달했습니다.`;
                 finalResponse = await this._summarizeAtTurnLimit(messages, callbacks, executedToolSummaries);
+            }
+
+            // 앱을 만들고 확인한 뒤 서버를 꺼 둔 채 끝났으면 다시 띄워 화면을 연다 (만든 프로그램이 실행된 모습으로 끝나게)
+            if (finished && traceStatus === 'done' && finalResponse && this.subAgentDepth === 0 && this.mode === 'Act Mode') {
+                finalResponse = await this._keepAppRunning(appServer, userPrompt, finalResponse, callbacks);
             }
 
             // 고른 엔진 대신 Zero-Key 로 돌았으면 답 맨 앞에 알린다 (대화 기록에는 넣지 않는다: 모델이 자기 말로 읽지 않게)
@@ -2392,5 +2453,6 @@ module.exports = {
     SUBAGENT_ROLES,
     PLAN_MODE_BLOCKED_TOOLS,
     TOOLS_SCHEMA,
-    HYPERAGENT_TOOLS: TOOLS_SCHEMA
+    HYPERAGENT_TOOLS: TOOLS_SCHEMA,
+    trackAppServer
 };

@@ -2276,6 +2276,62 @@ async function runTests() {
         const replyKey = await agentFb.runUserMessage('아무 일', {});
         assert.ok(providers[1] === 'gemini' && replyKey === '끝냈습니다.' && agentFb.engineTrace.run.notice === '', 'With a key the chosen engine runs without a notice');
         await agentFb.whenIdle();
+    }
+    {
+        // 앱을 만들고 확인용으로 띄운 서버를 꺼 버린 채 끝나면, 엔진이 다시 띄워 화면을 열고 URL 을 붙인다 (2026-12-09: 마을 지킴이 앱을 만들고 서버를 끈 채 "완료")
+        const { trackAppServer } = require('./hyperagent-data/extensions/hyperagent-core/agentCore');
+        const running = '[실제 애플리케이션 실행 중] 실제 Spring Boot 애플리케이션이 포트 8081에서 실행 중입니다.\n- URL: http://localhost:8081/guardianList.do\n- PID: 1\n';
+        const s1 = trackAppServer(null, 'run_local_server', { target_dir: 'village-guardian' }, running);
+        assert.ok(s1 && s1.port === 8081 && s1.url === 'http://localhost:8081/guardianList.do' && !s1.stopped, 'A started app is tracked with its real port: ' + JSON.stringify(s1));
+        assert.strictEqual(trackAppServer(s1, 'stop_local_server', {}, '[Local Dev Server Stopped] 포트 8080 로컬 개발 서버가 종료되었습니다 (not_found).'), s1, 'Stopping another port does not stop the app');
+        assert.ok(trackAppServer(s1, 'stop_local_server', { port: 8081 }, '[Local Dev Server Stopped] 포트 8081 로컬 개발 서버가 종료되었습니다 (stopped).').stopped, 'Stopping the app port marks it stopped');
+        assert.strictEqual(trackAppServer(s1, 'run_local_server', {}, '[실행 실패: build_failed] 빌드 실패'), s1, 'A failed start does not replace the running app');
+
+        const agentRun = new HyperAgentCore();
+        agentRun.setWorkspace(ws28);
+        Object.assign(agentRun, { createRunCheckpoint: false, enableRepoMap: false, requireVerification: false, recordEngineHistory: false, engineTrace: new EngineTrace() });
+        agentRun.resolveLlmEndpointConfig = () => ({ provider: 'custom', model: 'scripted', endpoint: 'http://scripted.invalid', headers: {} });
+        const toolCalls = [];
+        let up = false;
+        agentRun.executeTool = async (name, args) => {
+            toolCalls.push({ name, args });
+            if (name === 'run_local_server') { up = true; return running; }
+            if (name === 'stop_local_server') { const was = up; up = false; return `[Local Dev Server Stopped] 포트 ${args.port || 8080} 로컬 개발 서버가 종료되었습니다 (${was ? 'stopped' : 'not_found'}).`; }
+            return 'ok';
+        };
+        const runScript = (stopPort) => [
+            { role: 'assistant', content: '', tool_calls: [tc27('r1', 'run_local_server', { target_dir: 'village-guardian' })] },
+            { role: 'assistant', content: '', tool_calls: [tc27('r2', 'stop_local_server', stopPort ? { port: stopPort } : {})] },
+            { role: 'assistant', content: '앱을 완성했습니다.' }
+        ];
+        let script = runScript(8081);
+        agentRun._fetchCompletionWithStreaming = async () => script.shift();
+        const shown = [];
+        const reply = await agentRun.runUserMessage('마을 지킴이 앱 만들어줘', { onToolStart: (t) => shown.push(t.name) });
+        const last = toolCalls[toolCalls.length - 1];
+        assert.ok(up && last.name === 'run_local_server' && last.args.open_browser === true && last.args.port === 8081 && last.args.target_dir === 'village-guardian', 'The engine restarts the app on its port with the browser: ' + JSON.stringify(toolCalls));
+        assert.ok(reply.startsWith('앱을 완성했습니다.') && reply.includes('▶ 실행 중: http://localhost:8081/guardianList.do'), 'The reply ends with the running URL: ' + reply);
+        assert.strictEqual(shown.filter(n => n === 'run_local_server').length, 2, 'The restart is shown as a tool call');
+        // 떠 있는 채 끝났는데 답에 URL 이 없으면 URL 만 붙이고 다시 띄우지 않는다
+        toolCalls.length = 0;
+        script = [runScript()[0], { role: 'assistant', content: '앱을 완성했습니다.' }];
+        const replyUp = await agentRun.runUserMessage('마을 지킴이 앱 만들어줘', {});
+        assert.ok(toolCalls.length === 1 && replyUp.endsWith('▶ 실행 중: http://localhost:8081/guardianList.do'), 'A running app only gets its URL added: ' + replyUp);
+        // 사용자가 끄라고 했으면 다시 띄우지 않는다
+        toolCalls.length = 0;
+        script = runScript(8081);
+        const replyStop = await agentRun.runUserMessage('앱 실행해 보고 서버 종료해줘', {});
+        assert.ok(!up && toolCalls.length === 2 && replyStop === '앱을 완성했습니다.', 'A stop request is respected: ' + JSON.stringify(toolCalls));
+        // 다른 포트를 끈 것은 앱을 끈 것이 아니다 (헛 종료 뒤 다시 띄우지 않는다)
+        toolCalls.length = 0;
+        script = runScript(8080);
+        up = false;
+        await agentRun.runUserMessage('마을 지킴이 앱 만들어줘', {});
+        assert.strictEqual(toolCalls.filter(c => c.name === 'run_local_server').length, 1, 'A stop on another port does not trigger a restart');
+        await agentRun.whenIdle();
+        assert.ok(agentRun.getSystemPrompt().includes('finish by leaving it running') && agentRun.getSystemPrompt(true).includes('확인용 서버를 끄지 않는다'), 'Both prompts tell the model to leave the app running');
+    }
+    {
         const sidebarFb = fs.readFileSync(path.join(__dirname, 'hyperagent-data/extensions/hyperagent-core/webview/index.html'), 'utf8');
         assert.ok(sidebarFb.includes('id="epNotice"') && sidebarFb.includes('s.notice'), 'The progress view must show the notice');
         // OpenRouter 키 연결 권유와 설정의 키 교체 · 지우기
