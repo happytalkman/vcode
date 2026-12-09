@@ -740,11 +740,11 @@
         <option value="zero-key/openai">⚡ [즉시 연결] Zero-Key Cloud Coder (API 키 불필요)</option>
         <option value="zero-key/qwen-coder">💻 [즉시 연결] Zero-Key Qwen 2.5 Coder (API 키 불필요)</option>
         <option value="zero-key/deepseek">🧠 [즉시 연결] Zero-Key DeepSeek Reasoning (API 키 불필요)</option>
-        <option value="openrouter/free">🌐 OpenRouter Free Auto-Router (OpenRouter Key)</option>
-        <option value="deepseek/deepseek-r1:free">🧠 DeepSeek R1 (OpenRouter Free)</option>
-        <option value="deepseek/deepseek-chat:free">⚡ DeepSeek V3 (OpenRouter Free)</option>
-        <option value="qwen/qwen-2.5-coder-32b-instruct:free">💻 Qwen 2.5 Coder 32B (OpenRouter Free)</option>
-        <option value="google/gemini-2.0-flash-exp:free">🚀 Gemini 2.0 Flash (OpenRouter Free)</option>
+        <!-- OpenRouter 무료 모델은 자주 바뀐다. 아래는 openrouter.ai/api/v1/models 에 있고 도구 호출(tools)을 지원하는 것 (2026-12-09 확인).
+             예전 항목(deepseek-r1 · deepseek-chat · qwen-2.5-coder · gemini-2.0-flash-exp 의 :free)은 없어져 agentCore 의 RETIRED_MODELS 가 openrouter/free 로 바꾼다 -->
+        <option value="openrouter/free">🌐 OpenRouter 무료 자동 선택 (OpenRouter 키 · 추천)</option>
+        <option value="nvidia/nemotron-3-ultra-550b-a55b:free">🧠 NVIDIA Nemotron 3 Ultra (OpenRouter 무료)</option>
+        <option value="google/gemma-4-31b-it:free">💻 Google Gemma 4 31B (OpenRouter 무료)</option>
         <option value="openai/gpt-4o">🟢 OpenAI GPT-4o (OpenAI API Key)</option>
         <!-- gemini-2.0-flash 는 종료된 모델이라 뺐다 (aistudio.google.com/docs/models, 2026-12 확인). 3.5 Flash-Lite 는 무료 요금제에서 실제 키로 동작 확인 -->
         <option value="gemini/gemini-3.5-flash-lite">🔵 Google Gemini 3.5 Flash-Lite (Gemini API Key · 무료 요금제 가능)</option>
@@ -758,6 +758,23 @@
     </div>
 
     <div id="llmConnectionBanner" style="display: none; font-size: 11.5px; padding: 5px 9px; border-radius: 6px;"></div>
+
+    <!-- 무료 엔진의 한도에 걸리거나 키가 없어 대신 돌 때: OpenRouter 키를 받아 넣고 모델을 고르게 한다 -->
+    <div id="orOffer" role="region" aria-label="OpenRouter 키 연결" style="display: none; font-size: 11.5px; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(251, 191, 36, 0.4); background: rgba(251, 191, 36, 0.07); flex-direction: column; gap: 6px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+        <b style="color: #fbbf24;">🔑 OpenRouter 키로 끊김 없이 실행하기</b>
+        <button type="button" class="btn btn-secondary" style="padding: 1px 7px; font-size: 11px;" onclick="orOfferDismiss()" aria-label="닫기" title="이번 실행 동안 다시 보이지 않습니다">✕</button>
+      </div>
+      <div id="orOfferWhy" style="color: var(--text-sub); white-space: normal;"></div>
+      <div style="color: var(--text-sub);">1) <a href="#" onclick="openKeyLink(); return false;" style="color: #93c5fd;">OpenRouter 에서 무료 키 받기 ↗</a> (로그인 → Keys → Create Key)</div>
+      <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+        <span style="color: var(--text-sub);">2)</span>
+        <input type="password" id="orOfferKey" placeholder="sk-or-v1-..." autocomplete="off" style="flex: 1 1 160px; min-width: 120px;" />
+        <select id="orOfferModel" style="flex: 1 1 160px; min-width: 120px;" title="이 키로 쓸 모델"></select>
+        <button type="button" class="btn" style="padding: 3px 10px; font-size: 11px;" onclick="orOfferSave()">저장하고 이 모델 쓰기</button>
+      </div>
+      <div id="orOfferMsg" role="status" style="color: var(--text-sub);"></div>
+    </div>
   </div>
 
   <!-- ─── 2. Clean 5-Menu Navigation (Includes eGovFrame Hub) ─── -->
@@ -1425,6 +1442,7 @@
           </div>
           <div class="ep-prompt" id="epPrompt">에이전트에게 작업을 시키면 진행 상황이 여기에 실시간으로 그려집니다.</div>
           <div class="ep-note" id="epNote" style="display:none;"></div>
+          <div id="epNotice" role="status" style="display:none; font-size: 11.5px; color: #fbbf24; background: rgba(251, 191, 36, 0.08); border: 1px solid rgba(251, 191, 36, 0.35); border-radius: 6px; padding: 5px 8px;"></div>
           <div class="ep-stats" id="epStats" style="display:none;">
             <div class="ep-stat"><b id="epStatTurn">0</b><span>턴</span></div>
             <div class="ep-stat"><b id="epStatTools">0</b><span>도구 호출</span></div>
@@ -1551,9 +1569,22 @@
         <div style="font-size: 12px; color: var(--text-sub);">
           기본 탑재된 <strong>Zero-Key Cloud AI</strong> 모델들은 API 키 없이 즉시 작동합니다. OpenRouter, OpenAI, Google Gemini, Claude, DeepSeek 전용 모델을 쓰실 때만 아래에 키를 저장하세요.
         </div>
+        <!-- 지금 저장된 키 (보호 저장소에 암호화해 둔다): 가린 모양만 보여 주고, 교체 · 지우기를 한다 -->
         <div class="form-group" style="margin-top: 4px;">
-          <label class="form-label">API Key (OpenRouter / OpenAI / Gemini / Anthropic / DeepSeek)</label>
-          <input type="password" id="apiKeyInput" placeholder="sk-or-v1-... 또는 sk-... (비워두면 Zero-Key 무료 엔진 사용)" />
+          <label class="form-label">현재 저장된 키</label>
+          <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+            <code id="llmKeyMasked" style="flex: 1 1 180px; min-width: 0; overflow: hidden; text-overflow: ellipsis;">없음 — Zero-Key 무료 엔진으로 실행합니다</code>
+            <button class="btn btn-secondary" id="llmKeyReplaceBtn" style="display: none; font-size: 11px; padding: 3px 8px;" onclick="llmKeyReplace()">🔁 키 교체</button>
+            <button class="btn btn-secondary" id="llmKeyClearBtn" style="display: none; font-size: 11px; padding: 3px 8px;" onclick="llmKeyClear()">🗑 키 지우기</button>
+          </div>
+          <div id="llmKeyMsg" role="status" style="font-size: 11px; color: var(--text-sub); min-height: 0;"></div>
+        </div>
+        <div class="form-group" id="llmKeyEdit">
+          <label class="form-label" id="llmKeyEditLabel">API Key (OpenRouter / OpenAI / Gemini / Anthropic / DeepSeek)</label>
+          <div style="display: flex; gap: 6px;">
+            <input type="password" id="apiKeyInput" autocomplete="off" style="flex: 1;" placeholder="sk-or-v1-... 또는 sk-... (비워두면 Zero-Key 무료 엔진 사용)" />
+            <button class="btn btn-secondary" id="llmKeyCancelBtn" style="display: none; font-size: 11px; padding: 3px 8px;" onclick="llmKeyCancel()">취소</button>
+          </div>
         </div>
         <div class="form-group">
           <label class="form-label">커스텀 엔드포인트 URL (선택: LM Studio / vLLM / 사내 프록시)</label>
@@ -1716,11 +1747,19 @@
     window.addEventListener('message', event => {
       const msg = event.data;
       switch (msg.type) {
+        case 'apiKeyLoaded':
+          // 확장이 보호 저장소에서 읽었거나 저장 · 지우기를 마쳤다
+          llmKeySet(msg.apiKey);
+          break;
+
         case 'init':
-          if (msg.apiKey !== undefined) document.getElementById('apiKeyInput').value = msg.apiKey;
+          if (msg.apiKey !== undefined) llmKeySet(msg.apiKey);
           if (msg.customEndpoint !== undefined) document.getElementById('customEndpointInput').value = msg.customEndpoint;
           if (msg.model) {
-            document.getElementById('modelSelect').value = msg.model;
+            const modelSel = document.getElementById('modelSelect');
+            modelSel.value = msg.model;
+            // 목록에서 빠진(OpenRouter 에서 없어진) 무료 모델을 저장해 두었으면 자동 선택으로 보인다 (엔진도 같은 값으로 바꾼다)
+            if (modelSel.value !== msg.model && /:free$/.test(msg.model)) modelSel.value = 'openrouter/free';
             epRefreshAdvice();
           }
           if (msg.mode) setModeUI(msg.mode);
@@ -2305,6 +2344,11 @@
       document.getElementById('epStatFail').textContent = s.failedToolCalls;
       document.getElementById('epStatFailBox').classList.toggle('bad', s.failedToolCalls > 0);
       document.getElementById('epStatFiles').textContent = s.filesChanged;
+      // 고른 엔진 대신 다른 엔진으로 돈 까닭 (예: 키가 없어 Zero-Key 로 대신 실행)
+      const notice = document.getElementById('epNotice');
+      notice.style.display = s.notice ? '' : 'none';
+      notice.textContent = s.notice ? '⚠️ ' + s.notice : '';
+      orOfferMaybeShow(s);   // 키가 없어 대신 돌았거나 한도로 멈췄으면 OpenRouter 키 연결을 권한다
       document.getElementById('epMeta').textContent = [s.mode, s.model, (s.tokensIn || s.tokensOut) ? '토큰 입력 ' + epNum(s.tokensIn) + ' · 출력 ' + epNum(s.tokensOut) : ''].filter(Boolean).join(' · ');
 
       // 작업 목록
@@ -2597,12 +2641,117 @@
       const model = document.getElementById('modelSelect').value;
       vscode.postMessage({ type: 'setModel', model });
       epRefreshAdvice();
+      // OpenRouter 모델을 골랐는데 OpenRouter 키가 없으면 실행 전에 바로 키를 넣게 한다 (없으면 Zero-Key 로 대신 돈다)
+      if (orIsModel(model) && !orHasKey()) orOfferShow('OpenRouter 모델을 쓰려면 OpenRouter 키가 필요합니다. 키가 없으면 Zero-Key(무료, 약 45초에 한 번 응답)로 대신 실행합니다.', model);
+    }
+
+    // ─── OpenRouter 키 연결 (무료 엔진 한도 · 키 없음으로 생기는 오류를 피하게 한다) ───
+    const orOffer = { dismissedFor: '' };   // 닫은 실행의 시작 시각: 같은 실행에는 다시 띄우지 않는다
+    function orIsModel(value) { return /^openrouter\//.test(value) || /:free$/.test(value); }
+    function orHasKey() { return /^sk-or-/.test(llmKey.current); }
+    /** 엔진 목록에서 OpenRouter 로 도는 항목만 골라 채운다 (목록이 바뀌어도 따라간다). */
+    function orFillModels(preferred) {
+      const pick = document.getElementById('orOfferModel');
+      const opts = Array.prototype.filter.call(document.getElementById('modelSelect').options, o => orIsModel(o.value));
+      pick.innerHTML = opts.map(o => '<option value="' + escapeHtml(o.value) + '">' + escapeHtml(o.textContent.trim()) + '</option>').join('');
+      pick.value = opts.some(o => o.value === preferred) ? preferred : 'openrouter/free';
+    }
+    function orOfferShow(why, preferredModel) {
+      const box = document.getElementById('orOffer');
+      orFillModels(preferredModel);
+      document.getElementById('orOfferWhy').textContent = why;
+      document.getElementById('orOfferMsg').textContent = '';
+      box.style.display = 'flex';
+    }
+    function orOfferDismiss() {
+      document.getElementById('orOffer').style.display = 'none';
+      orOffer.dismissedFor = String((ep.state && ep.state.startedAt) || 'manual');
+    }
+    /** 실행 상태를 보고 필요하면 띄운다: 키가 없어 Zero-Key 로 대신 돌았거나, 사용량 한도로 멈췄을 때. 이미 OpenRouter 키가 있으면 띄우지 않는다. */
+    function orOfferMaybeShow(s) {
+      if (!s || !s.hasRun || ep.viewing || orHasKey()) return;
+      if (orOffer.dismissedFor === String(s.startedAt)) return;
+      const limited = s.status !== 'running' && /무료 한도|요청 한도|HTTP 429|HTTP 402|FREE_LIMIT/.test(s.statusNote || '');
+      if (!s.notice && !limited) return;
+      if (document.getElementById('orOffer').style.display === 'flex') return;
+      orOfferShow(limited
+        ? '이번 실행은 무료 엔진의 사용량 한도로 멈췄습니다 (' + (s.statusNote || '') + '). OpenRouter 키를 넣으면 한도 걱정 없이 이어서 실행할 수 있습니다.'
+        : s.notice);
+    }
+    function orOfferSave() {
+      const key = document.getElementById('orOfferKey').value.trim();
+      const model = document.getElementById('orOfferModel').value;
+      const msgEl = document.getElementById('orOfferMsg');
+      if (!/^sk-or-/.test(key)) { msgEl.textContent = '⚠️ OpenRouter 키는 sk-or- 로 시작합니다. 키를 다시 확인해 주세요.'; return; }
+      if (!model) { msgEl.textContent = '⚠️ 쓸 모델을 고르세요.'; return; }
+      vscode.postMessage({ type: 'saveApiKey', apiKey: key, customEndpoint: document.getElementById('customEndpointInput').value.trim() });
+      llmKeySet(key);   // 확장도 저장을 마치면 apiKeyLoaded 로 다시 알려 준다
+      const sel = document.getElementById('modelSelect');
+      sel.value = model;
+      vscode.postMessage({ type: 'setModel', model });
+      epRefreshAdvice();
+      document.getElementById('orOfferKey').value = '';
+      document.getElementById('orOffer').style.display = 'none';
+      testLlmConnection();   // 저장한 키로 실제 응답이 오는지 바로 확인해 위 알림줄에 보여 준다
     }
 
     function saveApiKey() {
-      const key = document.getElementById('apiKeyInput').value.trim();
+      // 새 키를 넣지 않았으면 지금 키를 그대로 둔다 (빈 칸으로 저장해 키가 지워지지 않게: 지우기는 "키 지우기" 로)
+      const key = document.getElementById('apiKeyInput').value.trim() || llmKey.current;
       const customEndpoint = document.getElementById('customEndpointInput').value.trim();
       vscode.postMessage({ type: 'saveApiKey', apiKey: key, customEndpoint });
+      document.getElementById('llmKeyMsg').textContent = '저장하는 중…';
+    }
+
+    // ─── 저장된 키 보기 · 교체 · 지우기 (키 값은 확장이 보호 저장소에 두고, 화면에는 가린 모양만 보인다) ───
+    const llmKey = { current: '', replacing: false, clearArmedUntil: 0 };
+    function llmKeyProvider(key) {
+      if (/^sk-or-/.test(key)) return 'OpenRouter';
+      if (/^sk-ant-/.test(key)) return 'Anthropic';
+      if (/^AIza/.test(key)) return 'Google Gemini';
+      if (/^sk-/.test(key)) return 'OpenAI · DeepSeek';
+      return '기타';
+    }
+    function llmKeyMask(key) { return key.length > 14 ? key.slice(0, 8) + '…' + key.slice(-4) : '••••'; }
+    /** 확장이 알려 준 지금 키로 화면을 맞춘다 (처음 읽었을 때 · 저장 · 지우기 뒤). */
+    function llmKeySet(key) {
+      llmKey.current = String(key || '');
+      llmKey.replacing = false;
+      llmKey.clearArmedUntil = 0;
+      const has = !!llmKey.current;
+      document.getElementById('llmKeyMasked').textContent = has ? llmKeyProvider(llmKey.current) + ' · ' + llmKeyMask(llmKey.current) : '없음 — Zero-Key 무료 엔진으로 실행합니다';
+      document.getElementById('llmKeyReplaceBtn').style.display = has ? '' : 'none';
+      document.getElementById('llmKeyClearBtn').style.display = has ? '' : 'none';
+      document.getElementById('llmKeyClearBtn').textContent = '🗑 키 지우기';
+      document.getElementById('llmKeyEdit').style.display = has ? 'none' : '';
+      document.getElementById('llmKeyCancelBtn').style.display = 'none';
+      document.getElementById('llmKeyEditLabel').textContent = 'API Key (OpenRouter / OpenAI / Gemini / Anthropic / DeepSeek)';
+      document.getElementById('apiKeyInput').value = '';
+      document.getElementById('llmKeyMsg').textContent = '';
+      if (has && /^sk-or-/.test(llmKey.current)) document.getElementById('orOffer').style.display = 'none';
+    }
+    function llmKeyReplace() {
+      llmKey.replacing = true;
+      document.getElementById('llmKeyEdit').style.display = '';
+      document.getElementById('llmKeyCancelBtn').style.display = '';
+      document.getElementById('llmKeyEditLabel').textContent = '새 키 (저장하면 지금 키를 바꿉니다)';
+      const input = document.getElementById('apiKeyInput');
+      input.value = '';
+      input.focus();
+      document.getElementById('llmKeyMsg').textContent = '새 키를 넣고 "💾 설정 저장" 을 누르세요. OpenRouter 키는 위 "무료 키 발급 ↗" 에서 받을 수 있습니다.';
+    }
+    function llmKeyCancel() { llmKeySet(llmKey.current); }
+    function llmKeyClear() {
+      const btn = document.getElementById('llmKeyClearBtn');
+      // 실수로 지우지 않게 두 번 누르게 한다 (웹뷰에서는 confirm 창을 쓸 수 없다)
+      if (Date.now() > llmKey.clearArmedUntil) {
+        llmKey.clearArmedUntil = Date.now() + 5000;
+        btn.textContent = '정말 지울까요? 한 번 더 누르기';
+        setTimeout(() => { if (Date.now() >= llmKey.clearArmedUntil) btn.textContent = '🗑 키 지우기'; }, 5100);
+        return;
+      }
+      vscode.postMessage({ type: 'saveApiKey', apiKey: '', customEndpoint: document.getElementById('customEndpointInput').value.trim() });
+      document.getElementById('llmKeyMsg').textContent = '지우는 중…';
     }
 
     function openKeyLink() {

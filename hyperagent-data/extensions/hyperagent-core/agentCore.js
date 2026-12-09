@@ -88,6 +88,25 @@ try {
     vscode = null;
 }
 
+/** OpenRouter 에서 없어진 무료 모델 → 대신 쓸 엔진 항목 (openrouter.ai/api/v1/models, 2026-12-09 확인). */
+const RETIRED_MODELS = {
+    'deepseek/deepseek-r1:free': 'openrouter/free',
+    'deepseek/deepseek-chat:free': 'openrouter/free',
+    'qwen/qwen-2.5-coder-32b-instruct:free': 'openrouter/free',
+    'google/gemini-2.0-flash-exp:free': 'openrouter/free'
+};
+
+/** 키가 없어 Zero-Key 로 대신 실행할 때 알릴 말. modelStr 은 사용자가 고른 엔진 항목. */
+function keylessFallbackNote(modelStr) {
+    const m = String(modelStr || '');
+    const name = m.startsWith('gemini/') ? 'Gemini'
+        : m.startsWith('openai/') ? 'OpenAI'
+            : (m.startsWith('anthropic/') || m.startsWith('claude-')) ? 'Anthropic'
+                : m.startsWith('deepseek-') ? 'DeepSeek'
+                    : 'OpenRouter';
+    return `${name} API 키가 없어 Zero-Key(무료, 약 45초에 한 번 응답)로 대신 실행합니다. 엔진/MCP 탭에 ${name} 키를 저장하면 고른 엔진으로 실행합니다.`;
+}
+
 class HyperAgentCore {
     constructor() {
         this.apiKey = '';
@@ -136,7 +155,8 @@ class HyperAgentCore {
     }
 
     setModel(modelId) {
-        this.selectedModel = modelId || 'zero-key/openai';
+        // 저장해 둔 엔진이 OpenRouter 에서 없어진 무료 모델이면 자동 선택으로 바꾼다 (그대로 보내면 매번 오류)
+        this.selectedModel = RETIRED_MODELS[modelId] || modelId || 'zero-key/openai';
     }
 
     /**
@@ -238,12 +258,16 @@ class HyperAgentCore {
             const subModel = modelStr.startsWith('zero-key/')
                 ? modelStr.replace(/^zero-key\//, '')
                 : 'openai';
-            return {
+            const cfg = {
                 provider: 'zero-key',
                 endpoint: 'https://text.pollinations.ai/openai',
                 model: subModel || 'openai',
                 headers: { 'Content-Type': 'application/json' }
             };
+            // 키가 필요한 엔진을 골랐는데 키가 없어 Zero-Key 로 대신 도는 경우: 말없이 바꾸지 않고 알린다.
+            // 근거(2026-12-09): Gemini 를 고른 채 실행했는데 실제로는 Zero-Key 가 돌아 45초 간격 제한에 걸렸고, 화면만으로는 까닭을 알 수 없었다.
+            if (!modelStr.startsWith('zero-key/')) cfg.fallbackNote = keylessFallbackNote(modelStr);
+            return cfg;
         }
 
         // Native Anthropic Claude Official API routing (`sk-ant-...` or `anthropic/` without OpenRouter `sk-or-` key)
@@ -297,10 +321,15 @@ class HyperAgentCore {
         }
 
         // Default to OpenRouter (supports all openrouter/*, deepseek/*, anthropic/*, google/* models)
+        // OpenRouter 키로 공급자 직통 항목을 고른 경우 OpenRouter 의 이름으로 바꿔 보낸다 (그대로 보내면 "없는 모델" 오류).
+        // 대응 이름은 openrouter.ai/api/v1/models 에서 확인했다 (2026-12-09): google/gemini-3.5-flash-lite 등, deepseek/deepseek-chat.
+        const orModel = modelStr.startsWith('gemini/') ? `google/${modelStr.slice('gemini/'.length)}`
+            : modelStr === 'deepseek-chat' ? 'deepseek/deepseek-chat'
+                : modelStr;
         return {
             provider: 'openrouter',
             endpoint: 'https://openrouter.ai/api/v1/chat/completions',
-            model: modelStr,
+            model: orModel,
             headers: {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${this.apiKey}`,
@@ -2080,6 +2109,7 @@ ${EGOV_GUIDE_PROMPT}
         ];
 
         let turn = 0;
+        let fallbackNotice = '';   // 키가 없어 고른 엔진 대신 Zero-Key 로 돌았을 때의 알림 (resolveLlmEndpointConfig 의 fallbackNote)
         let finalResponse = '';
         let finished = false;
         let emptyReplies = 0;
@@ -2110,7 +2140,11 @@ ${EGOV_GUIDE_PROMPT}
                 if (callbacks.onProgress) callbacks.onProgress({ turn, maxTurns: this.maxTurns, status: 'LLM 추론 및 코딩 중...' });
 
                 const llmCfg = this.resolveLlmEndpointConfig();
-                if (trace) { trace.setModel(llmCfg.model, this.selectedModel); trace.turnStart(turn); }
+                if (trace) { trace.setModel(llmCfg.model, this.selectedModel); trace.setNotice(llmCfg.fallbackNote || ''); trace.turnStart(turn); }
+                if (llmCfg.fallbackNote && fallbackNotice !== llmCfg.fallbackNote) {
+                    fallbackNotice = llmCfg.fallbackNote;
+                    if (callbacks.onProgress) callbacks.onProgress({ turn, maxTurns: this.maxTurns, status: fallbackNotice });
+                }
                 const usageAtTurnStart = { prompt: this.sessionUsage.promptTokens, completion: this.sessionUsage.completionTokens };
 
                 // 컨텍스트가 예산을 넘으면 앞부분을 요약으로 바꾼다 (tool_call ↔ 결과 짝 유지)
@@ -2291,7 +2325,8 @@ ${EGOV_GUIDE_PROMPT}
                 finalResponse = await this._summarizeAtTurnLimit(messages, callbacks, executedToolSummaries);
             }
 
-            return finalResponse;
+            // 고른 엔진 대신 Zero-Key 로 돌았으면 답 맨 앞에 알린다 (대화 기록에는 넣지 않는다: 모델이 자기 말로 읽지 않게)
+            return fallbackNotice && finalResponse ? `ℹ️ ${fallbackNotice}\n\n${finalResponse}` : finalResponse;
 
         } catch (runErr) {
             const message = runErr && runErr.message ? runErr.message : String(runErr);

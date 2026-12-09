@@ -15,12 +15,43 @@ let agentInstance = new HyperAgentCore();
 // IDE 는 오래 떠 있으므로 저장소 지도 예열을 실행이 끝난 뒤에도 계속 돌린다.
 agentInstance.keepRepoMapWarmUp = true;
 let inlineProviderInstance = null;
+const API_KEY_SECRET = 'hyperagent.llmApiKey';             // 보호 저장소(context.secrets)의 이름
+const LEGACY_API_KEY = 'hyperagent_openrouter_api_key';    // 예전에 평문으로 남기던 설정 이름 (읽으면 보호 저장소로 옮긴다)
 
 class HyperAgentChatViewProvider {
 	constructor(extensionUri, context) {
 		this._extensionUri = extensionUri;
 		this._context = context;
 		this._view = null;
+	}
+
+	/**
+	 * 저장된 LLM API 키를 읽는다. 키는 보호 저장소(context.secrets: VS Code 의 SecretStorage, 데스크톱 앱은 운영체제 암호화)에 둔다.
+	 * 예전 버전이 설정(globalState)에 평문으로 남긴 키가 있으면 보호 저장소로 옮기고 평문은 지운다 (설정 쪽 값이 더 새로 넣은 것으로 본다).
+	 */
+	async _loadApiKey() {
+		const legacy = String(this._context.globalState.get(LEGACY_API_KEY, '') || '');
+		const secrets = this._context.secrets;
+		if (!secrets) return legacy;
+		if (legacy) {
+			try { await secrets.store(API_KEY_SECRET, legacy); } catch (_) { return legacy; }   // 옮기지 못하면 평문을 그대로 둔다
+			await this._context.globalState.update(LEGACY_API_KEY, undefined);
+			return legacy;
+		}
+		try { return String((await secrets.get(API_KEY_SECRET)) || ''); } catch (_) { return ''; }
+	}
+
+	/** API 키를 저장한다 (빈 값이면 지운다). 보호 저장소가 없을 때만 설정에 남긴다. */
+	async _saveApiKey(key) {
+		const secrets = this._context.secrets;
+		if (secrets) {
+			try {
+				if (key) await secrets.store(API_KEY_SECRET, key); else await secrets.delete(API_KEY_SECRET);
+				await this._context.globalState.update(LEGACY_API_KEY, undefined);
+				return;
+			} catch (_) { /* 아래로: 설정에 남긴다 */ }
+		}
+		await this._context.globalState.update(LEGACY_API_KEY, key || undefined);
 	}
 
 	resolveWebviewView(webviewView, context, token) {
@@ -59,13 +90,16 @@ class HyperAgentChatViewProvider {
 			} catch (_) {}
 		};
 
-		// Load saved API key and model (defaults to Zero-Key Cloud Coder so LLM works immediately)
-		const savedApiKey = this._context.globalState.get('hyperagent_openrouter_api_key', '');
+		// Load saved model and endpoint (defaults to Zero-Key Cloud Coder so LLM works immediately).
+		// API 키는 보호 저장소(context.secrets)에서 비동기로 읽어, 다 읽으면 엔진과 화면에 알린다.
 		const savedModel = this._context.globalState.get('hyperagent_model', 'zero-key/openai');
 		const savedEndpoint = this._context.globalState.get('hyperagent_custom_endpoint', '');
-		agentInstance.setApiKey(savedApiKey);
 		agentInstance.setModel(savedModel);
 		agentInstance.setCustomEndpoint(savedEndpoint);
+		this._loadApiKey().then((key) => {
+			agentInstance.setApiKey(key);
+			webviewView.webview.postMessage({ type: 'apiKeyLoaded', apiKey: key });
+		}, () => { /* 못 읽으면 키 없이 (Zero-Key) 돈다 */ });
 
 		// Security sandbox modal hook
 		agentInstance.onSecurityApprovalRequired = async (command, reason) => {
@@ -117,7 +151,6 @@ class HyperAgentChatViewProvider {
 
 		webviewView.webview.postMessage({
 			type: 'init',
-			apiKey: savedApiKey,
 			model: savedModel,
 			customEndpoint: savedEndpoint,
 			mode: agentInstance.mode,
@@ -148,14 +181,13 @@ class HyperAgentChatViewProvider {
 		webviewView.webview.onDidReceiveMessage(async (data) => {
 			switch (data.type) {
 				case 'saveApiKey': {
-					const key = data.apiKey;
-					await this._context.globalState.update('hyperagent_openrouter_api_key', key);
-					agentInstance.setApiKey(key);
-					if (data.customEndpoint !== undefined) {
-						await this._context.globalState.update('hyperagent_custom_endpoint', data.customEndpoint);
-						agentInstance.setCustomEndpoint(data.customEndpoint);
-					}
-					vscode.window.showInformationMessage('🔑 LLM API Key & Endpoint saved successfully!');
+					const key = String(data.apiKey || '').trim();
+					agentInstance.setApiKey(key);   // 엔진에는 바로 반영한다 (저장은 그다음)
+					if (data.customEndpoint !== undefined) agentInstance.setCustomEndpoint(data.customEndpoint);
+					await this._saveApiKey(key);
+					if (data.customEndpoint !== undefined) await this._context.globalState.update('hyperagent_custom_endpoint', data.customEndpoint);
+					webviewView.webview.postMessage({ type: 'apiKeyLoaded', apiKey: key });
+					vscode.window.showInformationMessage(key ? '🔑 LLM API 키를 저장했습니다 (보호 저장소에 암호화).' : '🔑 저장된 LLM API 키를 지웠습니다. Zero-Key 무료 엔진으로 실행합니다.');
 					break;
 				}
 

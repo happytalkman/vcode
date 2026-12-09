@@ -83,6 +83,7 @@ class EngineTrace {
             mode: info.mode || '',
             model: info.model || '',
             selection: info.selection || '',   // 사용자가 고른 엔진 항목 (예: zero-key/openai). model 은 그 항목이 실제로 부른 모델 이름이다
+            notice: '',                         // 고른 엔진 대신 다른 엔진으로 돈 까닭 (예: 키가 없어 Zero-Key 로 대신 실행)
             maxTurns: Number(info.maxTurns) || 0,
             startedAt: Date.now(),
             endedAt: 0,
@@ -107,6 +108,15 @@ class EngineTrace {
         if (this.run.model === String(model) && this.run.selection === sel) return;
         this.run.model = String(model);
         this.run.selection = sel || '';
+        this._touch();
+    }
+
+    /** 이번 턴에 고른 엔진 대신 다른 엔진이 돌았다면 그 알림. 빈 값이면 지운다 (키를 넣고 이어 가면 사라진다). */
+    setNotice(text) {
+        if (!this.run) return;
+        const next = clip(text || '', 200);
+        if (this.run.notice === next) return;
+        this.run.notice = next;
         this._touch();
     }
 
@@ -270,6 +280,7 @@ function snapshotOf(run, version = 0, options = {}) {
         now: Date.now(),
         mode: run.mode,
         model: run.model,
+        notice: run.notice || '',
         startedAt: run.startedAt,
         endedAt: run.endedAt,
         reply: run.reply,

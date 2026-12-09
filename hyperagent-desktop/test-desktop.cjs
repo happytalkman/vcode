@@ -479,6 +479,9 @@ async function shimTests() {
     const posted = [];
     const received = new shim.EventEmitter();
     let html = '';
+    // 예전 버전처럼 평문 설정에 남긴 키: 화면을 열면 보호 저장소로 옮겨져야 한다
+    const legacyKey = 'sk-or-v1-legacy-test-key-0000';
+    await context.globalState.update('hyperagent_openrouter_api_key', legacyKey);
     if (provider) {
         await provider.resolveWebviewView({
             viewType: 'hyperagent.chatView', visible: true,
@@ -492,6 +495,18 @@ async function shimTests() {
     check('진행 탭 구독 → engineTraceUpdate 수신', Boolean(traceMsg), posted.map(m => m && m.type));
     received.fire({ type: 'engineHistoryList' });
     check('실행 기록 요청 → engineHistory 수신', Boolean(await waitFor(() => posted.find(m => m && m.type === 'engineHistory'), 5000)), posted.map(m => m && m.type));
+    {
+        // LLM API 키: 평문 설정 → 보호 저장소로 옮기고, 저장 · 교체 · 지우기도 보호 저장소에서 한다
+        const keyMsg = (key) => waitFor(() => posted.find(m => m && m.type === 'apiKeyLoaded' && m.apiKey === key), 5000);
+        const migrated = await keyMsg(legacyKey);
+        check('API 키: 평문 설정의 키를 보호 저장소로 옮기고 평문은 지운다', Boolean(migrated) && context.globalState.get('hyperagent_openrouter_api_key') === undefined && (await context.secrets.get('hyperagent.llmApiKey')) === legacyKey, posted.filter(m => m && m.type === 'apiKeyLoaded'));
+        const initMsg = posted.find(m => m && m.type === 'init');
+        check('API 키: 첫 화면 메시지(init)에는 키를 싣지 않는다 (보호 저장소에서 읽은 뒤 따로 보낸다)', Boolean(initMsg) && initMsg.apiKey === undefined, initMsg && Object.keys(initMsg));
+        received.fire({ type: 'saveApiKey', apiKey: ' sk-or-v1-replaced-test-1111 ' });
+        check('API 키: 교체한 키를 다듬어 보호 저장소에 남긴다', Boolean(await keyMsg('sk-or-v1-replaced-test-1111')) && (await context.secrets.get('hyperagent.llmApiKey')) === 'sk-or-v1-replaced-test-1111' && context.globalState.get('hyperagent_openrouter_api_key') === undefined);
+        received.fire({ type: 'saveApiKey', apiKey: '' });
+        check('API 키: 지우면 보호 저장소에서 사라진다', Boolean(await keyMsg('')) && !(await context.secrets.get('hyperagent.llmApiKey')));
+    }
     await vscode.commands.executeCommand('hyperagent.openEngineDiagram');
     const panel = await waitFor(() => panels.find(p => p.html.length > 500), 20000);
     check('진행 다이어그램 패널이 열리고 HTML 이 채워진다', Boolean(panel), panels.map(p => p.html.length));

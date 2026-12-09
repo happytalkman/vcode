@@ -35,6 +35,7 @@ function toStored(run) {
         mode: run.mode || '',
         model: run.model || '',
         selection: run.selection || '',
+        notice: run.notice || '',
         maxTurns: run.maxTurns || 0,
         startedAt: run.startedAt,
         endedAt: run.endedAt,

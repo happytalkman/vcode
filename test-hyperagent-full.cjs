@@ -262,6 +262,26 @@ async function runTests() {
     agent.setApiKey('sk-ant-test');
     agent.setModel('anthropic/claude-3-7-sonnet');
     assert.strictEqual(agent.resolveLlmEndpointConfig().provider, 'anthropic');
+    {
+        // OpenRouter 키로 공급자 직통 항목을 고르면 OpenRouter 의 모델 이름으로 보낸다 (그대로 보내면 "없는 모델" 오류)
+        agent.setApiKey('sk-or-v1-test');
+        agent.setModel('gemini/gemini-3.5-flash-lite');
+        assert.deepStrictEqual([agent.resolveLlmEndpointConfig().provider, agent.resolveLlmEndpointConfig().model], ['openrouter', 'google/gemini-3.5-flash-lite']);
+        agent.setModel('deepseek-chat');
+        assert.strictEqual(agent.resolveLlmEndpointConfig().model, 'deepseek/deepseek-chat');
+        agent.setModel('openai/gpt-4o');
+        assert.deepStrictEqual([agent.resolveLlmEndpointConfig().provider, agent.resolveLlmEndpointConfig().model], ['openrouter', 'openai/gpt-4o'], 'OpenRouter names pass through unchanged');
+        // OpenRouter 에서 없어진 무료 모델을 저장해 두었으면 자동 선택으로 바꾼다
+        for (const gone of ['deepseek/deepseek-r1:free', 'deepseek/deepseek-chat:free', 'qwen/qwen-2.5-coder-32b-instruct:free', 'google/gemini-2.0-flash-exp:free']) {
+            agent.setModel(gone);
+            assert.strictEqual(agent.selectedModel, 'openrouter/free', `Retired model ${gone} must map to the auto router`);
+        }
+        const { OPENROUTER_MODELS: catalog } = require('./hyperagent-data/extensions/hyperagent-core/agentCore');
+        const sidebar9 = fs.readFileSync(path.join(__dirname, 'hyperagent-data/extensions/hyperagent-core/webview/index.html'), 'utf8');
+        const offered = [...sidebar9.matchAll(/<option value="([^"]+:free|openrouter\/[^"]+)"/g)].map(m => m[1]);
+        assert.ok(offered.length >= 3 && offered.includes('openrouter/free') && offered.every(id => !(id in { 'deepseek/deepseek-r1:free': 1, 'deepseek/deepseek-chat:free': 1, 'qwen/qwen-2.5-coder-32b-instruct:free': 1, 'google/gemini-2.0-flash-exp:free': 1 })), 'The engine list offers only current OpenRouter models: ' + offered);
+        assert.ok(catalog.filter(m => m.provider === 'openrouter').every(m => offered.includes(m.id)), 'The model catalog and the engine list agree');
+    }
     agent.setApiKey('');
     agent.setModel('zero-key/openai');
 
@@ -2184,6 +2204,47 @@ async function runTests() {
     await agent28.runUserMessage('기록하지 않는 요청', {});
     assert.strictEqual(hist28.list().length, 2, 'recordEngineHistory = false must skip saving');
     await agent28.whenIdle();
+    {
+        // 키가 필요한 엔진을 골랐는데 키가 없으면 Zero-Key 로 대신 돌되, 말없이 바꾸지 않는다 (2026-12-09: Gemini 를 골랐는데 openai(Zero-Key) 가 돌았다)
+        const agentFb = new HyperAgentCore();
+        agentFb.setWorkspace(ws28);
+        Object.assign(agentFb, { createRunCheckpoint: false, enableRepoMap: false, requireVerification: false, recordEngineHistory: false, engineTrace: new EngineTrace() });
+        agentFb.setModel('gemini/gemini-3.5-flash-lite');
+        const cfgNoKey = agentFb.resolveLlmEndpointConfig();
+        assert.ok(cfgNoKey.provider === 'zero-key' && /Gemini API 키가 없어 Zero-Key/.test(cfgNoKey.fallbackNote), 'Falling back without a key must say so: ' + JSON.stringify(cfgNoKey));
+        agentFb.setModel('zero-key/openai');
+        assert.strictEqual(agentFb.resolveLlmEndpointConfig().fallbackNote, undefined, 'Choosing Zero-Key itself is not a fallback');
+        agentFb.setModel('anthropic/claude-3-7-sonnet-latest');
+        assert.ok(/Anthropic API 키/.test(agentFb.resolveLlmEndpointConfig().fallbackNote));
+        agentFb.setModel('gemini/gemini-3.5-flash-lite');
+        const providers = [], progress = [];
+        agentFb._fetchCompletionWithStreaming = async (endpoint, headers, body, cb, provider) => { providers.push(provider); return { role: 'assistant', content: '끝냈습니다.' }; };
+        const replyFb = await agentFb.runUserMessage('아무 일', { onProgress: (p) => progress.push(p.status) });
+        assert.ok(providers[0] === 'zero-key' && replyFb.startsWith('ℹ️ Gemini API 키가 없어 Zero-Key') && replyFb.endsWith('끝냈습니다.'), 'The reply starts with the fallback notice: ' + replyFb);
+        assert.ok(progress.some(t => /Gemini API 키가 없어/.test(t)), 'The fallback is also shown as progress');
+        assert.ok(/Gemini API 키가 없어/.test(agentFb.engineTrace.run.notice) && /Gemini API 키가 없어/.test(snapshotOf(agentFb.engineTrace.run).notice), 'The progress view gets the notice');
+        assert.ok(/Gemini API 키가 없어/.test(require('./hyperagent-data/extensions/hyperagent-core/engineHistory').toStored(agentFb.engineTrace.run).notice), 'Saved runs keep the notice for replay');
+        assert.strictEqual(agentFb.history[agentFb.history.length - 1].content, '끝냈습니다.', 'The notice is not stored as the model\'s own words');
+        // 키를 넣으면 고른 엔진으로 돌고 알림이 없다
+        agentFb.setApiKey('AIza-test-key-not-real');
+        const replyKey = await agentFb.runUserMessage('아무 일', {});
+        assert.ok(providers[1] === 'gemini' && replyKey === '끝냈습니다.' && agentFb.engineTrace.run.notice === '', 'With a key the chosen engine runs without a notice');
+        await agentFb.whenIdle();
+        const sidebarFb = fs.readFileSync(path.join(__dirname, 'hyperagent-data/extensions/hyperagent-core/webview/index.html'), 'utf8');
+        assert.ok(sidebarFb.includes('id="epNotice"') && sidebarFb.includes('s.notice'), 'The progress view must show the notice');
+        // OpenRouter 키 연결 권유와 설정의 키 교체 · 지우기
+        for (const needle of ['id="orOffer"', 'onclick="openKeyLink(); return false;"', 'id="orOfferKey"', 'id="orOfferModel"', 'onclick="orOfferSave()"', 'orOfferMaybeShow(s)', 'id="llmKeyMasked"', 'onclick="llmKeyReplace()"', 'onclick="llmKeyClear()"', "case 'apiKeyLoaded'"]) {
+            assert.ok(sidebarFb.includes(needle), `Sidebar webview must contain ${needle}`);
+        }
+        const keyFns = ['llmKeyProvider', 'llmKeyMask'].map(n => new RegExp(`function ${n}\\(key\\) \\{[\\s\\S]*?\\n    \\}|function ${n}\\(key\\) \\{[^\\n]*\\}`).exec(sidebarFb));
+        assert.ok(keyFns.every(Boolean), 'Key helpers must exist');
+        const [kProvider, kMask] = new Function(keyFns.map(m => m[0]).join('\n') + '\nreturn [llmKeyProvider, llmKeyMask];')();
+        assert.deepStrictEqual(['sk-or-v1-abc', 'sk-ant-x', 'AIzaSyX', 'sk-proj-x', 'xyz'].map(kProvider), ['OpenRouter', 'Anthropic', 'Google Gemini', 'OpenAI · DeepSeek', '기타']);
+        assert.strictEqual(kMask('sk-or-v1-0000111122223333abcd'), 'sk-or-v1…abcd', 'Only the start and the last four characters are shown');
+        assert.strictEqual(kMask('short'), '••••');
+        const ext28k = fs.readFileSync(path.join(__dirname, 'hyperagent-data/extensions/hyperagent-core/extension.js'), 'utf8');
+        assert.ok(ext28k.includes('this._context.secrets') && ext28k.includes("type: 'apiKeyLoaded'") && !/apiKey: savedApiKey/.test(ext28k), 'The extension keeps the key in secret storage and sends it separately');
+    }
 
     const sent28 = [];
     const live28 = new EngineTrace();
