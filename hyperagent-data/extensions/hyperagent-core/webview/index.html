@@ -2504,6 +2504,7 @@
           '<div class="ep-rank-meter' + (bad ? ' bad' : '') + '"><div style="width:' + Math.max(3, Math.round(value(item) / (max || 1) * 100)) + '%"></div></div></div>'));
       };
       section('모델별 성공률', ins.models || [], m => '완료 ' + m.done + '/' + m.runs + '건 (' + Math.round(m.successRate * 100) + '%) · 평균 ' + epSecs(m.avgDurationMs), m => m.successRate, 1, false);
+      if (ins.modelAdvice && ins.modelAdvice.ko) rows.push('<div class="ep-rank-row" style="display:block"><span style="white-space:normal">💡 ' + escapeHtml(ins.modelAdvice.ko) + '</span></div>');
       section('완료하지 못한 까닭', ins.stopReasons || [], r => r.runs + '건', r => r.runs, Math.max.apply(null, (ins.stopReasons || []).map(r => r.runs).concat(1)), true);
       section('자주 실패하는 도구', ins.failingTools, t => '실패 ' + t.failed + '/' + t.calls + '회 (' + Math.round(t.failRate * 100) + '%)', t => t.failed, Math.max.apply(null, ins.failingTools.map(t => t.failed).concat(1)), true);
       section('느린 도구 (평균)', ins.slowTools, t => epSecs(t.avgMs) + ' · ' + t.calls + '회', t => t.avgMs, Math.max.apply(null, ins.slowTools.map(t => t.avgMs).concat(1)), false);

@@ -12,13 +12,70 @@
 const fs = require('fs');
 const path = require('path');
 
+const crypto = require('crypto');
+
 const FILE_PARSE_CACHE_MAX = 6000; // 한 번에 읽는 파일이 최대 2,000개라 여러 범위를 오가도 넉넉하다
+// 파싱 결과를 디스크에도 남겨, 앱을 다시 켠 뒤의 첫 분석도 바뀐 파일만 읽게 한다 (<작업 폴더>/.hyperagent/cache/ontology-parse.json).
+const PARSE_CACHE_FORMAT = 1;
+const PARSE_CACHE_MAX_BYTES = 48 * 1024 * 1024; // 이보다 크면 디스크에 남기지 않는다 (읽고 쓰는 시간이 이득을 넘는다)
+const UNDEFINED_ARG = '\u0000undefined'; // JSON 은 undefined 를 null 로 바꾼다: 기본값이 걸리던 자리를 그대로 되살리려고 따로 표시한다
+let parserSignature = null;
+/** 이 파일(파서)의 내용으로 만든 표식. 파서를 고치면 달라져서, 예전 파서가 남긴 결과를 쓰지 않게 된다. */
+function getParserSignature() {
+    if (parserSignature === null) {
+        try { parserSignature = crypto.createHash('sha1').update(fs.readFileSync(__filename)).digest('hex'); } catch (_) { parserSignature = ''; }
+    }
+    return parserSignature;
+}
 
 class OntologyGraphEngine {
     constructor(workspaceRoot = process.cwd()) {
         this.workspaceRoot = workspaceRoot;
         this._ontologyCache = new Map();
         this._fileParseCache = new Map(); // 절대 경로 → { mtimeMs, size, calls }: 파일별 파싱 결과
+        this._parseCacheFile = path.join(workspaceRoot, '.hyperagent', 'cache', 'ontology-parse.json');
+        this._parseCacheLoaded = false;   // 디스크의 기록은 첫 분석 때 한 번 읽는다
+        this._parseCacheDirty = false;    // 새로 파싱한 파일이 있어 디스크에 다시 남겨야 한다
+        this.persistParseCache = process.env.HYPERAGENT_ONTOLOGY_DISK_CACHE !== '0';
+    }
+
+    /** 디스크에 남긴 파싱 결과를 읽어 들인다 (한 번만). 파서가 달라졌거나 파일이 깨졌으면 버린다. */
+    _loadParseCache() {
+        if (this._parseCacheLoaded) return;
+        this._parseCacheLoaded = true;
+        if (!this.persistParseCache) return;
+        try {
+            const st = fs.statSync(this._parseCacheFile);
+            if (st.size > PARSE_CACHE_MAX_BYTES) return;
+            const saved = JSON.parse(fs.readFileSync(this._parseCacheFile, 'utf8'));
+            if (!saved || saved.format !== PARSE_CACHE_FORMAT || !saved.parser || saved.parser !== getParserSignature() || !saved.files) return;
+            for (const [rel, entry] of Object.entries(saved.files)) {
+                if (!Array.isArray(entry) || !Array.isArray(entry[2]) || this._fileParseCache.size >= FILE_PARSE_CACHE_MAX) continue;
+                const calls = entry[2].map(([fn, args]) => [fn, args.map(a => (a === UNDEFINED_ARG ? undefined : a))]);
+                this._fileParseCache.set(path.join(this.workspaceRoot, rel), { mtimeMs: entry[0], size: entry[1], calls });
+            }
+        } catch (_) { /* 없거나 깨진 기록: 처음부터 파싱한다 */ }
+    }
+
+    /** 파싱 결과를 디스크에 남긴다 (새로 파싱한 파일이 있을 때만). 실패해도 분석에는 영향이 없다. → 남겼으면 true */
+    _saveParseCache() {
+        if (!this.persistParseCache || !this._parseCacheDirty) return false;
+        this._parseCacheDirty = false;
+        try {
+            const files = {};
+            for (const [full, entry] of this._fileParseCache) {
+                const rel = path.relative(this.workspaceRoot, full);
+                if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) continue;   // 작업 폴더 밖의 파일은 남기지 않는다
+                files[rel.replace(/\\/g, '/')] = [entry.mtimeMs, entry.size, entry.calls.map(([fn, args]) => [fn, args.map(a => (a === undefined ? UNDEFINED_ARG : a))])];
+            }
+            const text = JSON.stringify({ format: PARSE_CACHE_FORMAT, parser: getParserSignature(), savedAt: new Date().toISOString(), files });
+            if (!getParserSignature() || Buffer.byteLength(text) > PARSE_CACHE_MAX_BYTES) return false;
+            fs.mkdirSync(path.dirname(this._parseCacheFile), { recursive: true });
+            const tmp = `${this._parseCacheFile}.${process.pid}.tmp`;
+            fs.writeFileSync(tmp, text);
+            fs.renameSync(tmp, this._parseCacheFile);   // 쓰다 끊겨도 반쯤 쓴 파일이 남지 않게 한다
+            return true;
+        } catch (_) { return false; }
     }
 
     /**
@@ -89,6 +146,8 @@ class OntologyGraphEngine {
             return triple;
         };
 
+        this._loadParseCache();
+
         // File scanner with deep recursion
         let scannedFileCount = 0;
         const walk = (dir, depth = 0) => {
@@ -134,11 +193,13 @@ class OntologyGraphEngine {
                     }
                     if (this._fileParseCache.size >= FILE_PARSE_CACHE_MAX) this._fileParseCache.delete(this._fileParseCache.keys().next().value);
                     this._fileParseCache.set(full, { mtimeMs: st.mtimeMs, size: st.size, calls });
+                    this._parseCacheDirty = true;
                 }
             }
         };
 
         walk(scanRoot, 0);
+        this._saveParseCache();
 
         // If workspace is minimal, ensure standard showcase nodes exist
         if (nodesMap.size === 0) {

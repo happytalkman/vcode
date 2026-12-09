@@ -633,6 +633,47 @@ async function runTests() {
         assert.ok(before.nodes.some(n => n.id === 'AlphaService') && after.nodes.some(n => n.id === 'BetaService') && !after.nodes.some(n => n.id === 'AlphaService'), 'An edited file must be parsed again: ' + JSON.stringify(after.nodes.map(n => n.id)));
         console.log('  ✓ ontology file cache: unchanged files replay to the same graph, edited files are parsed again');
     }
+    {
+        // 디스크에 남긴 파싱 결과: 새로 켠 엔진이 파일을 다시 읽지 않고 같은 그래프를 내고, 고친 파일 · 다른 파서 · 깨진 기록은 걸러 낸다
+        const { OntologyGraphEngine } = require('./hyperagent-data/extensions/hyperagent-core/ontologyGraph');
+        const strip = (o) => JSON.stringify({ ...o, timestamp: 0, cacheHit: 0 });
+        const ws = fs.mkdtempSync(path.join(require('os').tmpdir(), 'engine-suite18-disk-'));
+        const cacheFile = path.join(ws, '.hyperagent', 'cache', 'ontology-parse.json');
+        const alpha = path.join(ws, 'AlphaService.java'), gamma = path.join(ws, 'sub', 'gamma.js');
+        fs.mkdirSync(path.dirname(gamma), { recursive: true });
+        fs.writeFileSync(alpha, 'package a;\npublic class AlphaService {\n  public int add(int x) { return x + 1; }\n}\n');
+        fs.writeFileSync(gamma, 'class Gamma { run() { return 1; } }\nmodule.exports = { Gamma };\n');
+        const first = new OntologyGraphEngine(ws).buildOntology('');
+        assert.ok(fs.existsSync(cacheFile) && first.nodes.some(n => n.id === 'AlphaService'), 'The parse cache must be written under .hyperagent/cache');
+        // 새 엔진: 원본을 읽지 않는다 (읽으면 바로 알 수 있게 파일 읽기를 지켜본다)
+        const realRead = fs.readFileSync, sourceReads = [];
+        fs.readFileSync = function (file, ...rest) { if (/\.(java|js)$/.test(String(file)) && String(file).startsWith(ws)) sourceReads.push(String(file)); return realRead.call(this, file, ...rest); };
+        let second, restarted;
+        try { restarted = new OntologyGraphEngine(ws); second = restarted.buildOntology(''); } finally { fs.readFileSync = realRead; }
+        assert.strictEqual(strip(second), strip(first), 'A graph rebuilt from the disk cache must equal the parsed one');
+        assert.deepStrictEqual(sourceReads, [], 'A restarted engine must not read unchanged source files again');
+        assert.strictEqual(restarted._saveParseCache(), false, 'Nothing new was parsed, so the cache file is not rewritten');
+        // 고친 파일만 다시 파싱하고 기록을 새로 남긴다
+        fs.writeFileSync(alpha, 'package a;\npublic class BetaService {\n}\n');
+        fs.utimesSync(alpha, new Date(), new Date(Date.now() + 5000));
+        const third = new OntologyGraphEngine(ws).buildOntology('');
+        assert.ok(third.nodes.some(n => n.id === 'BetaService') && !third.nodes.some(n => n.id === 'AlphaService'), 'An edited file must be parsed again after a restart');
+        assert.ok(realRead(cacheFile, 'utf8').includes('BetaService'), 'The cache file must be updated after an edit');
+        // 다른 파서가 남긴 기록 · 깨진 기록은 쓰지 않는다
+        const saved = JSON.parse(realRead(cacheFile, 'utf8'));
+        for (const key of Object.keys(saved.files)) saved.files[key][2] = [[0, ['Planted', 'Planted', 'semantic', 'Class']]];
+        fs.writeFileSync(cacheFile, JSON.stringify({ ...saved, parser: 'another-parser' }));
+        const fourth = new OntologyGraphEngine(ws).buildOntology('');
+        assert.ok(!fourth.nodes.some(n => n.id === 'Planted') && strip(fourth) === strip(third), 'A cache written by a different parser must be ignored');
+        fs.writeFileSync(cacheFile, '{ broken');
+        assert.strictEqual(strip(new OntologyGraphEngine(ws).buildOntology('')), strip(third), 'A broken cache file must be ignored');
+        // 끄면 아무것도 남기지 않는다
+        fs.rmSync(path.join(ws, '.hyperagent'), { recursive: true, force: true });
+        const off = new OntologyGraphEngine(ws); off.persistParseCache = false;
+        assert.ok(strip(off.buildOntology('')) === strip(third) && !fs.existsSync(cacheFile), 'With the disk cache off nothing is written');
+        fs.rmSync(ws, { recursive: true, force: true });
+        console.log('  ✓ ontology disk cache: a restarted engine rebuilds the same graph without reading sources; edits, other parsers and broken files are handled');
+    }
 
     assert.ok(ontologyResult.nodes.length >= 10, `Expected >= 10 ontology nodes, got ${ontologyResult.nodes.length}`);
     assert.ok(ontologyResult.triples.length >= 10, `Expected >= 10 SPO triples, got ${ontologyResult.triples.length}`);
@@ -669,6 +710,17 @@ async function runTests() {
 
     const exportToolRes = await agent.executeTool('export_ontology_graph', { format: 'cypher', target_path: 'egov-msa-generated/calculator-service' });
     assert.ok(exportToolRes.includes('Neo4j Cypher'), 'Export tool must return Cypher export');
+    {
+        // 내보낼 파일은 작업 폴더 안에만 쓴다
+        const outside = path.join(require('os').tmpdir(), `engine-suite18-export-${process.pid}.json`);
+        const refused = await agent.executeTool('export_ontology_graph', { format: 'json-ld', target_path: 'egov-msa-generated/calculator-service', output_file: outside });
+        assert.ok(!fs.existsSync(outside) && !/Successfully exported/.test(refused), 'Export must not write outside the workspace: ' + refused);
+        const inside = 'engine-suite18-export-tmp/graph.json';
+        const written = await agent.executeTool('export_ontology_graph', { format: 'json-ld', target_path: 'egov-msa-generated/calculator-service', output_file: inside });
+        const ok = /Successfully exported/.test(written) && fs.existsSync(path.join(workspaceRoot, inside));
+        fs.rmSync(path.join(workspaceRoot, 'engine-suite18-export-tmp'), { recursive: true, force: true });
+        assert.ok(ok, 'Export must still write inside the workspace: ' + written);
+    }
 
     await serverRunner.startServer({ port: 8997, openBrowser: false });
     const ontologyHtml = await new Promise((resolve, reject) => {
@@ -2033,6 +2085,16 @@ async function runTests() {
         ]);
         assert.deepStrictEqual(byModel.stopReasons, [{ name: 'HTTP N — retry after Ns', runs: 2 }, { name: '(중단, 까닭 기록 없음)', runs: 1 }]);
         assert.deepStrictEqual([computeInsights([]).models, computeInsights([]).stopReasons], [[], []]);
+        // 모델 제안: 가장 최근에 쓴 모델보다 뚜렷이 잘 된 모델이 있을 때만, 양쪽 다 3건 이상일 때만 권한다
+        const runs = (model, done, failed) => [...Array(done).fill(0).map(() => e(model, 'done', '', 1000)), ...Array(failed).fill(0).map(() => e(model, 'error', 'x', 1000))];
+        const advised = computeInsights([...runs('zero-key', 1, 3), ...runs('ollama/qwen', 4, 0), ...runs('gemini', 3, 1)]).modelAdvice;   // 맨 앞(가장 최근)이 zero-key
+        assert.ok(advised && advised.from === 'zero-key' && advised.to === 'ollama/qwen' && advised.fromRuns === 4 && advised.fromDone === 1 && advised.toDone === 4 && /zero-key.*4건 중 1건\(25%\).*ollama\/qwen.*4건 중 4건\(100%\)/.test(advised.ko), 'The better model is suggested with both counts: ' + JSON.stringify(advised));
+        assert.strictEqual(computeInsights([...runs('ollama/qwen', 4, 0), ...runs('zero-key', 1, 3)]).modelAdvice, null, 'No suggestion when the latest model is already the better one');
+        assert.strictEqual(computeInsights([...runs('zero-key', 1, 3), ...runs('ollama/qwen', 2, 0)]).modelAdvice, null, 'Two runs are not enough to suggest a model');
+        assert.strictEqual(computeInsights([...runs('zero-key', 1, 1), ...runs('ollama/qwen', 4, 0)]).modelAdvice, null, 'No suggestion before the latest model has three runs');
+        assert.strictEqual(computeInsights([...runs('zero-key', 4, 1), ...runs('ollama/qwen', 4, 0)]).modelAdvice, null, 'A gap under 25 points is not suggested');
+        assert.strictEqual(computeInsights([...runs('zero-key', 0, 3), ...runs('', 3, 0)]).modelAdvice, null, 'Runs without a model name are never suggested');
+        assert.strictEqual(computeInsights([]).modelAdvice, null);
     }
     assert.deepStrictEqual(ins.failingTools.map(t => [t.name, t.failed, t.calls]), [['edit_file', 1, 1], ['run_terminal_command', 1, 2]]);
     assert.ok(ins.slowTools.length === 1 && ins.slowTools[0].name === 'run_terminal_command' && ins.slowTools[0].avgMs >= 600 && ins.slowTools[0].avgMs <= 900, `Slow tools need at least two calls and report the average: ${JSON.stringify(ins.slowTools)}`);

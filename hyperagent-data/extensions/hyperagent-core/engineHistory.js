@@ -100,6 +100,27 @@ function toEntry(key, run) {
     };
 }
 
+const ADVICE_MIN_RUNS = 3;      // 양쪽 모두 이만큼은 돌려 봤어야 견준다 (한두 번의 결과로 권하지 않는다)
+const ADVICE_MIN_GAP = 0.25;    // 성공률이 이만큼은 벌어져야 권한다
+/**
+ * 가장 최근에 쓴 모델(current)보다 같은 작업 폴더에서 뚜렷이 잘 된 모델이 있으면 바꿔 보기를 권한다.
+ * models: [{ name, runs, done }]. → { from, to, fromRuns, fromDone, toRuns, toDone, ko } 또는 null.
+ * 권하기만 한다: 모델을 바꾸는 것은 사용자가 한다.
+ */
+function modelAdvice(models, current) {
+    const mine = current ? models.find(m => m.name === current) : null;
+    if (!mine || mine.runs < ADVICE_MIN_RUNS) return null;
+    const rate = (m) => m.done / m.runs;
+    const better = models.filter(m => m !== mine && m.name !== '(모델 미상)' && m.runs >= ADVICE_MIN_RUNS && rate(m) - rate(mine) >= ADVICE_MIN_GAP)
+        .sort((a, b) => rate(b) - rate(a) || b.runs - a.runs)[0];
+    if (!better) return null;
+    const pct = (m) => Math.round(rate(m) * 100);
+    return {
+        from: mine.name, to: better.name, fromRuns: mine.runs, fromDone: mine.done, toRuns: better.runs, toDone: better.done,
+        ko: `최근에 쓴 ${mine.name} 은(는) ${mine.runs}건 중 ${mine.done}건(${pct(mine)}%)을 마쳤고, ${better.name} 은(는) ${better.runs}건 중 ${better.done}건(${pct(better)}%)을 마쳤습니다. 이 작업 폴더에서는 ${better.name} 을(를) 써 보세요.`
+    };
+}
+
 /** 여러 실행에 걸친 통계. entries 는 list() 의 결과. */
 function computeInsights(entries) {
     const runs = entries.length;
@@ -109,7 +130,8 @@ function computeInsights(entries) {
         toolCalls: 0, failedToolCalls: 0,
         failingTools: [], slowTools: [], busyTools: [], hotFiles: [], recent: [],
         models: [],        // 모델별 실행 수 · 성공률 · 평균 시간: 어느 모델(공급자)이 이 작업 폴더에서 잘 되는지
-        stopReasons: []    // 완료하지 못한 실행이 남긴 까닭(statusNote)을 많은 순으로
+        stopReasons: [],   // 완료하지 못한 실행이 남긴 까닭(statusNote)을 많은 순으로
+        modelAdvice: null  // 가장 최근에 쓴 모델보다 이 작업 폴더에서 뚜렷이 잘 된 모델이 있으면 그 제안 (없으면 null)
     };
     if (runs === 0) return out;
     const tools = {};
@@ -140,6 +162,7 @@ function computeInsights(entries) {
         }
     }
     out.models = Object.values(models).map(m => ({ name: m.name, runs: m.runs, done: m.done, successRate: m.done / m.runs, avgDurationMs: Math.round(m.ms / m.runs) })).sort((a, b) => b.runs - a.runs).slice(0, 5);
+    out.modelAdvice = modelAdvice(Object.values(models), entries[0] && entries[0].model);
     out.stopReasons = Object.entries(reasons).map(([name, n]) => ({ name, runs: n })).sort((a, b) => b.runs - a.runs).slice(0, 5);
     out.successRate = out.done / runs;
     out.avgDurationMs = Math.round(duration / runs);
@@ -369,4 +392,4 @@ function getEngineHistory(workspaceRoot) {
     return byRoot.get(root);
 }
 
-module.exports = { EngineHistory, getEngineHistory, computeInsights, computeLessons, runReportMarkdown, redact, toStored, toEntry };
+module.exports = { EngineHistory, getEngineHistory, computeInsights, modelAdvice, computeLessons, runReportMarkdown, redact, toStored, toEntry };
