@@ -1435,6 +1435,15 @@ async function runTests() {
         const now = Date.parse('2026-12-08T00:00:00Z');
         assert.ok(rl.retryAfterHeaderSeconds(new Date(now + 120000).toUTCString(), now) === 120 && rl.retryAfterHeaderSeconds('1.5') === 2 && rl.retryAfterHeaderSeconds('soon') === 0);
         assert.ok(rl.waitText(45) === '45초' && rl.waitText(180) === '3분' && rl.waitText(7200) === '2시간');
+        // 멈춘 까닭: 재시도를 다 쓴 한도 응답은 "연결이 끊겨" 가 아니라 실제 까닭으로 남긴다 (2026-12-09 실행 기록의 오류 문구)
+        const zkStop = 'API error (402): {"status":402,"success":false,"error":{"code":"FREE_LIMIT","message":"Free limit reached: 1 reply every 45 seconds per IP. Retry after 35s, or use a key"}}';
+        assert.strictEqual(rl.limitStopNote(zkStop), '무료 한도(요청 간격 제한)에 걸려 멈췄습니다. 35초 뒤에 같은 요청을 다시 보내면 이어서 진행합니다.');
+        assert.ok(/결제가 필요/.test(rl.limitStopNote('API error (402): {"error":{"message":"Payment required"}}')));
+        assert.ok(/HTTP 429/.test(rl.limitStopNote('API error (429): slow down')) && /잠시 뒤/.test(rl.limitStopNote('API error (429): slow down')));
+        assert.ok(/HTTP 503.*10초 뒤/.test(rl.limitStopNote('API error (503): The Classic API is at its limit right now. Retry after 10s')));
+        assert.strictEqual(rl.limitStopNote('fetch failed'), '', 'A dropped connection keeps the original message');
+        assert.strictEqual(rl.limitStopNote('API error (500): boom'), '');
+        assert.strictEqual(rl.limitStopNote(undefined), '');
         console.log('  ✓ fetchWithRetry: 무료 간격 제한(402 FREE_LIMIT)은 알려 준 시간만큼 기다렸다 재시도, 결제 필요 402 는 바로 돌려준다 (공용 rateLimit 판단 포함)');
     }
     const s25Dir = 'engine-suite25-tmp';

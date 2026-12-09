@@ -57,4 +57,21 @@ function waitText(seconds) {
     return `${Math.round(seconds / 3600)}시간`;
 }
 
-module.exports = { retryAfterHeaderSeconds, retryAfterInText, isFreeLimitText, classifyLimit, waitText };
+/**
+ * 재시도를 다 쓰고도 한도 응답이면, 실행이 멈춘 까닭을 사람이 읽을 말로 ("API error (402): {...}" 형태의 오류 문구를 받는다).
+ * 한도와 무관한 오류(네트워크 끊김, 413 등)면 '' : 호출부가 원래 문구를 쓴다.
+ * 근거(실행 기록, 2026-12-09): Zero-Key 의 402 FREE_LIMIT 로 멈춘 실행이 "LLM 연결이 끊겨" 로만 남아, 까닭을 알 수 없었다.
+ */
+function limitStopNote(errorMessage) {
+    const m = /API error \((\d+)\):\s*([\s\S]*)/.exec(String(errorMessage || ''));
+    if (!m) return '';
+    const { kind, waitSeconds } = classifyLimit(Number(m[1]), null, m[2]);
+    const retry = waitSeconds ? `${waitText(waitSeconds)} 뒤에 같은 요청을 다시 보내면 이어서 진행합니다.` : '잠시 뒤 같은 요청을 다시 보내면 이어서 진행합니다.';
+    if (kind === 'free-limit') return `무료 한도(요청 간격 제한)에 걸려 멈췄습니다. ${retry}`;
+    if (kind === 'rate-limit') return `LLM 공급자의 요청 한도(HTTP 429)에 걸려 멈췄습니다. ${retry}`;
+    if (kind === 'busy') return `LLM 서버가 바빠(HTTP ${m[1]}) 멈췄습니다. ${retry}`;
+    if (kind === 'payment') return 'LLM 공급자가 결제가 필요하다고 답해(HTTP 402) 멈췄습니다. 키 · 요금제를 확인하거나 다른 엔진을 고르세요.';
+    return '';
+}
+
+module.exports = { retryAfterHeaderSeconds, retryAfterInText, isFreeLimitText, classifyLimit, waitText, limitStopNote };

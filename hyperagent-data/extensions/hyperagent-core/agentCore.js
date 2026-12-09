@@ -19,6 +19,7 @@ const {
 } = require('./agentToolsSchema');
 const runtime = require('./agentRuntime');
 const anthropicFormat = require('./anthropicFormat');
+const { limitStopNote } = require('./rateLimit');
 const { egovTools } = require('./agentToolsEgov');
 const { ontologyTools } = require('./agentToolsOntology');
 const { RepoMap } = require('./repoMap');
@@ -2141,8 +2142,10 @@ ${EGOV_GUIDE_PROMPT}
                     const isUpstreamBusy = /API error \((402|413|429|500|502|503|504)\)|fetch failed/i.test(fetchErr.message);
                     if (isUpstreamBusy && executedToolSummaries.length > 0) {
                         traceStatus = 'stopped';
-                        traceNote = 'LLM 연결이 끊겨 중간에 멈췄습니다.';
-                        finalResponse = `⚠️ **LLM 연결이 끊겨 작업이 중간에 멈췄습니다** (${String(fetchErr.message).slice(0, 160)})\n\n지금까지 실행된 도구:\n${executedToolSummaries.join('\n')}\n\n남은 작업이 있을 수 있습니다. 같은 요청을 다시 보내면 이어서 진행합니다.`;
+                        // 한도 응답이면 그 까닭을 그대로 알린다 ("연결이 끊겨" 로 뭉뚱그리면 무엇을 해야 할지 알 수 없다)
+                        const limitNote = limitStopNote(fetchErr.message);
+                        traceNote = limitNote || 'LLM 연결이 끊겨 중간에 멈췄습니다.';
+                        finalResponse = `⚠️ **${limitNote || 'LLM 연결이 끊겨 작업이 중간에 멈췄습니다'}** (${String(fetchErr.message).slice(0, 160)})\n\n지금까지 실행된 도구:\n${executedToolSummaries.join('\n')}\n\n남은 작업이 있을 수 있습니다.${limitNote ? '' : ' 같은 요청을 다시 보내면 이어서 진행합니다.'}`;
                         break;
                     }
                     if (isUpstreamBusy) {
