@@ -82,6 +82,7 @@ class EngineTrace {
             prompt: clip(info.prompt, 400),
             mode: info.mode || '',
             model: info.model || '',
+            selection: info.selection || '',   // 사용자가 고른 엔진 항목 (예: zero-key/openai). model 은 그 항목이 실제로 부른 모델 이름이다
             maxTurns: Number(info.maxTurns) || 0,
             startedAt: Date.now(),
             endedAt: 0,
@@ -99,9 +100,13 @@ class EngineTrace {
         return this.run.id;
     }
 
-    setModel(model) {
-        if (!this.run || !model || this.run.model === String(model)) return;
+    /** 이번 턴에 부른 모델과, 그 모델을 고른 엔진 항목(selection). 둘은 늘 함께 바뀐다. */
+    setModel(model, selection) {
+        if (!this.run || !model) return;
+        const sel = selection ? String(selection) : this.run.selection;
+        if (this.run.model === String(model) && this.run.selection === sel) return;
         this.run.model = String(model);
+        this.run.selection = sel || '';
         this._touch();
     }
 

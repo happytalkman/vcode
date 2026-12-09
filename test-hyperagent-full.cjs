@@ -2095,6 +2095,38 @@ async function runTests() {
         assert.strictEqual(computeInsights([...runs('zero-key', 4, 1), ...runs('ollama/qwen', 4, 0)]).modelAdvice, null, 'A gap under 25 points is not suggested');
         assert.strictEqual(computeInsights([...runs('zero-key', 0, 3), ...runs('', 3, 0)]).modelAdvice, null, 'Runs without a model name are never suggested');
         assert.strictEqual(computeInsights([]).modelAdvice, null);
+        assert.strictEqual(advised.toSelection, '', 'Runs saved before the engine choice was recorded give no switch target');
+        // 바꾸기 대상: 권하는 모델을 가장 최근에 불렀던 엔진 항목 (entries 는 최신 순)
+        const withSel = (list, selection) => list.map((x, i) => (i === 0 || selection === 'all' ? { ...x, selection: 'ollama/local' } : x));
+        const sel1 = computeInsights([...runs('zero-key', 1, 3).map(x => ({ ...x, selection: 'zero-key/openai' })), { ...e('ollama/qwen', 'done', '', 1000), selection: 'ollama/local' }, ...runs('ollama/qwen', 3, 0).map(x => ({ ...x, selection: 'ollama/old' }))]).modelAdvice;
+        assert.strictEqual(sel1 && sel1.toSelection, 'ollama/local', 'The switch target is the most recent engine choice that ran the better model: ' + JSON.stringify(sel1));
+        assert.strictEqual(computeInsights([...runs('zero-key', 1, 3), ...withSel(runs('ollama/qwen', 4, 0), 'first')]).modelAdvice.toSelection, 'ollama/local', 'One run with a recorded choice is enough to offer the switch');
+        assert.ok(!('selection' in computeInsights([...runs('zero-key', 1, 3), ...withSel(runs('ollama/qwen', 4, 0), 'all')]).models[0]), 'The per-model list keeps its shape');
+        // 기록: 실행은 고른 엔진 항목을 모델 이름과 함께 남기고, 저장 · 요약에도 남는다
+        const { EngineTrace: TraceSel } = require('./hyperagent-data/extensions/hyperagent-core/engineTrace');
+        const { toStored, toEntry } = require('./hyperagent-data/extensions/hyperagent-core/engineHistory');
+        const ts = new TraceSel();
+        ts.startRun({ prompt: 'x', selection: 'zero-key/openai' });
+        assert.strictEqual(ts.run.selection, 'zero-key/openai');
+        ts.setModel('openai', 'zero-key/openai'); ts.setModel('qwen2.5-coder', 'ollama/local');
+        assert.deepStrictEqual([ts.run.model, ts.run.selection], ['qwen2.5-coder', 'ollama/local'], 'Model and engine choice change together');
+        ts.setModel('qwen2.5-coder:7b');
+        assert.deepStrictEqual([ts.run.model, ts.run.selection], ['qwen2.5-coder:7b', 'ollama/local'], 'A model change without a choice keeps the last choice');
+        ts.finish('done', { reply: 'ok' });
+        const storedSel = toStored(ts.run);
+        assert.strictEqual(storedSel.selection, 'ollama/local');
+        assert.strictEqual(toEntry('k', storedSel).selection, 'ollama/local');
+        assert.strictEqual(toEntry('k', { ...storedSel, selection: undefined }).selection, '', 'Old stored runs read as no choice');
+        // 화면: 단추는 목록에 있는 항목이고 지금 고른 것과 다를 때만 띄운다
+        const sidebarSel = fs.readFileSync(path.join(__dirname, 'hyperagent-data/extensions/hyperagent-core/webview/index.html'), 'utf8');
+        const targetSrc = /function epAdviceTarget\(advice\) \{[\s\S]*?\n    \}/.exec(sidebarSel);
+        assert.ok(targetSrc && sidebarSel.includes('data-ep-use-model=') && sidebarSel.includes("closest('[data-ep-use-model]')"), 'The sidebar must render and handle the switch button');
+        const fakeSelect = { value: 'zero-key/openai', options: [{ value: 'zero-key/openai', textContent: ' Zero-Key ' }, { value: 'ollama/local', textContent: ' 🏠 Local Ollama ' }] };
+        const adviceTarget = new Function('document', targetSrc[0] + '\nreturn epAdviceTarget;')({ getElementById: (id) => (id === 'modelSelect' ? fakeSelect : null) });
+        assert.deepStrictEqual(adviceTarget({ toSelection: 'ollama/local' }), { value: 'ollama/local', label: '🏠 Local Ollama' });
+        assert.strictEqual(adviceTarget({ toSelection: 'zero-key/openai' }), null, 'No button for the engine that is already chosen');
+        assert.strictEqual(adviceTarget({ toSelection: 'removed/model' }), null, 'No button for an engine that is no longer offered');
+        assert.strictEqual(adviceTarget({ toSelection: '' }), null);
     }
     assert.deepStrictEqual(ins.failingTools.map(t => [t.name, t.failed, t.calls]), [['edit_file', 1, 1], ['run_terminal_command', 1, 2]]);
     assert.ok(ins.slowTools.length === 1 && ins.slowTools[0].name === 'run_terminal_command' && ins.slowTools[0].avgMs >= 600 && ins.slowTools[0].avgMs <= 900, `Slow tools need at least two calls and report the average: ${JSON.stringify(ins.slowTools)}`);

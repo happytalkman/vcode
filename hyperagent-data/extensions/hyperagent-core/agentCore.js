@@ -2092,7 +2092,7 @@ ${EGOV_GUIDE_PROMPT}
         const trace = this.subAgentDepth === 0 && this.recordEngineTrace !== false ? this.engineTrace : null;
         let traceStatus = 'done';
         let traceNote = '';
-        if (trace) trace.startRun({ prompt: userPrompt, mode: this.mode, maxTurns: this.maxTurns });
+        if (trace) trace.startRun({ prompt: userPrompt, mode: this.mode, maxTurns: this.maxTurns, selection: this.selectedModel });
 
         try {
             if (this.mode === 'Act Mode' && this.createRunCheckpoint !== false) {
@@ -2109,7 +2109,7 @@ ${EGOV_GUIDE_PROMPT}
                 if (callbacks.onProgress) callbacks.onProgress({ turn, maxTurns: this.maxTurns, status: 'LLM 추론 및 코딩 중...' });
 
                 const llmCfg = this.resolveLlmEndpointConfig();
-                if (trace) { trace.setModel(llmCfg.model); trace.turnStart(turn); }
+                if (trace) { trace.setModel(llmCfg.model, this.selectedModel); trace.turnStart(turn); }
                 const usageAtTurnStart = { prompt: this.sessionUsage.promptTokens, completion: this.sessionUsage.completionTokens };
 
                 // 컨텍스트가 예산을 넘으면 앞부분을 요약으로 바꾼다 (tool_call ↔ 결과 짝 유지)

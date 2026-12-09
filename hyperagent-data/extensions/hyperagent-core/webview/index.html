@@ -1721,6 +1721,7 @@
           if (msg.customEndpoint !== undefined) document.getElementById('customEndpointInput').value = msg.customEndpoint;
           if (msg.model) {
             document.getElementById('modelSelect').value = msg.model;
+            epRefreshAdvice();
           }
           if (msg.mode) setModeUI(msg.mode);
           if (msg.recipes) renderRecipes(msg.recipes);
@@ -2483,6 +2484,7 @@
     }
     function epRenderInsights(ins) {
       const card = document.getElementById('epInsightCard');
+      ep.lastInsights = ins;
       if (!ins || !ins.runs) { card.style.display = 'none'; return; }
       card.style.display = '';
       document.getElementById('epInsightScope').textContent = '최근 ' + ins.runs + '건 기준';
@@ -2504,7 +2506,13 @@
           '<div class="ep-rank-meter' + (bad ? ' bad' : '') + '"><div style="width:' + Math.max(3, Math.round(value(item) / (max || 1) * 100)) + '%"></div></div></div>'));
       };
       section('모델별 성공률', ins.models || [], m => '완료 ' + m.done + '/' + m.runs + '건 (' + Math.round(m.successRate * 100) + '%) · 평균 ' + epSecs(m.avgDurationMs), m => m.successRate, 1, false);
-      if (ins.modelAdvice && ins.modelAdvice.ko) rows.push('<div class="ep-rank-row" style="display:block"><span style="white-space:normal">💡 ' + escapeHtml(ins.modelAdvice.ko) + '</span></div>');
+      if (ins.modelAdvice && ins.modelAdvice.ko) {
+        // 권하는 모델을 골랐던 엔진 항목이 목록에 있고 지금 고른 것과 다르면 바꾸기 단추를 붙인다 (누르는 것은 사용자)
+        const target = epAdviceTarget(ins.modelAdvice);
+        rows.push('<div class="ep-rank-row" style="display:block"><span style="white-space:normal">💡 ' + escapeHtml(ins.modelAdvice.ko) + '</span>' +
+          (target ? ' <button type="button" class="btn btn-secondary" style="padding:2px 8px;font-size:11px;margin-top:4px;" data-ep-use-model="' + escapeHtml(target.value) + '" title="엔진 선택을 ' + escapeHtml(target.label) + ' (으)로 바꿉니다">이 모델로 바꾸기</button>' : '') +
+          '</div>');
+      }
       section('완료하지 못한 까닭', ins.stopReasons || [], r => r.runs + '건', r => r.runs, Math.max.apply(null, (ins.stopReasons || []).map(r => r.runs).concat(1)), true);
       section('자주 실패하는 도구', ins.failingTools, t => '실패 ' + t.failed + '/' + t.calls + '회 (' + Math.round(t.failRate * 100) + '%)', t => t.failed, Math.max.apply(null, ins.failingTools.map(t => t.failed).concat(1)), true);
       section('느린 도구 (평균)', ins.slowTools, t => epSecs(t.avgMs) + ' · ' + t.calls + '회', t => t.avgMs, Math.max.apply(null, ins.slowTools.map(t => t.avgMs).concat(1)), false);
@@ -2512,6 +2520,24 @@
       section('여러 실행에서 고친 파일', ins.hotFiles, f => f.runs + '개 실행', f => f.runs, Math.max.apply(null, ins.hotFiles.map(f => f.runs).concat(1)), false);
       if (ins.tokensIn || ins.tokensOut) rows.push('<div class="ep-empty" style="margin-top:4px;">토큰 합계: 입력 ' + epNum(ins.tokensIn) + ' · 출력 ' + epNum(ins.tokensOut) + '</div>');
       document.getElementById('epInsRank').innerHTML = rows.join('');
+    }
+    /** 모델 제안이 가리키는 엔진 항목: 목록에 있고 지금 고른 것과 다를 때만 { value, label }, 아니면 null. */
+    function epAdviceTarget(advice) {
+      const sel = document.getElementById('modelSelect');
+      const value = advice && advice.toSelection;
+      if (!sel || !value || sel.value === value) return null;
+      const opt = Array.prototype.find.call(sel.options, o => o.value === value);
+      return opt ? { value, label: opt.textContent.trim() } : null;
+    }
+    function epUseModel(value) {
+      const sel = document.getElementById('modelSelect');
+      if (!sel || !Array.prototype.some.call(sel.options, o => o.value === value)) return;
+      sel.value = value;
+      onModelChange();   // 엔진에 알리고, 단추를 걷어 낸다
+    }
+    /** 엔진 선택이 바뀌면 통계를 다시 그려 "바꾸기" 단추를 맞춘다. */
+    function epRefreshAdvice() {
+      if (ep.lastInsights && ep.lastInsights.modelAdvice) epRenderInsights(ep.lastInsights);
     }
     function epOpenBrowser() { vscode.postMessage({ type: 'engineDiagramOpenBrowser', view: ep.view }); }
 
@@ -2529,6 +2555,10 @@
       document.getElementById('epRuns').addEventListener('click', e => {
         const btn = e.target.closest('[data-ep-run]');
         if (btn) epSelectRun(ep.viewing === btn.getAttribute('data-ep-run') ? null : btn.getAttribute('data-ep-run'));
+      });
+      document.getElementById('epInsRank').addEventListener('click', e => {
+        const btn = e.target.closest('[data-ep-use-model]');
+        if (btn) epUseModel(btn.getAttribute('data-ep-use-model'));
       });
       document.getElementById('epFiles').addEventListener('click', e => {
         const btn = e.target.closest('[data-ep-file]');
@@ -2566,6 +2596,7 @@
     function onModelChange() {
       const model = document.getElementById('modelSelect').value;
       vscode.postMessage({ type: 'setModel', model });
+      epRefreshAdvice();
     }
 
     function saveApiKey() {

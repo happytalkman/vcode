@@ -34,6 +34,7 @@ function toStored(run) {
         prompt: redact(run.prompt),
         mode: run.mode || '',
         model: run.model || '',
+        selection: run.selection || '',
         maxTurns: run.maxTurns || 0,
         startedAt: run.startedAt,
         endedAt: run.endedAt,
@@ -87,6 +88,7 @@ function toEntry(key, run) {
         statusNote: run.statusNote,
         mode: run.mode,
         model: run.model,
+        selection: run.selection || '',
         startedAt: run.startedAt,
         endedAt: run.endedAt,
         turns: run.turns.length ? run.turns[run.turns.length - 1].n : 0,
@@ -104,7 +106,8 @@ const ADVICE_MIN_RUNS = 3;      // 양쪽 모두 이만큼은 돌려 봤어야 �
 const ADVICE_MIN_GAP = 0.25;    // 성공률이 이만큼은 벌어져야 권한다
 /**
  * 가장 최근에 쓴 모델(current)보다 같은 작업 폴더에서 뚜렷이 잘 된 모델이 있으면 바꿔 보기를 권한다.
- * models: [{ name, runs, done }]. → { from, to, fromRuns, fromDone, toRuns, toDone, ko } 또는 null.
+ * models: [{ name, runs, done, selection? }]. → { from, to, toSelection, fromRuns, fromDone, toRuns, toDone, ko } 또는 null.
+ * toSelection 은 권하는 모델을 마지막으로 불렀던 엔진 항목이다 (예전 기록이라 모르면 ''). 화면은 이 값으로 "바꾸기" 단추를 띄운다.
  * 권하기만 한다: 모델을 바꾸는 것은 사용자가 한다.
  */
 function modelAdvice(models, current) {
@@ -116,7 +119,7 @@ function modelAdvice(models, current) {
     if (!better) return null;
     const pct = (m) => Math.round(rate(m) * 100);
     return {
-        from: mine.name, to: better.name, fromRuns: mine.runs, fromDone: mine.done, toRuns: better.runs, toDone: better.done,
+        from: mine.name, to: better.name, toSelection: better.selection || '', fromRuns: mine.runs, fromDone: mine.done, toRuns: better.runs, toDone: better.done,
         ko: `최근에 쓴 ${mine.name} 은(는) ${mine.runs}건 중 ${mine.done}건(${pct(mine)}%)을 마쳤고, ${better.name} 은(는) ${better.runs}건 중 ${better.done}건(${pct(better)}%)을 마쳤습니다. 이 작업 폴더에서는 ${better.name} 을(를) 써 보세요.`
     };
 }
@@ -154,6 +157,7 @@ function computeInsights(entries) {
         }
         for (const f of e.fileList || []) files[f] = (files[f] || 0) + 1;
         const m = models[e.model || ''] || (models[e.model || ''] = { name: e.model || '(모델 미상)', runs: 0, done: 0, ms: 0 });
+        if (!m.selection && e.selection) m.selection = e.selection;   // entries 는 최신 순이라 처음 만난 값이 가장 최근에 고른 항목이다
         m.runs++; if (e.status === 'done') m.done++; m.ms += Math.max(0, (e.endedAt || e.startedAt) - e.startedAt);
         if (e.status !== 'done') {
             // 숫자(초 · 횟수 · 상태 코드 뒤의 값)는 지워 같은 까닭끼리 모은다
